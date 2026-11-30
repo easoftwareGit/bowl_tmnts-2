@@ -1,3 +1,4 @@
+// test/app/(private)/privateLayout.test.tsx
 // Tests for src/app/(private)/layout.tsx
 //
 // PrivateLayout is an async server component, so the tests call it like a
@@ -40,6 +41,11 @@ function session(role = "USER") {
   };
 }
 
+/** calls the layout with a simple page as its children */
+function renderLayout() {
+  return PrivateLayout({ children: <p>Private page</p> });
+}
+
 beforeEach(() => {
   mockAuth.mockReset();
   mockRedirect.mockReset();
@@ -59,7 +65,7 @@ describe("PrivateLayout", () => {
       async (role) => {
         mockAuth.mockResolvedValue(session(role));
 
-        render(await PrivateLayout({ children: <p>Private page</p> }));
+        render(await renderLayout());
 
         expect(screen.getByText("Private page")).toBeInTheDocument();
         expect(mockRedirect).not.toHaveBeenCalled();
@@ -69,7 +75,7 @@ describe("PrivateLayout", () => {
     it("checks the session once", async () => {
       mockAuth.mockResolvedValue(session());
 
-      await PrivateLayout({ children: <p>Private page</p> });
+      await renderLayout();
 
       expect(mockAuth).toHaveBeenCalledTimes(1);
     });
@@ -77,9 +83,7 @@ describe("PrivateLayout", () => {
     it("adds no extra HTML around the page", async () => {
       mockAuth.mockResolvedValue(session());
 
-      const { container } = render(
-        await PrivateLayout({ children: <p>Private page</p> })
-      );
+      const { container } = render(await renderLayout());
 
       expect(container.innerHTML).toBe("<p>Private page</p>");
     });
@@ -106,7 +110,17 @@ describe("PrivateLayout", () => {
       // a user object with no role still counts as logged in here
       mockAuth.mockResolvedValue({ user: { id: "usr_123" } });
 
-      render(await PrivateLayout({ children: <p>Private page</p> }));
+      render(await renderLayout());
+
+      expect(screen.getByText("Private page")).toBeInTheDocument();
+      expect(mockRedirect).not.toHaveBeenCalled();
+    });
+
+    it("treats an empty user object as logged in (only checks that user exists)", async () => {
+      // {} is truthy, so !session?.user is false; documents the current behavior
+      mockAuth.mockResolvedValue({ user: {} });
+
+      render(await renderLayout());
 
       expect(screen.getByText("Private page")).toBeInTheDocument();
       expect(mockRedirect).not.toHaveBeenCalled();
@@ -114,43 +128,21 @@ describe("PrivateLayout", () => {
   });
 
   describe("not logged in", () => {
-    it("redirects to /login when there is no session", async () => {
-      mockAuth.mockResolvedValue(null);
+    it.each([
+      ["auth() returns null", null],
+      ["auth() returns undefined", undefined],
+      ["the session has no user", { expires: "2026-12-31T00:00:00.000Z" }],
+      ["the session user is null", { user: null }],
+      ["the session user is undefined", { user: undefined }],
+    ])("redirects to /login when %s", async (_label, value) => {
+      mockAuth.mockResolvedValue(value);
 
-      await expect(
-        PrivateLayout({ children: <p>Private page</p> })
-      ).rejects.toThrow("NEXT_REDIRECT:/login");
+      // rejecting proves the layout stopped before returning the page
+      await expect(renderLayout()).rejects.toThrow("NEXT_REDIRECT:/login");
 
+      expect(mockAuth).toHaveBeenCalledTimes(1);
       expect(mockRedirect).toHaveBeenCalledTimes(1);
       expect(mockRedirect).toHaveBeenCalledWith("/login");
-    });
-
-    it("redirects to /login when the session has no user", async () => {
-      mockAuth.mockResolvedValue({ expires: "2026-12-31T00:00:00.000Z" });
-
-      await expect(
-        PrivateLayout({ children: <p>Private page</p> })
-      ).rejects.toThrow("NEXT_REDIRECT:/login");
-
-      expect(mockRedirect).toHaveBeenCalledWith("/login");
-    });
-
-    it("redirects to /login when the session user is null", async () => {
-      mockAuth.mockResolvedValue({ user: null });
-
-      await expect(
-        PrivateLayout({ children: <p>Private page</p> })
-      ).rejects.toThrow("NEXT_REDIRECT:/login");
-    });
-
-    it("never renders the page", async () => {
-      mockAuth.mockResolvedValue(null);
-
-      await PrivateLayout({ children: <p>Private page</p> }).catch(() => {
-        // the redirect error is expected
-      });
-
-      expect(screen.queryByText("Private page")).not.toBeInTheDocument();
     });
   });
 
@@ -158,9 +150,7 @@ describe("PrivateLayout", () => {
     it("lets an error from auth() pass through without redirecting", async () => {
       mockAuth.mockRejectedValue(new Error("session error"));
 
-      await expect(
-        PrivateLayout({ children: <p>Private page</p> })
-      ).rejects.toThrow("session error");
+      await expect(renderLayout()).rejects.toThrow("session error");
 
       expect(mockRedirect).not.toHaveBeenCalled();
     });

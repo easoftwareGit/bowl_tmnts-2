@@ -1,15 +1,17 @@
+// test/app/(private)/dataEntry/playersForm/populatePlayerRows.test.tsx
+// tests for src/app/(private)/dataEntry/playersForm/populatePlayerRows.ts
+
+import type { tmntFullType } from "@/lib/types/types";
 import {
   playerEntryData,
-  populatePlayerRows
+  populatePlayerRows,
 } from "@/app/(private)/dataEntry/playersForm/populatePlayerRows";
 import {
   entryFeeColName,
   divEntryHdcpColName,
   entryNumBrktsColName,
   timeStampColName,
-  feeColNameEnd,  
 } from "@/app/(private)/dataEntry/playersForm/sfCreatePlayerColumns";
-
 import {
   mockTmntFullData,
   brktId1,
@@ -21,330 +23,570 @@ import {
   playerId2,
   playerId3,
   playerId4,
+  playerId5,
+  playerId6,
+  playerId7,
+  playerId8,
   potId1,
+  potId2,
   mockByePlayer,
   timeStampNumber,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { cloneDeep } from "lodash";
 
-describe("populateRows", () => {
-  it("creates one row per player and populates core fields including lanePos", () => {
-    const rows = populatePlayerRows(mockTmntFullData);
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
 
-    expect(rows).toHaveLength(mockTmntFullData.players.length);
+const cloneTmnt = (): tmntFullType => cloneDeep(mockTmntFullData);
 
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
+// Entry fees in mockTmntFullData:
+//   divId1 "85"           players 1-8
+//   potId1 "20"           players 1-4
+//   potId2 "10"           players 1-4
+//   brktId1 / brktId2     player 1: 10 brackets, fee "50"; players 2-8: 8 brackets, fee "40"
+//   elimId1 / elimId2 "5" players 1-8
+const allPlayerIds = [
+  playerId1, playerId2, playerId3, playerId4,
+  playerId5, playerId6, playerId7, playerId8,
+];
+const potPlayerIds = [playerId1, playerId2, playerId3, playerId4];
+const noPotPlayerIds = [playerId5, playerId6, playerId7, playerId8];
+// player 1: 85 + 20 + 10 + 50 + 50 + 5 + 5
+const player1FeeTotal = 225;
+// players 2-4: 85 + 20 + 10 + 40 + 40 + 5 + 5
+const players2To4FeeTotal = 205;
+// players 5-8 (no pots): 85 + 40 + 40 + 5 + 5
+const players5To8FeeTotal = 175;
 
-    // playerId1 in the mock is lane 29 position A
-    expect(r1!).toMatchObject({
-      id: playerId1,
-      player_id: playerId1,
-      first_name: "John",
-      last_name: "Doe",
-      average: 220,
-      lane: 29,
-      position: "A",
-      lanePos: "29-A",
+// $0 division fee rule:
+// a $0 division fee is an entry only when the tournament has exactly one
+// event and that event's entry fee is $0 (league night). Otherwise $0 is blank.
+// mockTmntFullData has one $85 event, so $0 is blank there.
+
+// one event with a $0 entry fee -> $0 is an entry
+const cloneLeagueNightTmnt = (): tmntFullType => {
+  const tmnt = cloneTmnt();
+  tmnt.events = [{ ...tmnt.events[0], entry_fee: "0" }];
+  return tmnt;
+};
+
+// two events with $0 entry fees -> $0 is blank
+const cloneTwoEventTmnt = (): tmntFullType => {
+  const tmnt = cloneTmnt();
+  tmnt.events = [
+    { ...tmnt.events[0], entry_fee: "0" },
+    { ...tmnt.events[0], id: "evt_00000000000000000000000000000099", entry_fee: "0" },
+  ];
+  return tmnt;
+};
+
+// sets player 1's division 1 entry fee
+const setPlayer1DivFee = (tmnt: tmntFullType, fee: string): tmntFullType => {
+  const entry = tmnt.divEntries.find(
+    (d) => d.player_id === playerId1 && d.div_id === divId1,
+  )!;
+  entry.fee = fee;
+  return tmnt;
+};
+
+const rowFor = (rows: ReturnType<typeof populatePlayerRows>, playerId: string) => {
+  const row = rows.find((r) => r.player_id === playerId);
+  if (!row) throw new Error(`no row for ${playerId}`);
+  return row;
+};
+
+// total of every entry fee for one player, worked out from the tournament data
+const expectedFeeTotal = (tmnt: tmntFullType, playerId: string): number =>
+  [
+    ...tmnt.divEntries,
+    ...tmnt.potEntries,
+    ...tmnt.brktEntries,
+    ...tmnt.elimEntries,
+  ]
+    .filter((entry) => entry.player_id === playerId)
+    .reduce((total, entry) => total + (Number(entry.fee) || 0), 0);
+
+// ---------------------------------------------------------------------------
+// tests
+// ---------------------------------------------------------------------------
+
+describe("populatePlayerRows()", () => {
+
+  describe("input handling", () => {
+
+    it.each<[string, tmntFullType]>([
+      ["tmntFullData is null", null as unknown as tmntFullType],
+      ["tmntFullData is undefined", undefined as unknown as tmntFullType],
+      ["players is empty", { ...cloneTmnt(), players: [] }],
+      ["players is missing", { ...cloneTmnt(), players: undefined as unknown as tmntFullType["players"] }],
+    ])("returns an empty array when %s", (_label, tmnt) => {
+      expect(populatePlayerRows(tmnt)).toEqual([]);
     });
 
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
+    it("creates rows with no entry columns when entry arrays are missing", () => {
+      const tmnt = {
+        ...cloneTmnt(),
+        divEntries: undefined,
+        potEntries: undefined,
+        brktEntries: undefined,
+        elimEntries: undefined,
+      } as unknown as tmntFullType;
 
-    expect(r2!).toMatchObject({
-      id: playerId2,
-      player_id: playerId2,
-      first_name: "Jane",
-      last_name: "Doe",
-      average: 210,
-      lane: 29,
-      position: "B",
-      lanePos: "29-B",
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rows).toHaveLength(mockTmntFullData.players.length);
+      rows.forEach((row) => {
+        expect(Object.keys(row).sort()).toEqual(Object.keys(playerEntryData).sort());
+        expect(row.feeTotal).toBe(0);
+      });
+    });
+
+    it("does not mutate the tournament data", () => {
+      const tmnt = cloneTmnt();
+      populatePlayerRows(tmnt);
+      expect(tmnt).toEqual(mockTmntFullData);
     });
   });
 
-  it("creates one row per player, but ignores bye player", () => {
-    const byeTmnt = cloneDeep(mockTmntFullData);
-    byeTmnt.players.push(mockByePlayer);
-    const rows = populatePlayerRows(byeTmnt);
+  describe("player rows", () => {
 
-    expect(rows).toHaveLength(byeTmnt.players.length - 1);
+    it("creates one row per player, in player order", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
 
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    // playerId1 in the mock is lane 29 position A
-    expect(r1!).toMatchObject({
-      id: playerId1,
-      player_id: playerId1,
-      first_name: "John",
-      last_name: "Doe",
-      average: 220,
-      lane: 29,
-      position: "A",
-      lanePos: "29-A",
+      expect(rows.map((r) => r.id)).toEqual(
+        mockTmntFullData.players.map((p) => p.id),
+      );
     });
 
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
+    it("populates core fields including lanePos", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
 
-    expect(r2!).toMatchObject({
-      id: playerId2,
-      player_id: playerId2,
-      first_name: "Jane",
-      last_name: "Doe",
-      average: 210,
-      lane: 29,
-      position: "B",
-      lanePos: "29-B",
+      // playerId1 in the mock is lane 29 position A
+      expect(rowFor(rows, playerId1)).toMatchObject({
+        id: playerId1,
+        player_id: playerId1,
+        first_name: "John",
+        last_name: "Doe",
+        average: 220,
+        lane: 29,
+        position: "A",
+        lanePos: "29-A",
+      });
+
+      expect(rowFor(rows, playerId2)).toMatchObject({
+        id: playerId2,
+        player_id: playerId2,
+        first_name: "Jane",
+        last_name: "Doe",
+        average: 210,
+        lane: 29,
+        position: "B",
+        lanePos: "29-B",
+      });
     });
 
-    const byeRow = rows.find((r: any) => r.player_id === mockByePlayer.id);
-    expect(byeRow).toBeUndefined();
+    it("ignores the bye player", () => {
+      const tmnt = cloneTmnt();
+      tmnt.players.push(mockByePlayer);
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rows).toHaveLength(mockTmntFullData.players.length);
+      expect(rows.find((r) => r.player_id === mockByePlayer.id)).toBeUndefined();
+    });
+
+    it("ignores players with an invalid id", () => {
+      const tmnt = cloneTmnt();
+      tmnt.players.push({ ...tmnt.players[0], id: "bad_player_id" });
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rows).toHaveLength(mockTmntFullData.players.length);
+      expect(rows.find((r) => r.id === "bad_player_id")).toBeUndefined();
+    });
+
+    it("does not mutate the playerEntryData template and rows do not share references", () => {
+      const templateBefore = cloneDeep(playerEntryData);
+
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      expect(rows[0]).not.toBe(rows[1]);
+      rows[0].first_name = "CHANGED";
+      expect(rows[1].first_name).not.toBe("CHANGED");
+      expect(playerEntryData).toEqual(templateBefore);
+    });
   });
 
-  it("does not mutate the playerEntryData template and rows do not share references", () => {
-    const templateBefore = cloneDeep(playerEntryData);
+  describe("division entries", () => {
 
-    const rows = populatePlayerRows(mockTmntFullData);
+    it("populates division fee and hdcp as numbers", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
 
-    // rows are distinct objects
-    expect(rows[0]).not.toBe(rows[1]);
+      // mock divEntries set fee "85" for players 1-4 in divId1
+      expect(rowFor(rows, playerId1)[entryFeeColName(divId1)]).toBe(85);
+      expect(rowFor(rows, playerId2)[entryFeeColName(divId1)]).toBe(85);
+      expect(rowFor(rows, playerId1)[divEntryHdcpColName(divId1)]).toBe(0);
+      expect(rowFor(rows, playerId2)[divEntryHdcpColName(divId1)]).toBe(0);
+    });
 
-    // mutating one row does not affect another
-    (rows[0] as any).first_name = "CHANGED";
-    expect((rows[1] as any).first_name).not.toBe("CHANGED");
+    it("copies a non-zero handicap", () => {
+      const tmnt = cloneTmnt();
+      const entry = tmnt.divEntries.find((d) => d.player_id === playerId1)!;
+      entry.hdcp = 18;
 
-    // template remains unchanged
-    expect(playerEntryData).toEqual(templateBefore);
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rowFor(rows, playerId1)[divEntryHdcpColName(entry.div_id)]).toBe(18);
+    });
+
+    // blank (no column) = not in the division; finalizeValidation and
+    // extractData both rely on this
+    it("leaves the fee and hdcp cells unset when the player is not in the division", () => {
+      const tmnt = cloneTmnt();
+      tmnt.divEntries = tmnt.divEntries.filter(
+        (d) => !(d.player_id === playerId1 && d.div_id === divId1),
+      );
+
+      const rows = populatePlayerRows(tmnt);
+      const r1 = rowFor(rows, playerId1);
+
+      expect(r1[entryFeeColName(divId1)]).toBeUndefined();
+      expect(r1[divEntryHdcpColName(divId1)]).toBeUndefined();
+    });
+
+    it.each<[string, string, number]>([
+      ["decimal text", "85.50", 85.5],
+      ["formatted text", "$1,085.00", 1085],
+    ])("converts a %s division fee to a number", (_label, fee, expected) => {
+      const tmnt = setPlayer1DivFee(cloneTmnt(), fee);
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rowFor(rows, playerId1)[entryFeeColName(divId1)]).toBe(expected);
+    });
+
+    // a bad saved fee is not an entry, so the cells stay blank
+    it.each<[string, string]>([
+      ["non-numeric text", "bogus"],
+      ["blank", ""],
+      ["negative", "-5"],
+    ])("leaves the fee and hdcp cells unset for a %s division fee", (_label, fee) => {
+      const tmnt = setPlayer1DivFee(cloneLeagueNightTmnt(), fee);
+
+      const rows = populatePlayerRows(tmnt);
+      const r1 = rowFor(rows, playerId1);
+
+      expect(r1[entryFeeColName(divId1)]).toBeUndefined();
+      expect(r1[divEntryHdcpColName(divId1)]).toBeUndefined();
+    });
   });
 
-  it("populates division fee and hdcp using dynamic column names (fee numeric, hdcp numeric)", () => {
-    const rows = populatePlayerRows(mockTmntFullData);
+  describe("division $0 rule", () => {
 
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
+    // league night: in the division, paid nothing
+    it.each(["0", "0.00"])(
+      "sets the fee cell to 0 for a %p division entry on league night",
+      (fee) => {
+        const tmnt = setPlayer1DivFee(cloneLeagueNightTmnt(), fee);
 
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
+        const rows = populatePlayerRows(tmnt);
+        const r1 = rowFor(rows, playerId1);
 
-    // mock divEntries set fee "85" for players 1-4 in divId1
-    expect(r1![entryFeeColName(divId1)]).toBe(85);
-    expect(r2![entryFeeColName(divId1)]).toBe(85);
-
-    // hdcp default in blankDivEntry is (typically) 0; populateRows uses Number(divEntry.hdcp) || 0
-    expect(r1![divEntryHdcpColName(divId1)]).toBe(0);
-    expect(r2![divEntryHdcpColName(divId1)]).toBe(0);
-  });
-
-  it("populates pot entry fees using dynamic fee column names", () => {
-    const rows = populatePlayerRows(mockTmntFullData);
-
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
-
-    const r3 = rows.find((r: any) => r.player_id === playerId3);
-    expect(r3).toBeDefined();
-
-    const r4 = rows.find((r: any) => r.player_id === playerId4);
-    expect(r4).toBeDefined();
-
-    // potEntries in mock: potId1 fee "20" for players 1-4
-    expect(r1![entryFeeColName(potId1)]).toBe(20);
-    expect(r2![entryFeeColName(potId1)]).toBe(20);
-    expect(r3![entryFeeColName(potId1)]).toBe(20);
-    expect(r4![entryFeeColName(potId1)]).toBe(20);
-  });
-
-  it("populates bracket num_brackets, fee, and timestamp columns for each player/bracket entry", () => {
-    
-    const rows = populatePlayerRows(mockTmntFullData);
-
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
-
-    // brktEntries in mock:
-    // - player1 in brktId1: num_brackets 10, fee "50"
-    // - player2 in brktId1: num_brackets 8,  fee "40"
-    // - player1 in brktId2: num_brackets 10, fee "50"
-    // - player2 in brktId2: num_brackets 8,  fee "40"
-    expect(r1![entryNumBrktsColName(brktId1)]).toBe(10);
-    expect(r1![entryFeeColName(brktId1)]).toBe(50);
-    expect(r1![entryNumBrktsColName(brktId2)]).toBe(10);
-    expect(r1![entryFeeColName(brktId2)]).toBe(50);
-
-    expect(r2![entryNumBrktsColName(brktId1)]).toBe(8);
-    expect(r2![entryFeeColName(brktId1)]).toBe(40);
-    expect(r2![entryNumBrktsColName(brktId2)]).toBe(8);
-    expect(r2![entryFeeColName(brktId2)]).toBe(40);
-
-    expect(r1![timeStampColName(brktId1)]).toBe(timeStampNumber);
-    expect(r2![timeStampColName(brktId1)]).toBe(timeStampNumber);
-    expect(r1![timeStampColName(brktId2)]).toBe(timeStampNumber);
-    expect(r2![timeStampColName(brktId2)]).toBe(timeStampNumber);
-  });
-
-  it("populates eliminator entry fees using dynamic fee column names", () => {
-    const rows = populatePlayerRows(mockTmntFullData);
-
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
-
-    // elimEntries in mock:
-    // - elimId1 fee "5" for player1 & player2
-    // - elimId2 fee "5" for player1 & player2
-    expect(r1![entryFeeColName(elimId1)]).toBe(5);
-    expect(r2![entryFeeColName(elimId1)]).toBe(5);
-
-    expect(r1![entryFeeColName(elimId2)]).toBe(5);
-    expect(r2![entryFeeColName(elimId2)]).toBe(5);
-  });
-
-  it("computes feeTotal as sum of ALL keys that end with feeColNameEnd ('_fee')", () => {
-    const rows = populatePlayerRows(mockTmntFullData);
-
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    const r2 = rows.find((r: any) => r.player_id === playerId2);
-    expect(r2).toBeDefined();
-
-    const r3 = rows.find((r: any) => r.player_id === playerId3);
-    expect(r3).toBeDefined();
-
-    const r4 = rows.find((r: any) => r.player_id === playerId4);
-    expect(r4).toBeDefined();
-
-    // For player1:
-    // div fee: 85
-    // pot fee: 20
-    // brktId1 fee: 50
-    // brktId2 fee: 50
-    // elimId1 fee: 5
-    // elimId2 fee: 5
-    // total = 85+20+50+50+5+5 = 215
-    expect(r1!.feeTotal).toBe(215);
-
-    // For player2:
-    // total = 85+20+40+40+5+5 = 195
-    expect(r2!.feeTotal).toBe(195);
-
-    // For player3:
-    // total = 85+20 = 105
-    expect(r3!.feeTotal).toBe(105);
-
-    // For player4:
-    // total = 85+20 = 105
-    expect(r4!.feeTotal).toBe(105);
-
-    // sanity: feeTotal itself is NOT included because it doesn't end in "_fee"
-    const feeKeys = Object.keys(r1!).filter((k) => k.endsWith(feeColNameEnd));
-    expect(feeKeys).toEqual(
-      expect.arrayContaining([
-        entryFeeColName(divId1),
-        entryFeeColName(potId1),
-        entryFeeColName(brktId1),
-        entryFeeColName(brktId2),
-        entryFeeColName(elimId1),
-        entryFeeColName(elimId2),
-      ])
+        expect(r1[entryFeeColName(divId1)]).toBe(0);
+        expect(r1[divEntryHdcpColName(divId1)]).toBe(0);
+      },
     );
-    expect(feeKeys).not.toContain("feeTotal");
+
+    it("keeps the handicap for a $0 division entry on league night", () => {
+      const tmnt = setPlayer1DivFee(cloneLeagueNightTmnt(), "0");
+      tmnt.divEntries.find((d) => d.player_id === playerId1)!.hdcp = 18;
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rowFor(rows, playerId1)[divEntryHdcpColName(divId1)]).toBe(18);
+    });
+
+    it.each<[string, () => tmntFullType]>([
+      ["the event has an entry fee", cloneTmnt],
+      ["there are two events", cloneTwoEventTmnt],
+    ])("leaves the fee and hdcp cells unset for a $0 division entry when %s", (_label, makeTmnt) => {
+      const tmnt = setPlayer1DivFee(makeTmnt(), "0");
+
+      const rows = populatePlayerRows(tmnt);
+      const r1 = rowFor(rows, playerId1);
+
+      expect(r1[entryFeeColName(divId1)]).toBeUndefined();
+      expect(r1[divEntryHdcpColName(divId1)]).toBeUndefined();
+    });
+
+    it("still populates paid division entries on league night", () => {
+      const rows = populatePlayerRows(cloneLeagueNightTmnt());
+
+      allPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(divId1)]).toBe(85);
+      });
+    });
+
+    it("leaves the other players' division entries alone when one is $0 and not allowed", () => {
+      const tmnt = setPlayer1DivFee(cloneTmnt(), "0");
+
+      const rows = populatePlayerRows(tmnt);
+
+      allPlayerIds.slice(1).forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(divId1)]).toBe(85);
+      });
+    });
+
+    it.each<[string, () => tmntFullType]>([
+      ["league night", cloneLeagueNightTmnt],
+      ["a paid event", cloneTmnt],
+    ])("removes the division fee from the fee total for a $0 entry (%s)", (_label, makeTmnt) => {
+      const tmnt = setPlayer1DivFee(makeTmnt(), "0");
+
+      const rows = populatePlayerRows(tmnt);
+
+      // 225 - the 85 division fee
+      expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal - 85);
+    });
   });
 
-  it("ignores entries that reference a player_id that does not exist in players (no crash, no extra columns)", () => {
-    const tmnt = cloneDeep(mockTmntFullData);
+  describe("pot entries", () => {
 
-    // add a divEntry for a non-existent player
-    tmnt.divEntries.push({
-      ...tmnt.divEntries[0],
-      id: "den_nonexistent",
-      player_id: "ply_DOES_NOT_EXIST",
-      fee: "999",
-      hdcp: 99,
+    it("populates pot entry fees as numbers", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      potPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(potId1)]).toBe(20);
+        expect(rowFor(rows, playerId)[entryFeeColName(potId2)]).toBe(10);
+      });
     });
 
-    // add a pot entry for a non-existent player
-    tmnt.potEntries.push({
-      ...tmnt.potEntries[0],
-      id: "pen_nonexistent",
-      player_id: "ply_DOES_NOT_EXIST",
-      fee: "999",
+    it("leaves the pot fee cells unset for players who did not enter the pots", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      // players 5-8 are not in any pot
+      noPotPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(potId1)]).toBeUndefined();
+        expect(rowFor(rows, playerId)[entryFeeColName(potId2)]).toBeUndefined();
+      });
     });
-
-    // add a brkt entry for a non-existent player
-    tmnt.brktEntries.push({
-      ...tmnt.brktEntries[0],
-      id: "ben_nonexistent",
-      player_id: "ply_DOES_NOT_EXIST",
-      num_brackets: 99,
-      fee: "999",
-      time_stamp: 999,
-    });
-
-    // add an elim entry for a non-existent player
-    tmnt.elimEntries.push({
-      ...tmnt.elimEntries[0],
-      id: "een_nonexistent",
-      player_id: "ply_DOES_NOT_EXIST",
-      fee: "999",
-    });
-
-    const rows = populatePlayerRows(tmnt);
-
-    // still only the real players
-    expect(rows).toHaveLength(mockTmntFullData.players.length);
-
-    // pick a real row and verify it didn't get polluted with the bogus player's amounts
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
-
-    // div fee for divId1 remains 85, not 999
-    expect(r1![entryFeeColName(divId1)]).toBe(85);
-    // pot fee remains 20, not 999
-    expect(r1![entryFeeColName(potId1)]).toBe(20);
-    // bracket fee remains 50, not 999
-    expect(r1![entryFeeColName(brktId1)]).toBe(50);
-    // elim fee remains 5, not 999
-    expect(r1![entryFeeColName(elimId1)]).toBe(5);
   });
 
-  it("returns an empty array when players is empty", () => {
-    const tmnt = cloneDeep(mockTmntFullData);
-    tmnt.players = [];
+  describe("bracket entries", () => {
 
-    const rows = populatePlayerRows(tmnt);
+    it("populates num_brackets, fee and timestamp for each bracket entry", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+      const r1 = rowFor(rows, playerId1);
 
-    expect(rows).toEqual([]);
+      [brktId1, brktId2].forEach((brktId) => {
+        // player 1: 10 brackets, fee "50"
+        expect(r1[entryNumBrktsColName(brktId)]).toBe(10);
+        expect(r1[entryFeeColName(brktId)]).toBe(50);
+        expect(r1[timeStampColName(brktId)]).toBe(timeStampNumber);
+
+        // players 2-8: 8 brackets, fee "40"
+        allPlayerIds.slice(1).forEach((playerId) => {
+          const row = rowFor(rows, playerId);
+          expect(row[entryNumBrktsColName(brktId)]).toBe(8);
+          expect(row[entryFeeColName(brktId)]).toBe(40);
+          expect(row[timeStampColName(brktId)]).toBe(timeStampNumber);
+        });
+      });
+    });
+
+    // every mock player is in both brackets, so remove one entry first
+    it("leaves bracket cells unset when the player did not enter brackets", () => {
+      const tmnt = cloneTmnt();
+      tmnt.brktEntries = tmnt.brktEntries.filter(
+        (b) => !(b.player_id === playerId3 && b.brkt_id === brktId1),
+      );
+
+      const rows = populatePlayerRows(tmnt);
+      const r3 = rowFor(rows, playerId3);
+
+      expect(r3[entryNumBrktsColName(brktId1)]).toBeUndefined();
+      expect(r3[entryFeeColName(brktId1)]).toBeUndefined();
+      expect(r3[timeStampColName(brktId1)]).toBeUndefined();
+    });
+
+    describe("timestamp", () => {
+
+      const isoTime = "2026-11-19T18:30:00.000Z";
+      const isoMs = Date.parse(isoTime);
+      const nowMs = 1_800_000_000_000;
+
+      beforeEach(() => {
+        jest.spyOn(Date, "now").mockReturnValue(nowMs);
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      const timeStampFor = (value: unknown): number => {
+        const tmnt = cloneTmnt();
+        const entry = tmnt.brktEntries.find(
+          (b) => b.player_id === playerId1 && b.brkt_id === brktId1,
+        )!;
+        entry.time_stamp = value as typeof entry.time_stamp;
+
+        const rows = populatePlayerRows(tmnt);
+        return rowFor(rows, playerId1)[timeStampColName(brktId1)];
+      };
+
+      it.each<[string, unknown, number]>([
+        ["a number (milliseconds)", isoMs, isoMs],
+        ["a Date", new Date(isoTime), isoMs],
+        ["an ISO date string", isoTime, isoMs],
+        ["a numeric string", String(isoMs), isoMs],
+        ["a bigint", BigInt(isoMs), isoMs],
+      ])("converts %s to milliseconds", (_label, value, expected) => {
+        expect(timeStampFor(value)).toBe(expected);
+      });
+
+      it.each<[string, unknown]>([
+        ["null", null],
+        ["undefined", undefined],
+        ["blank", ""],
+        ["0", 0],
+        ["non-date text", "not a date"],
+        ["an invalid Date", new Date("not a date")],
+      ])("uses the current time when the timestamp is %s", (_label, value) => {
+        expect(timeStampFor(value)).toBe(nowMs);
+      });
+    });
+
+    it("stores the bracket fee as a plain number (not formatted text)", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+      expect(typeof rowFor(rows, playerId1)[entryFeeColName(brktId1)]).toBe("number");
+    });
   });
 
-  it("feeTotal does not become NaN if a fee column contains a non-numeric value (finite guard)", () => {
-    const tmnt = cloneDeep(mockTmntFullData);
-    const rows = populatePlayerRows(tmnt);
+  describe("eliminator entries", () => {
 
-    const r1 = rows.find((r: any) => r.player_id === playerId1);
-    expect(r1).toBeDefined();
+    it("populates eliminator entry fees as numbers", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
 
-    // Inject a bogus value into an existing fee column name
-    r1![entryFeeColName(divId1)] = "bogus";
+      // elimId1 and elimId2 fee "5" for players 1-8
+      allPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(elimId1)]).toBe(5);
+        expect(rowFor(rows, playerId)[entryFeeColName(elimId2)]).toBe(5);
+      });
+    });
 
-    // Recompute using the same algorithm (this is effectively testing the guard behavior expectation)
-    let feeTotal = 0;
-    for (const key of Object.keys(r1!)) {
-      if (!key.endsWith(feeColNameEnd)) continue;
-      const n = Number(r1![key]);
-      feeTotal += Number.isFinite(n) ? n : 0;
-    }
+    // every mock player is in both eliminators, so remove one entry first
+    it("leaves eliminator cells unset when the player did not enter", () => {
+      const tmnt = cloneTmnt();
+      tmnt.elimEntries = tmnt.elimEntries.filter(
+        (e) => !(e.player_id === playerId3 && e.elim_id === elimId1),
+      );
 
-    expect(Number.isFinite(feeTotal)).toBe(true);
+      const rows = populatePlayerRows(tmnt);
+      expect(rowFor(rows, playerId3)[entryFeeColName(elimId1)]).toBeUndefined();
+    });
+  });
+
+  describe("feeTotal", () => {
+
+    it("sums every division, pot, bracket and eliminator fee for the player", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal);
+      [playerId2, playerId3, playerId4].forEach((playerId) => {
+        expect(rowFor(rows, playerId).feeTotal).toBe(players2To4FeeTotal);
+      });
+      noPotPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId).feeTotal).toBe(players5To8FeeTotal);
+      });
+    });
+
+    it("matches the total of the player's entry fees for every player", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      rows.forEach((row) => {
+        expect(row.feeTotal).toBe(expectedFeeTotal(mockTmntFullData, row.id));
+      });
+    });
+
+    it("does not count bracket counts, timestamps or handicaps", () => {
+      const tmnt = cloneTmnt();
+      tmnt.brktEntries
+        .filter((b) => b.player_id === playerId1)
+        .forEach((b) => {
+          b.num_brackets = 1000;
+          b.time_stamp = 999999;
+        });
+      tmnt.divEntries
+        .filter((d) => d.player_id === playerId1)
+        .forEach((d) => { d.hdcp = 500; });
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal);
+    });
+
+    it("stays a finite number when an entry fee is not numeric", () => {
+      const tmnt = cloneTmnt();
+      tmnt.potEntries
+        .filter((p) => p.player_id === playerId1)
+        .forEach((p) => { p.fee = "bogus"; });
+
+      const rows = populatePlayerRows(tmnt);
+
+      const r1 = rowFor(rows, playerId1);
+      expect(Number.isFinite(r1.feeTotal)).toBe(true);
+      // both pot fees (20 + 10) count as 0: 225 - 30
+      expect(r1.feeTotal).toBe(player1FeeTotal - 30);
+    });
+
+    it("is 0 for a player with no entries", () => {
+      const tmnt = cloneTmnt();
+      const ids = (e: { player_id: string }) => e.player_id !== playerId1;
+      tmnt.divEntries = tmnt.divEntries.filter(ids);
+      tmnt.potEntries = tmnt.potEntries.filter(ids);
+      tmnt.brktEntries = tmnt.brktEntries.filter(ids);
+      tmnt.elimEntries = tmnt.elimEntries.filter(ids);
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rowFor(rows, playerId1).feeTotal).toBe(0);
+    });
+  });
+
+  describe("entries for unknown players", () => {
+
+    it("ignores entries for a player that is not in players", () => {
+      const tmnt = cloneTmnt();
+      const ghost = "ply_DOES_NOT_EXIST";
+
+      tmnt.divEntries.push({ ...tmnt.divEntries[0], id: "den_nonexistent", player_id: ghost, fee: "999", hdcp: 99 });
+      tmnt.potEntries.push({ ...tmnt.potEntries[0], id: "pen_nonexistent", player_id: ghost, fee: "999" });
+      tmnt.brktEntries.push({ ...tmnt.brktEntries[0], id: "ben_nonexistent", player_id: ghost, num_brackets: 99, fee: "999", time_stamp: 999 });
+      tmnt.elimEntries.push({ ...tmnt.elimEntries[0], id: "een_nonexistent", player_id: ghost, fee: "999" });
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rows).toHaveLength(mockTmntFullData.players.length);
+      expect(rows.find((r) => r.player_id === ghost)).toBeUndefined();
+
+      const r1 = rowFor(rows, playerId1);
+      expect(r1[entryFeeColName(divId1)]).toBe(85);
+      expect(r1[entryFeeColName(potId1)]).toBe(20);
+      expect(r1[entryFeeColName(brktId1)]).toBe(50);
+      expect(r1[entryFeeColName(elimId1)]).toBe(5);
+      expect(r1.feeTotal).toBe(player1FeeTotal);
+    });
+
+    it("ignores entries for the bye player", () => {
+      const tmnt = cloneTmnt();
+      tmnt.players.push(mockByePlayer);
+      tmnt.potEntries.push({ ...tmnt.potEntries[0], id: "pen_bye", player_id: mockByePlayer.id, fee: "999" });
+
+      const rows = populatePlayerRows(tmnt);
+
+      expect(rows.find((r) => r.player_id === mockByePlayer.id)).toBeUndefined();
+      expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal);
+    });
   });
 });

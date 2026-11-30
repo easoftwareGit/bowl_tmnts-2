@@ -1,15 +1,25 @@
 /**
  * @jest-environment node
  */
+// test/app/api/elimPfs/elimPfRoute.test.tsx
 // Tests for src/app/api/elimPfs/tmnt/[tmntId]/route.ts using mocked prisma.
 // No database or server needed.
 //
 // PUT runs its queries inside prisma.$transaction(async (tx) => {...}).
 // Here $transaction just calls that callback with prismaMock as tx, so
-// tx.elim_PF.deleteMany / createMany are the same mocks the tests check.
+// tx.elim.findMany / tx.elim_PF.deleteMany / tx.elim_PF.createMany are the
+// same mocks the tests check.
 //
 // isElimPfSaveDataType, validateElimPfs and elimPfDataForPrisma are the REAL
 // functions, so validation errors (400 / 422) come from the real code.
+//
+// PUT validates elim_ids against the tournament's elims, which it reads
+// with tx.elim.findMany INSIDE the transaction. Every PUT describe mocks that
+// lookup with mockTmntElims(); the elimIds in the request body are not used.
+//
+// Because validation runs inside the transaction, a 422 still calls
+// $transaction, but nothing is deleted or created. 404 and 400 are decided
+// before the transaction starts.
 import type { Elim_PF } from "@prisma/client";
 import { GET, PUT } from "@/app/api/elimPfs/tmnt/[tmntId]/route";
 import { prismaMock } from "../../../prismaMock";
@@ -59,6 +69,13 @@ const dbElimPf = (
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 });
+
+// the elims the tournament has in the "db" (route selects only id)
+const mockTmntElims = (elimIds: string[]) => {
+  prismaMock.elim.findMany.mockResolvedValue(
+    elimIds.map((id) => ({ id })) as never,
+  );
+};
 
 // what tx.elim_PF.createMany sends to the "db" for each row
 const sentFields = (elimPfs: elimPfType[]) =>
@@ -192,6 +209,42 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
       };
       const validElimIds = [pmElimId];
 
+      beforeEach(() => {
+        mockTmntElims(validElimIds);
+      });
+
+      it("should read the tournament's elims to validate elim_ids", async () => {
+        await putValid(pmTmntId, cloneDeep([pmElimPf1, pmElimPf2]), validElimIds);
+
+        expect(prismaMock.elim.findMany).toHaveBeenCalledWith({
+          where: { div: { tmnt_id: pmTmntId } },
+          select: { id: true },
+        });
+      });
+
+      it("should read the tournament's elims inside the transaction", async () => {
+        await putValid(pmTmntId, cloneDeep([pmElimPf1, pmElimPf2]), validElimIds);
+
+        // $transaction is called first, then its callback runs the lookup
+        expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+        expect(
+          prismaMock.$transaction.mock.invocationCallOrder[0]
+        ).toBeLessThan(prismaMock.elim.findMany.mock.invocationCallOrder[0]);
+      });
+
+      it("should ignore the elimIds in the request body", async () => {
+        // the db says pmElimId belongs to the tmnt, so an empty request list
+        // does not matter
+        const { status, body } = await putValid(
+          pmTmntId,
+          cloneDeep([pmElimPf1, pmElimPf2]),
+          [],
+        );
+
+        expect(status).toBe(200);
+        expect(body.count).toBe(2);
+      });
+
       it("should delete then create elimPfs in one transaction", async () => {
         const pmElimPfs = cloneDeep([pmElimPf1, pmElimPf2]);
 
@@ -200,10 +253,14 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         expect(status).toBe(200);
         expect(body.message).toBe("elimPfs replaced");
         expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+        // delete is limited to the tmnt's elims, read from the "db"
         expect(prismaMock.elim_PF.deleteMany).toHaveBeenCalledWith({
-          where: { elim: { div: { tmnt_id: pmTmntId } } },
+          where: { elim_id: { in: validElimIds } },
         });
-        // delete runs before create
+        // lookup runs before delete, delete runs before create
+        expect(
+          prismaMock.elim.findMany.mock.invocationCallOrder[0]
+        ).toBeLessThan(prismaMock.elim_PF.deleteMany.mock.invocationCallOrder[0]);
         expect(
           prismaMock.elim_PF.deleteMany.mock.invocationCallOrder[0]
         ).toBeLessThan(prismaMock.elim_PF.createMany.mock.invocationCallOrder[0]);
@@ -276,6 +333,9 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         expect(body.count).toBe(0);
         expect(body.elimPfs).toHaveLength(0);
         expect(prismaMock.elim_PF.deleteMany).toHaveBeenCalledTimes(1);
+        expect(prismaMock.elim_PF.deleteMany).toHaveBeenCalledWith({
+          where: { elim_id: { in: validElimIds } },
+        });
         expect(prismaMock.elim_PF.createMany).toHaveBeenCalledWith({ data: [] });
       });
     });
@@ -303,6 +363,18 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         makePf("epf_840e009bd5bd4e4aa389ddd02df50f23", pmElimId4, 2, 15),
       ];
       const validElimIds = [pmElimId1, pmElimId2, pmElimId3, pmElimId4];
+
+      beforeEach(() => {
+        mockTmntElims(validElimIds);
+      });
+
+      it("should delete elimPfs for every elim in the tmnt", async () => {
+        await putValid(pmTmntId, cloneDeep(allElimPfs), validElimIds);
+
+        expect(prismaMock.elim_PF.deleteMany).toHaveBeenCalledWith({
+          where: { elim_id: { in: validElimIds } },
+        });
+      });
 
       it("should update many elimPfs - change amount 1 elim", async () => {
         const pmElimPfs = cloneDeep(allElimPfs);
@@ -367,6 +439,11 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         amount: 20,
       };
       const validElimIds = [pmElimId];
+
+      beforeEach(() => {
+        mockTmntElims(validElimIds);
+      });
+
       const validData = (): elimPfSaveDataType => ({
         elimPfData: cloneDeep([pmElimPf1, pmElimPf2]),
         elimIds: cloneDeep(validElimIds),
@@ -381,7 +458,24 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         };
       };
 
-      // PUTs a body and checks the status and that nothing was saved
+      // checks that a rejected PUT saved nothing.
+      // 404 and 400 are decided before the transaction starts, so the db is
+      // not touched at all. 422 is decided inside the transaction, after the
+      // elim lookup but before any delete or create.
+      const expectNothingSaved = (status: number) => {
+        expect(prismaMock.elim_PF.deleteMany).not.toHaveBeenCalled();
+        expect(prismaMock.elim_PF.createMany).not.toHaveBeenCalled();
+        if (status === 404 || status === 400) {
+          expect(prismaMock.$transaction).not.toHaveBeenCalled();
+          expect(prismaMock.elim.findMany).not.toHaveBeenCalled();
+        } else if (status === 422) {
+          expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+          expect(prismaMock.elim.findMany).toHaveBeenCalledTimes(1);
+        }
+      };
+
+      // PUTs a body, checks the status and that nothing was saved,
+      // and returns the response body
       const expectRejected = async (
         body: unknown,
         status: number,
@@ -389,7 +483,8 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
       ) => {
         const response = await PUT(putRequest(tmntId, body), ctx(tmntId));
         expect(response.status).toBe(status);
-        expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        expectNothingSaved(status);
+        return response.json();
       };
 
       it.each([
@@ -399,9 +494,29 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         await expectRejected(validData(), 404, id);
       });
 
+      // ---- 400: body is not JSON
+      it.each([
+        { desc: "the body is not JSON", body: "not json" },
+        { desc: "the body is empty", body: "" },
+      ])("should return 400 when $desc", async ({ body }) => {
+        const response = await PUT(
+          new Request(`${url}/${pmTmntId}`, { method: "PUT", body }),
+          ctx(pmTmntId)
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: "invalid request" });
+        expectNothingSaved(400);
+      });
+
       // ---- 400: isElimPfSaveDataType fails
+      // (the elimIds tests go away once elimIds is removed from the request)
       it("should return 400 when elimPfData is not an array", async () => {
-        await expectRejected({ ...validData(), elimPfData: pmElimPf2 }, 400);
+        const body = await expectRejected(
+          { ...validData(), elimPfData: pmElimPf2 },
+          400,
+        );
+        expect(body).toEqual({ error: "invalid request" });
       });
 
       it("should return 400 when elimPfData is not formatted correctly", async () => {
@@ -425,16 +540,6 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         await expectRejected({ ...validData(), elimIds: [123] }, 400);
       });
 
-      it("should return 500 when the body is not JSON", async () => {
-        const response = await PUT(
-          new Request(`${url}/${pmTmntId}`, { method: "PUT", body: "not json" }),
-          ctx(pmTmntId)
-        );
-        // request.json() throws a SyntaxError, which standardCatchReturn maps to 500
-        expect(response.status).toBe(500);
-        expect(prismaMock.$transaction).not.toHaveBeenCalled();
-      });
-
       // runs the same test once for each field set to null
       it.each(["id", "elim_id", "position", "amount"])(
         "should return 400 when %s is missing",
@@ -450,7 +555,7 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         }
       );
 
-      // ---- 422: validateElimPfs fails
+      // ---- 422: validateElimPfs fails (inside the transaction)
       it.each([
         { desc: "id is invalid", field: "id", value: "test" },
         { desc: "id is valid, but not an elimPf id", field: "id", value: userId },
@@ -475,6 +580,46 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
         await expectRejected(withField(field, value), 422);
       });
 
+      it("should return the error message from the validation error code", async () => {
+        const body = await expectRejected(
+          withField("elim_id", notFoundElimId),
+          422,
+        );
+
+        expect(body).toEqual({ error: "invalid data" });
+      });
+
+      it("should return 422 for an elim in another tmnt, even if the request lists it", async () => {
+        const data = withField("elim_id", notFoundElimId);
+
+        await expectRejected(
+          { ...data, elimIds: [pmElimId, notFoundElimId] },
+          422,
+        );
+      });
+
+      it("should return 422 when the tmnt has no elims (e.g. tmnt not found)", async () => {
+        mockTmntElims([]);
+
+        await expectRejected(validData(), 422, notFoundTmntId);
+      });
+
+      it("should return 200 for an empty save when the tmnt has no elims", async () => {
+        mockTmntElims([]);
+        prismaMock.elim_PF.createMany.mockResolvedValue({ count: 0 });
+
+        const response = await PUT(
+          putRequest(notFoundTmntId, { elimPfData: [], elimIds: [] }),
+          ctx(notFoundTmntId),
+        );
+
+        expect(response.status).toBe(200);
+        expect(prismaMock.elim_PF.deleteMany).toHaveBeenCalledWith({
+          where: { elim_id: { in: [] } },
+        });
+        expect(prismaMock.elim_PF.createMany).toHaveBeenCalledWith({ data: [] });
+      });
+
       it("should return 422 when 1st position is not 1", async () => {
         const data = validData();
         data.elimPfData[0].position = 4;
@@ -496,15 +641,29 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
       });
 
       // ---- database errors
-      it("should return 409 when tmntId is not found (elim foreign key fails)", async () => {
-        // with a real db, createMany fails the elim_id foreign key (P2003)
-        // because the elims do not belong to a tmnt that exists
+      it("should return 500 when reading the tmnt's elims throws", async () => {
+        prismaMock.elim.findMany.mockRejectedValue(new Error("connection failed"));
+
+        const response = await PUT(putRequest(pmTmntId, validData()), ctx(pmTmntId));
+        const body = await response.json();
+
+        expect(response.status).toBe(500);
+        expect(body).toEqual({
+          message: "error replacing elimPfs for tournament - connection failed",
+        });
+        // the lookup is inside the transaction, so it was started,
+        // but nothing was deleted or created
+        expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+        expect(prismaMock.elim_PF.deleteMany).not.toHaveBeenCalled();
+        expect(prismaMock.elim_PF.createMany).not.toHaveBeenCalled();
+      });
+
+      it("should return 409 when an elim is deleted between the lookup and the create", async () => {
+        // the elim passed validation, but the elim_id foreign key (P2003)
+        // fails because the elim no longer exists when createMany runs
         prismaMock.elim_PF.createMany.mockRejectedValue({ code: "P2003" });
 
-        const response = await PUT(
-          putRequest(notFoundTmntId, validData()),
-          ctx(notFoundTmntId)
-        );
+        const response = await PUT(putRequest(pmTmntId, validData()), ctx(pmTmntId));
 
         expect(response.status).toBe(409);
       });
@@ -525,7 +684,7 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
 
         expect(response.status).toBe(500);
         expect(body).toEqual({
-          message: "error replacing elimPfs for elim - connection failed",
+          message: "error replacing elimPfs for tournament - connection failed",
         });
         expect(prismaMock.elim_PF.createMany).not.toHaveBeenCalled();
       });
@@ -538,7 +697,7 @@ describe("ElimPfs - API: /api/elimPfs/tmnt/:tmntId", () => {
 
         expect(response.status).toBe(500);
         expect(body).toEqual({
-          message: "error replacing elimPfs for elim - connection failed",
+          message: "error replacing elimPfs for tournament - connection failed",
         });
       });
     });

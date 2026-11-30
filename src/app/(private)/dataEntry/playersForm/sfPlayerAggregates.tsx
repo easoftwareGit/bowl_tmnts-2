@@ -13,7 +13,7 @@ const emptyCustomAggregate = () => "";
 const footerCustom = (_props: AggregateFooterProps) => <div>Totals:</div>;
 
 function footerSum(props: AggregateFooterProps) {
-  return <div>{props.Sum ?? 0}</div>;
+  return <div>{props.Sum ?? ""}</div>;
 }
 
 /**
@@ -64,7 +64,7 @@ export const createAggregates = (
     {
       field: entryNumBrktsColName(brkt.id),
       type: "Sum" as const,
-      format: "N",
+      format: "N0",
       footerTemplate: footerSum,
     },
     {

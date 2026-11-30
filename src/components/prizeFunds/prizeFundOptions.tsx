@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { SquadStage } from "@prisma/client";
 import { tmntFullType } from "@/lib/types/types";
 import { getBrktOrElimName, getPotShortName } from "@/lib/getName";
-import "../popupOptions.css";
+// import "../popupOptions.css";
+import "../popupOptions.css"
 
 type prizeFundOption = {
   id: string;
@@ -72,32 +73,12 @@ const PrizeFundOptions: React.FC<prizeFundOptionsProps> = ({
     return stage === SquadStage.SCORES || stage === SquadStage.FINISHED;
   };
 
-  // const isPrizeFundEnabled = (prizeFundId: string): boolean => {
-
-  //   if (prizeFundId.startsWith("div")) {
-  //     // return stage === SquadStage.ENTRIES || stage === SquadStage.SCORES;
-  //     return stage === SquadStage.SCORES;
-  //   } else if (prizeFundId.startsWith("pot")) {
-  //     return stage === SquadStage.SCORES;
-  //   } else if (prizeFundId.startsWith("elm")) {
-  //     return stage === SquadStage.SCORES;
-  //   } else {
-  //     return false;
-  //   }
-  // };
-
-  // const numPrizeFundsEnabled = (): number => {
-  //   return prizeFunds.filter((report) => isPrizeFundEnabled(report.id)).length;
-  // };
-  
   const handleEditClick = (): void => {
     if (!isPrizeFundEnabled()) {
       return;
     }
-    // if (!isPrizeFundEnabled(selectedPrizeFundId)) {
-    //   return;
-    // }
-    let url = `/dataEntry/prizeFunds/tmnt/${fullTmntData.tmnt.id}/`;
+
+    let url = `/dataEntry/${fullTmntData.tmnt.id}/prizeFund/`;
     if (selectedPrizeFundId.startsWith("div")) {
       url += `div/${selectedPrizeFundId}`;
     } else if (selectedPrizeFundId.startsWith("pot")) {
@@ -110,8 +91,7 @@ const PrizeFundOptions: React.FC<prizeFundOptionsProps> = ({
     router.push(url);
   }
 
-  const prizeFundsEnabled = isPrizeFundEnabled();
-  // const prizeFundsEnabled = numPrizeFundsEnabled() > 0;
+  const prizeFundsEnabled = isPrizeFundEnabled();  
 
   return (
     <div className="position-relative">
@@ -144,8 +124,7 @@ const PrizeFundOptions: React.FC<prizeFundOptionsProps> = ({
                   {prizeFunds.map((prizeFund) => (
                     <option
                       key={prizeFund.id}
-                      value={prizeFund.id}
-                      // disabled={!isPrizeFundEnabled(prizeFund.id)}
+                      value={prizeFund.id}                      
                     >
                       {prizeFund.label}
                     </option>
@@ -172,7 +151,7 @@ const PrizeFundOptions: React.FC<prizeFundOptionsProps> = ({
               </div>
               <div>
                 <label className="form-label">                  
-                  Edit bowlers, then Valiadte & Save.
+                  Edit players, then Valiadte & Save.
                 </label>
               </div>
               <button

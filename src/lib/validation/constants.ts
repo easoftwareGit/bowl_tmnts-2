@@ -32,6 +32,7 @@ export const minHdcpFrom = 0;
 export const maxHdcpFrom = 300;
 export const zeroAmount = 0;
 export const minFee = 1;
+export const minScore = 0;
 export const maxScore = 300;
 export const PAR = 200;
 export const maxMoney = 999999;

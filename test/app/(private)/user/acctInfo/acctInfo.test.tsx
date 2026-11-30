@@ -1,4 +1,4 @@
-// test/app/(private)/user/acctInfo.test.tsx
+// test/app/(private)/user/acctInfo/acctInfo.test.tsx
 // tests for src/app/(private)/user/acctInfo/acctInfo.tsx
 import React, { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -335,6 +335,17 @@ describe("AcctInfo", () => {
       );
       expect(setInfoType).not.toHaveBeenCalled();
     });
+    
+    it("uses has_password from origUserData, not the edited user", () => {
+      // edited copy claims a password, but the db says there is none
+      renderAcctInfo({
+        orig: { has_password: false },
+        user: { has_password: true },
+      });
+      expect(
+        screen.getByRole("button", { name: "Change Password" })
+      ).toBeDisabled();
+    });    
   });
 
   describe("Cancel button", () => {

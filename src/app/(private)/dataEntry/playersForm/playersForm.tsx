@@ -24,7 +24,7 @@ import {
   type EditEventArgs,
   type EditSettingsModel,
   type RecordClickEventArgs,
-  type RecordDoubleClickEventArgs,  
+  type RecordDoubleClickEventArgs,
 } from "@syncfusion/ej2-react-grids";
 import type { ClickEventArgs, ItemModel } from "@syncfusion/ej2-navigations";
 import {
@@ -34,7 +34,7 @@ import {
   divEntryHdcpColName,
   timeStampColName,
   getBrktIdFromColName,
-  isBrktsColumnName,  
+  isBrktsColumnName,
 } from "./sfCreatePlayerColumns";
 import { createAggregates } from "./sfPlayerAggregates";
 import type { playerEntryRow } from "./populatePlayerRows";
@@ -49,7 +49,7 @@ import { BracketList } from "@/components/brackets/bracketListClass";
 import { extractDataFromRows, extractFullBrktsData } from "./extractData";
 import { SquadStage } from "@prisma/client";
 import { sanitizeName } from "@/lib/validation/sanitize";
-import {  
+import {
   maxBrackets,
   maxFirstNameLength,
   maxLastNameLength,
@@ -58,21 +58,27 @@ import { calcHandicap } from "@/lib/db/helpers";
 import { validAverage } from "@/lib/validation/players/validate";
 import ConfirmModal, {
   delConfTitle,
-  cancelConfTitle
+  cancelConfTitle,
 } from "@/components/modal/confirmModal";
 import ErrorModalMsg from "@/components/modal/errorModal";
-import { type modalObjectType, initModalObj } from "@/components/modal/modalObjType";
+import {
+  type modalObjectType,
+  initModalObj,
+} from "@/components/modal/modalObjType";
 import { validateFinalizeRows } from "./finalizeValidation";
 import { randomizeAllBrkts } from "./buildBrktList";
 import "./playersForm.css";
 import { sfRowHeight } from "@/lib/syncfusionTools";
-
+import { isZeroDivFeeAllowed, parseDivEntryFee } from "@/lib/validation/divEntryFee";
+import { getRunTmntUrl } from "../[tmntId]/runTmnt/runTmntUrl";
 
 interface ChildProps {
   rows: playerEntryRow[];
-  setRows: React.Dispatch<React.SetStateAction<playerEntryRow[]>>;    
+  setRows: React.Dispatch<React.SetStateAction<playerEntryRow[]>>;
   enableEditing?: boolean;
   onNavigateAfterSave?: () => void;
+  // called after a save that stays on the page, with the rows that were saved
+  onSaved?: (savedRows: playerEntryRow[]) => void;  
 }
 
 const PlayersEntryForm: React.FC<ChildProps> = ({
@@ -80,6 +86,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   setRows,
   enableEditing = true,
   onNavigateAfterSave,
+  onSaved,
 }) => {
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
@@ -87,25 +94,28 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const tmntData = useSelector(
     (state: RootState) => state.tmntFullData.tmntFullData,
   );
-  const entriesSaveStatus = useSelector(getTmntDataSaveStatus);  
+  const entriesSaveStatus = useSelector(getTmntDataSaveStatus);
 
   const gridRef = useRef<GridComponent | null>(null);
   const hasPendingChangesRef = useRef(false);
   const pendingSaveAllRef = useRef(false);
-  const editFocusFieldRef = useRef<string | null>(null);  
-  const navigatingAfterSaveRef = useRef(false);  
+  const editFocusFieldRef = useRef<string | null>(null);
+  const navigatingAfterSaveRef = useRef(false);
+    
+  const runTmntUrl = getRunTmntUrl(tmntData?.tmnt.id ?? "");
 
   const lanes = tmntData?.lanes ?? [];
   const squadMinLane = lanes[0]?.lane_number ?? 1;
   const squadMaxLane = lanes.length
     ? lanes[lanes.length - 1].lane_number
     : squadMinLane + 1;
-  
-  const [confModalObj, setConfModalObj] = useState<modalObjectType>(initModalObj);
+
+  const [confModalObj, setConfModalObj] =
+    useState<modalObjectType>(initModalObj);
   const [errModalObj, setErrModalObj] = useState<modalObjectType>(initModalObj);
   const [saving, setSaving] = useState<boolean>(false);
-   
-  const validateTitle = 'Validate Bowlers';  
+
+  const validateTitle = "Validate Bowlers";
 
   /*******************
    * modal functions *
@@ -113,7 +123,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
   /**
    * runs when the user clicks yes in the confirm modal
-   * does all the actions when the user clicks yes 
+   * does all the actions when the user clicks yes
    *  - delete
    *  - cancel (Cancel All, not Cancel row edit)
    *  - validate
@@ -123,16 +133,16 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const confirmYes = async (): Promise<void> => {
     /**********
      * delete *
-     **********/     
+     **********/
     if (confModalObj.title === delConfTitle) {
       const idToDelete = confModalObj.id;
 
       // delete the row
       const updatedRows = rows.filter((row) => row.id !== idToDelete);
       const normalizedRows = updatedRows.map((row) =>
-        normalizeEditedRow({ ...row })
+        normalizeEditedRow({ ...row }),
       );
-      
+
       setRows(normalizedRows);
 
       // defer aggregate refresh until the grid reflects the deleted row
@@ -142,20 +152,20 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       setConfModalObj(initModalObj);
       setCommitRowEnabled(false);
-      markPendingChanges(true);      
+      markPendingChanges(true);
       return;
     }
 
     /**********
      * cancel *
-     **********/     
+     **********/
     if (confModalObj.title === cancelConfTitle) {
       setConfModalObj(initModalObj); // reset modal object (hides modal)
       // go back to run tournament page
-      router.push(`/dataEntry/runTmnt/${tmntData.tmnt.id}`);
+      router.push(runTmntUrl);
       return;
     }
-    
+
     /************
      * validate *
      ************/
@@ -172,7 +182,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
           show: true,
           title: "Validate Error",
           message: validateErr.msg,
-          id: validateErr.id
+          id: validateErr.id,
         });
         focusGridCell(validateErr.id, validateErr.column);
         return;
@@ -181,20 +191,24 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       const ramdomizedBrkts = randomizeAllBrkts({ rows, tmntData });
       if (!(ramdomizedBrkts instanceof Array)) {
         const { id, column, msg } = ramdomizedBrkts;
-        setErrModalObj({ show: true, title: "Brackets Error", message: msg, id });
-        // do not focus grid cell. 
+        setErrModalObj({
+          show: true,
+          title: "Brackets Error",
+          message: msg,
+          id,
+        });
+        // do not focus grid cell.
         return;
       }
 
       // save and go back to run tournament page
-      await doSave(rows, ramdomizedBrkts);   
-      router.push(`/dataEntry/runTmnt/${tmntData.tmnt.id}`);
+      await doSave(rows, ramdomizedBrkts, true);
     }
   };
 
   const confirmNo = (): void => {
     setConfModalObj(initModalObj); // reset modal object (hides modal)
-  };  
+  };
 
   const canceledModalErr = () => {
     setErrModalObj(initModalObj); // reset modal object (hides modal)
@@ -217,7 +231,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const BACK_ID = "back";
   const COMMIT_ROW_ID = "commit_row";
   const VALIDATE_ID = "validate";
-  const SAVE_ID = "save";  
+  const SAVE_ID = "save";
 
   const toolbarOptions: (string | ItemModel)[] = [
     "Add",
@@ -247,7 +261,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       tooltipText: "Back to the Run Tournament page",
       id: BACK_ID,
       prefixIcon: "e-icons e-back",
-    },    
+    },
   ];
 
   const editSettings: EditSettingsModel = {
@@ -255,12 +269,16 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     allowAdding: enableEditing,
     allowDeleting: enableEditing,
     mode: "Normal",
+    newRowPosition: "Bottom",
     showDeleteConfirmDialog: false,
   };
 
   /****************************
    * helpers for calculations *
    ****************************/
+
+  // $0 division fee only allowed for one event with a $0 entry fee
+  const zeroDivFeeAllowed = isZeroDivFeeAllowed(tmntData?.events);  
 
   /**
    * normalize the edited row before saving
@@ -272,15 +290,21 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     const updated = { ...row };
 
     // names
-    updated.first_name = sanitizeName(updated.first_name).slice(0, maxFirstNameLength,);    
-    updated.last_name = sanitizeName(updated.last_name).slice(0, maxLastNameLength,);
+    updated.first_name = sanitizeName(updated.first_name).slice(
+      0,
+      maxFirstNameLength,
+    );
+    updated.last_name = sanitizeName(updated.last_name).slice(
+      0,
+      maxLastNameLength,
+    );
 
     // average: blank if no valid value
     const averageNum = Number(updated.average);
     updated.average =
       updated.average == null ||
-      updated.average === "" ||
-      !Number.isFinite(averageNum)
+        updated.average === "" ||
+        !Number.isFinite(averageNum)
         ? undefined
         : Math.trunc(averageNum);
 
@@ -296,39 +320,33 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       updated.position == null
         ? undefined
         : String(updated.position)
-            .toUpperCase()
-            .replace(/[^A-Z1-9]/g, "")
-            .slice(0, 1);
-
+          .toUpperCase()
+          .replace(/[^A-Z1-9]/g, "")
+          .slice(0, 1);  
+    
     // division fees and handicap
     tmntData?.divs?.forEach((div) => {
       const feeField = entryFeeColName(div.id);
       const hdcpField = divEntryHdcpColName(div.id);
 
-      const rawFee = updated[feeField];
-      const divFeeNum = Number(rawFee);
+      const divFee = parseDivEntryFee(updated[feeField], zeroDivFeeAllowed);
+      const validFee = divFee !== null;
 
       const averageNum = Number(updated.average);
-      const validFee =
-        rawFee != null &&
-        rawFee !== "" &&
-        Number.isFinite(divFeeNum) &&
-        divFeeNum > 0;
-
       const validAvg = validAverage(averageNum);
 
-      updated[feeField] = validFee ? divFeeNum : undefined;
+      updated[feeField] = validFee ? divFee : undefined;
 
       updated[hdcpField] =
         validFee && validAvg
           ? calcHandicap(
-              averageNum,
-              div.hdcp_from,
-              div.hdcp_per,
-              div.int_hdcp,
-              div.hdcp_for,
-              tmntData?.events?.[0]?.games ?? 1,
-            )
+            averageNum,
+            div.hdcp_from,
+            div.hdcp_per,
+            div.int_hdcp,
+            div.hdcp_for,
+            tmntData?.events?.[0]?.games ?? 1,
+          )
           : undefined;
     });
 
@@ -377,9 +395,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       updated[field] =
         rawVal == null ||
-        rawVal === "" ||
-        !Number.isFinite(valNum) ||
-        valNum === 0
+          rawVal === "" ||
+          !Number.isFinite(valNum) ||
+          valNum === 0
           ? undefined
           : valNum;
     });
@@ -392,9 +410,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       updated[field] =
         rawVal == null ||
-        rawVal === "" ||
-        !Number.isFinite(valNum) ||
-        valNum === 0
+          rawVal === "" ||
+          !Number.isFinite(valNum) ||
+          valNum === 0
           ? undefined
           : valNum;
     });
@@ -415,7 +433,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
   /**
    * updates the fee for a bracket
-   * 
+   *
    * need to use useCallback because called from funcs that are useCallback(...)
    *
    * @param {string} brktCol - the name of the bracket column
@@ -478,9 +496,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    * updates all division handicap columns for the current edit row.
    * If average is invalid or the matching division fee is empty/invalid,
    * the handicap cell is cleared.
-   * 
+   *
    * need to use useCallback because called from funcs that are useCallback(...)
-   * 
+   *
    * @returns {void}
    */
   const updateDivHdcps = useCallback((): void => {
@@ -489,25 +507,21 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
     const average = parseEditorNumber("average");
     const games = tmntData?.events?.[0]?.games ?? 1;
+    const zeroDivFeeAllowed = isZeroDivFeeAllowed(tmntData?.events);
 
     tmntData?.divs?.forEach((div) => {
       const feeField = entryFeeColName(div.id);
       const hdcpField = divEntryHdcpColName(div.id);
 
-      const fee = parseEditorNumber(feeField);
+      const fee = parseDivEntryFee(parseEditorString(feeField), zeroDivFeeAllowed);      
       const hdcpInput = grid.element.querySelector(
         `input[name = "${hdcpField}"]`,
       ) as HTMLInputElement | null;
 
       if (!hdcpInput) return;
 
-      // use your existing validator
-      if (
-        !validAverage(average) ||
-        fee == null ||
-        !Number.isFinite(fee) ||
-        fee <= 0
-      ) {
+      // not entered (blank, or $0 when $0 isn't allowed) -> no handicap
+      if (!validAverage(average) || fee === null) {
         hdcpInput.value = "";
         return;
       }
@@ -527,7 +541,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
   /**
    * update the lanePos field.
-   * 
+   *
    * need to use useCallback because called from funcs that are useCallback(...)
    *
    * @returns {void}
@@ -555,7 +569,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
   /**
    * Updates the total column
-   * 
+   *
    * need to use useCallback because called from funcs that are useCallback(...)
    *
    * @return {void}
@@ -632,7 +646,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const focusGridCell = (
     rowId: string,
     fieldName: string,
-    beginEdit = false
+    beginEdit = false,
   ): void => {
     const grid = gridRef.current;
     if (!grid) return;
@@ -664,7 +678,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       // allow editor to render first
       setTimeout(() => {
         const input = grid.element.querySelector<HTMLElement>(
-          `[name="${fieldName}"]`
+          `[name="${fieldName}"]`,
         );
 
         input?.focus();
@@ -738,7 +752,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    * Returns the value of the string editor as a string
    *
    * @param {string} fieldName - The name of the field
-   * @return {string | null} - The value of the string editor as a string or null    
+   * @return {string | null} - The value of the string editor as a string or null
    */
   const parseEditorString = (fieldName: string): string | null => {
     const grid = gridRef.current;
@@ -755,7 +769,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
   /**
    * Refreshes the grid and aggregates (grid totals)
-   * 
+   *
    * @param {playerEntryRow[]} data - The data to refresh
    * @return {void}
    */
@@ -776,7 +790,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    * used to restore focus to that column when edit mode starts
    *
    * @param {number} cellIndex - The index of the cell
-   * @return {void} 
+   * @return {void}
    */
   const rememberClickedField = (cellIndex: number): void => {
     const grid = gridRef.current;
@@ -797,10 +811,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const setCommitRowEnabled = (enabled: boolean): void => {
     if (navigatingAfterSaveRef.current) return;
     const grid = gridRef.current;
-    if (!grid) return;    
+    if (!grid) return;
 
-    if (!enableEditing) { 
-
+    if (!enableEditing) {
       const commitRowToolbarItemId = getToolbarItemId(COMMIT_ROW_ID);
       if (commitRowToolbarItemId) {
         grid.enableToolbarItems([commitRowToolbarItemId], false);
@@ -846,15 +859,15 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    */
   const setSaveButtonsEnabled = useCallback((enabled: boolean): void => {
     if (navigatingAfterSaveRef.current) return;
-		const grid = gridRef.current;
-		if (!grid) return;
+    const grid = gridRef.current;
+    if (!grid) return;
 
-		const saveId = getToolbarItemId(SAVE_ID);
+    const saveId = getToolbarItemId(SAVE_ID);
 
-		if (saveId) {
-			grid.toolbarModule.enableItems([saveId], enabled);
-		}
-	}, []);
+    if (saveId) {
+      grid.toolbarModule.enableItems([saveId], enabled);
+    }
+  }, []);
 
   /**
    * Synchronizes the rows in the grid with the parent component
@@ -872,11 +885,11 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     const currentRows = grid.getCurrentViewRecords() as playerEntryRow[];
 
     const normalizedRows = currentRows.map((row) =>
-      normalizeEditedRow({ ...row })
+      normalizeEditedRow({ ...row }),
     );
-   
-    setRows(normalizedRows); // update parent's rows state
-    return normalizedRows;   // return normalized rows (setRows is not async)
+
+    setRows(normalizedRows);  // update parent's rows state
+    return normalizedRows;    // return normalized rows (setRows is not async)
   };
 
   /**
@@ -893,7 +906,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    * Updates a row in the grid's data source
    *
    * @param {playerEntryRow} updatedRow - The updated row
-   * @return {void} 
+   * @return {void}
    */
   const updateGridDataSourceRow = (updatedRow: playerEntryRow): void => {
     const grid = gridRef.current;
@@ -910,7 +923,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
     // replace the stale row with the normalized row before aggregate recalculation
     dataSource[index] = updatedRow;
-  };  
+  };
 
   /*************
    * save data *
@@ -921,29 +934,29 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    *
    * @param {playerEntryRow[]} rowsToSave - The rows to save
    * @param {BracketList[]} brktLists - The bracket lists
-   * @return {void} 
+   * @param {boolean} navigateAfter - go to the Run Tournament page after a successful save
+   * @return {Promise<boolean>} - true if the save worked
    */
   const doSave = async (
     rowsToSave: playerEntryRow[],
     brktLists: BracketList[],
-  ): Promise<void> => {
-    if (!tmntData) return;
-    
-    try {
-      navigatingAfterSaveRef.current = true;
-      setSaving(true);
-      onNavigateAfterSave?.();
+    navigateAfter: boolean,
+  ): Promise<boolean> => {
+    if (!tmntData) return false;
 
-      // update the stage 
+    try {
+      if (navigateAfter) {
+        navigatingAfterSaveRef.current = true;
+        onNavigateAfterSave?.();
+      }
+      setSaving(true);
+
+      // update the stage
       const updatedStage: SquadStage =
         brktLists.length === 0 ? SquadStage.ENTRIES : SquadStage.SCORES;
 
       // extract the data from the rows
-      const entriesData = extractDataFromRows(
-        rowsToSave,
-        tmntData,
-        brktLists,
-      );
+      const entriesData = extractDataFromRows(rowsToSave, tmntData, brktLists);
       const brktsData = extractFullBrktsData(brktLists);
 
       // create the tmnt to save
@@ -978,9 +991,23 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       // save the data
       await dispatch(saveTmntEntriesData(tmntToSave)).unwrap();
+
+      if (navigateAfter) {
+        router.push(runTmntUrl);
+      } else {
+        setSaving(false);
+      }
+      return true;
     } catch (error) {
       navigatingAfterSaveRef.current = false;
       setSaving(false);
+      setErrModalObj({
+        show: true,
+        title: "Save Error",
+        message: "Could not save the player entries. Please try again.",
+        id: "save",
+      });
+      return false;
     }
   };
 
@@ -1011,15 +1038,14 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       const rowToDelete = deletedRows[0];
       if (!rowToDelete) return;
 
-      const playerName = `${rowToDelete.first_name ?? ""} ${
-        rowToDelete.last_name ?? ""
-      }`.trim();
+      const playerName = `${rowToDelete.first_name ?? ""} ${rowToDelete.last_name ?? ""
+        }`.trim();
 
       // show the confirm delete modal
       setConfModalObj({
         show: true,
-        id: rowToDelete.id,        
-        title: delConfTitle,        
+        id: rowToDelete.id,
+        title: delConfTitle,
         message: `Do you want to delete: ${playerName}?`,
       });
 
@@ -1049,11 +1075,10 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       // update Syncfusion's backing data before it recalculates aggregates
       updateGridDataSourceRow(normalized);
-    }    
+    }
   };
 
   const handleActionComplete = async (args: ActionEventArgs): Promise<void> => {
-    
     if (args.requestType === "beginEdit" || args.requestType === "add") {
       setCommitRowEnabled(true);
 
@@ -1074,7 +1099,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     }
 
     if (args.requestType === "cancel") {
-      setCommitRowEnabled(false);      
+      setCommitRowEnabled(false);
       return;
     }
 
@@ -1082,15 +1107,12 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       setCommitRowEnabled(false);
 
       const normalizedRows = syncRowsToParent();
-      
+
       markPendingChanges(true);
 
       if (pendingSaveAllRef.current) {
         pendingSaveAllRef.current = false;
-
-        await doSave(normalizedRows, []);
-        markPendingChanges(false);
-        router.push(`/dataEntry/runTmnt/${tmntData.tmnt.id}`);
+        await doSave(normalizedRows, [], true);
       }
 
       return;
@@ -1149,9 +1171,12 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     const isEditing =
       (grid as GridComponent & { isEdit?: boolean }).isEdit === true;
 
-    if (clickedId === COMMIT_ROW_ID || clickedId.endsWith("_" + COMMIT_ROW_ID)) {
+    if (
+      clickedId === COMMIT_ROW_ID ||
+      clickedId.endsWith("_" + COMMIT_ROW_ID)
+    ) {
       if (isEditing) {
-        grid.endEdit();        
+        grid.endEdit();
       }
       return;
     }
@@ -1164,9 +1189,11 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       }
 
       const normalizedRows = syncRowsToParent();
-
-      await doSave(normalizedRows, []);
-      markPendingChanges(false);
+      const saved = await doSave(normalizedRows, [], false);
+      if (saved) {
+        markPendingChanges(false);
+        onSaved?.(normalizedRows);
+      }
       return;
     }
 
@@ -1183,37 +1210,43 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       setConfModalObj({
         show: true,
         title: validateTitle,
-        message: 'Do you want to validate all bowler entries for this tournament? This will also randomize brackets (if any).\n\n Note: you will not be able to edit bowlers after this.',
+        message:
+          "Do you want to validate all bowler entries for this tournament? This will also randomize brackets (if any).\n\n Note: you will not be able to edit players after this.",
         id: "0",
-      })
+      });
     }
 
     if (clickedId === BACK_ID || clickedId.endsWith("_" + BACK_ID)) {
       // if no data in grid or not editing
       if (rows.length === 0 || !enableEditing) {
-        router.push(`/dataEntry/runTmnt/${tmntData.tmnt.id}`);
+        router.push(runTmntUrl);
         return;
       }
       if (enableEditing) {
-        if (hasPendingChangesRef.current) { // if data has changed, show confirm cancel modal
+        if (hasPendingChangesRef.current) {
+          // if data has changed, show confirm cancel modal
           setConfModalObj({
             show: true,
             title: cancelConfTitle,
-            message: 'There are unsaved edits. Do you want to cancel edits and return to the Run Tournament page?',
+            message:
+              "There are unsaved edits. Do you want to cancel edits and return to the Run Tournament page?",
             id: BACK_ID,
           }); // cancel done in confirmYes
-          return;        
-        } else { // if no data has changed, return to the Run Tournament page
-          router.push(`/dataEntry/runTmnt/${tmntData.tmnt.id}`);
+          return;
+        } else {
+          // if no data has changed, return to the Run Tournament page
+          router.push(runTmntUrl);
           return;
         }
-      } 
-    }    
+      }
+    }
   };
 
-  // create the stacked/grouped columns
-  // place the tmntData objects that are used to create the columns in the useMemo
-  // array as the 2nd parameter so this only reruns when those objects change
+  /**
+   * create the stacked/grouped columns
+   * place the tmntData objects that are used to create the columns in the useMemo
+   * array as the 2nd parameter so this only reruns when those objects change
+   */
   const stackedColumnGroups = useMemo(
     () =>
       createStackedPlayerColumns(
@@ -1227,6 +1260,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
         handleDivPotElimFeeChange,
         handleNumBrktChange,
         handleAverageChange,
+        zeroDivFeeAllowed,
       ),
     [
       tmntData?.divs,
@@ -1239,6 +1273,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       handleDivPotElimFeeChange,
       handleNumBrktChange,
       handleAverageChange,
+      zeroDivFeeAllowed,
     ],
   );
 
@@ -1265,18 +1300,6 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       return groups.map((group) => ({
         ...group,
         columns: group.columns.map((col) => {
-          if (col.field === "lane" || col.field === "position") {
-            return {
-              ...col,
-              edit: {
-                ...(col.edit ?? {}),
-                params: {
-                  ...(col.edit?.params ?? {}),
-                  change: handleLaneOrPosChange,
-                },
-              },
-            };
-          }
           if (col.field === "first_name") {
             return {
               ...col,
@@ -1294,13 +1317,13 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
                 required: [true, "Last Name is required"],
               },
             };
-          }          
+          }
 
           return col;
         }),
       }));
-    },
-    [handleLaneOrPosChange], // <-- important
+    }, 
+    [],
   );
 
   const enhancedGroups = useMemo(
@@ -1318,22 +1341,21 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
         message={confModalObj.message}
         onConfirm={confirmYes}
         onCancel={confirmNo}
-      />      
+      />
 
       <ErrorModalMsg
         show={errModalObj.show}
         title={errModalObj.title}
         message={errModalObj.message}
         onCancel={canceledModalErr}
-      />      
-      
+      />
+
       <div>
-        <h5>Tournament: {tmntData?.tmnt.tmnt_name}</h5>
-        {/* <h6>Entries: {rows.length}</h6> */}
+        <h5>Tournament: {tmntData?.tmnt.tmnt_name}</h5>        
         <h6>Entries: {gridData.length}</h6>
         {!enableEditing && !saving && (
           <div className="alert alert-warning">
-            This tournament has been validated. Bowler editing is disabled.
+            This tournament has been validated. Player editing is disabled.
           </div>
         )}
       </div>
@@ -1345,17 +1367,23 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
         allowSorting={true}
         disabled={!enableEditing}
         editSettings={editSettings}
-        gridLines="Both"        
+        gridLines="Both"
         height="450"
         readOnly={!enableEditing}
         rowHeight={sfRowHeight}
         toolbar={toolbarOptions}
         actionBegin={handleActionBegin}
         actionComplete={handleActionComplete}
-        created={handleCreated}        
+        created={handleCreated}
         recordClick={handleRecordClick}
         recordDoubleClick={handleRecordDoubleClick}
-        toolbarClick={handleToolbarClick}        
+        sortSettings={{
+          columns: [
+            { field: "last_name", direction: "Ascending" },
+            { field: "first_name", direction: "Ascending" },
+          ],
+        }}
+        toolbarClick={handleToolbarClick}
       >
         <ColumnsDirective>
           {enhancedGroups.map((group) => (

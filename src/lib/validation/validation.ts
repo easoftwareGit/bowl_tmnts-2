@@ -4,9 +4,11 @@ import { SquadStage } from "@prisma/client";
 import {
   maxMoney,
   maxPosition,
+  maxScore,
   maxSortOrder,
   maxTimeStamp,
   maxYear,
+  minScore,
   minSortOrder,
   minTimeStamp,
   minYear
@@ -266,6 +268,15 @@ export const validInteger = (value: unknown): boolean => {
     return false;
   return true;
 };
+
+/**
+ * validate a score
+ * 
+ * @param {number} score - score to validate
+ * @returns {boolean} - true if score is valid
+ */
+export const isValidScore = (score: number): boolean =>
+  Number.isInteger(score) && score >= minScore && score <= maxScore;
 
 /**
  * checks if object has a valid sort_order

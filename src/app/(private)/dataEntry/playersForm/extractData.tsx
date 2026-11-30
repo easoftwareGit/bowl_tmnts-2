@@ -30,6 +30,7 @@ import { BracketList } from "@/components/brackets/bracketListClass";
 import { isValidBtDbId } from "@/lib/validation/validation";
 import { MoneyDescrip, MoneyFlow } from "@prisma/client";
 import { minSortOrder } from "@/lib/validation/constants";
+import { isZeroDivFeeAllowed, parseDivEntryFee } from "@/lib/validation/divEntryFee";
 
 type RowDivFee = {
   divId: string;
@@ -63,6 +64,7 @@ type ExtractContext = {
   feeTextLength: number;
   brktTextLength: number;
   brktFeeMap: Map<string, number>;
+  zeroDivFeeAllowed: boolean;
 };
 
 // Working result object that is filled in during the single pass through grid rows
@@ -127,6 +129,20 @@ const isValidExtractInput = (
     isValidBtDbId(oneTmntData.squads[0].id, "sqd") &&
     isValidBtDbId(oneTmntData.divs[0].id, "div")
   );
+};
+
+/**
+ * Converts a raw grid cell to a fee
+ * 
+ * @param {unknown} raw - raw grid cell value
+ * @returns {number} fee - fee amount, or 0 for blank, null, undefined non-numeric or negative
+ */
+const parseFee = (raw: unknown): number => {
+  if (raw == null) return 0;
+  const cleaned = String(raw).replace(/[$,]/g, "").trim();
+  if (cleaned === "") return 0;
+  const fee = Number(cleaned);
+  return Number.isFinite(fee) && fee > 0 ? fee : 0;
 };
 
 /**
@@ -214,6 +230,7 @@ const buildExtractContext = (
     feeTextLength,
     brktTextLength,
     brktFeeMap,
+    zeroDivFeeAllowed: isZeroDivFeeAllowed(oneTmntData.events),
   };
 };
 
@@ -456,13 +473,11 @@ const processDivEntries = (
 
   // for each division fee column
   ctx.divFeeColNames.forEach((feeColName) => {
-    const rawFee = row[feeColName]; // get raw div entry fee
-
-    if (rawFee == null || rawFee === "") return;
-
-    const divId = feeColName.slice(0, ctx.feeTextLength); // get division id
-    const fee = Number(rawFee) || 0;
-
+    // not entered: blank, invalid, or $0 when $0 isn't allowed
+    const fee = parseDivEntryFee(row[feeColName], ctx.zeroDivFeeAllowed);
+    if (fee === null) return;
+    const divId = feeColName.slice(0, ctx.feeTextLength);
+    
     // add division entry
     acc.divEntries.push({
       ...initDivEntry,
@@ -486,12 +501,19 @@ const processDivEntries = (
 };
 
 /**
- * update division money out flow for one player, one row from the data grid
+ * Updates the event money out flows for one player.
  *
- * @param {RowDivFee[]} rowDivFees - array of RowDivFee
+ * Event expenses (lineage, other, expenses) are charged ONCE PER PLAYER,
+ * not once per division entered. They are taken out of the player's
+ * highest division entry fee (the first one if fees tie). Every other
+ * division fee goes to the prize fund in full.
+ *
+ * If the player's highest division fee is 0 (for example a league night
+ * running only brackets, pots and eliminators), no event expenses are charged.
+ *
+ * @param {RowDivFee[]} rowDivFees - division fees paid by the player
  * @param {ExtractAccumulator} acc - accumulator
  * @param {ExtractContext} ctx - context
- * @return {void}
  */
 const updateDivisionMoneyOut = (
   rowDivFees: RowDivFee[],
@@ -500,37 +522,34 @@ const updateDivisionMoneyOut = (
 ): void => {
   if (rowDivFees.length === 0) return;
 
-  const lineageIndex = 0;
-  const otherIndex = 1;
-  const expensesIndex = 2;
-  const prizeFundIndex = 3;
+  // order matches the event out flows created in initAccumulator()
+  const [lineageRow, otherRow, expensesRow, prizeFundRow] = acc.expensesOut;
 
-  // find highest division fee paid by the payer
-  const highestDivFee = rowDivFees.reduce<RowDivFee | null>(
-    (highest, current) => {
-      if (!highest) return current;
-      return current.fee > highest.fee ? current : highest;
-    },
-    null,
+  // the division entry that pays the event expenses: highest fee, first one on a tie
+  const expensesEntry = rowDivFees.reduce((highest, current) =>
+    current.fee > highest.fee ? current : highest,
   );
 
-  // update out flows for event, only pay these once, not per division
-  acc.expensesOut[lineageIndex].amount! += ctx.lineage;
-  acc.expensesOut[otherIndex].amount! += ctx.other;
-  acc.expensesOut[expensesIndex].amount! += ctx.expenses;
+  // a $0 entry pays nothing, so it can't cover event expenses
+  const chargeExpenses = expensesEntry.fee > 0;
+  const eventExpenses = chargeExpenses
+    ? ctx.lineage + ctx.other + ctx.expenses
+    : 0;
 
-  let gotExpenses = false;
-  // update out flows for divisions
+  // charged once per player
+  if (chargeExpenses) {
+    lineageRow.amount! += ctx.lineage;
+    otherRow.amount! += ctx.other;
+    expensesRow.amount! += ctx.expenses;
+  }
+
   rowDivFees.forEach((rowDivFee) => {
-    // if the division fee is the highest paid by the player
-    if (rowDivFee.fee === highestDivFee?.fee && !gotExpenses) {
-      // save just the prize fund portion of the div entry fee 
-      acc.expensesOut[prizeFundIndex].amount! +=
-        rowDivFee.fee - (ctx.lineage + ctx.other + ctx.expenses);
-      gotExpenses = true;
+    if (rowDivFee === expensesEntry) {
+      // the highest fee pays the event expenses; the rest goes to the prize fund
+      prizeFundRow.amount! += rowDivFee.fee - eventExpenses;
     } else {
-      // else not highest fee paid, use whole div entry fee for prize fun
-      acc.expensesOut[prizeFundIndex].amount! += rowDivFee.fee;
+      // every other division fee goes to the prize fund in full
+      prizeFundRow.amount! += rowDivFee.fee;
     }
   });
 };
@@ -549,12 +568,10 @@ const processPotEntries = (
 ): void => {
   // for each pot fee column
   ctx.potFeeColNames.forEach((feeColName) => {
-    const rawFee = row[feeColName]; // get raw pot entry fee
-
-    if (!rawFee) return;
+    const fee = parseFee(row[feeColName]);
+    if (fee === 0) return;          // 0, "0", blank and text all mean "not entered"    
 
     const potId = feeColName.slice(0, ctx.feeTextLength); // get pot id
-    const fee = Number(rawFee) || 0;
 
     // add pot entry
     acc.potEntries.push({
@@ -562,7 +579,7 @@ const processPotEntries = (
       id: btDbUuid("pen"),
       pot_id: potId,
       player_id: row.id,
-      fee: String(rawFee),
+      fee: String(fee),
     });
 
     // update the pot prize fund total
@@ -626,14 +643,12 @@ const processBracketEntries = (
 ): void => {
   // for each bracket fee column
   ctx.brktNumColNames.forEach((brktNumColName) => {
-    const rawNumBrkts = row[brktNumColName];  // get raw number of brackets
-
-    if (!rawNumBrkts) return;
+    const numBrkts = parseFee(row[brktNumColName]);
+    if (numBrkts === 0) return;   // 0, "0" and blank mean not entered
 
     const brktId = brktNumColName.slice(0, ctx.brktTextLength); // get bracket id
     const brktList = ctx.brktLists.find((list) => list.brktId === brktId); // get bracket list
     const fee = ctx.brktFeeMap.get(brktId) ?? 0;  // get bracket fee
-    const numBrkts = Number(rawNumBrkts) || 0;  
 
     // calculate number of refunds
     let numRefunds = 0;
@@ -649,7 +664,8 @@ const processBracketEntries = (
       player_id: row.id,
       num_brackets: numBrkts,
       num_refunds: numRefunds,
-      fee: String(row[entryFeeColName(brktId)]),
+      // entry fee = brackets entered x fee per bracket (the same value the grid shows)
+      fee: String(numBrkts * fee),
       time_stamp: row[timeStampColName(brktId)],
     });
 
@@ -689,12 +705,10 @@ const processElimEntries = (
 ): void => {
   // for each eliminator fee column
   ctx.elimFeeColNames.forEach((feeColName) => {
-    const rawFee = row[feeColName]; // get raw elim entry fee
-
-    if (!rawFee) return;
+    const fee = parseFee(row[feeColName]);
+    if (fee === 0) return;          // 0, "0", blank and text all mean "not entered"    
 
     const elimId = feeColName.slice(0, ctx.feeTextLength); // get eliminator id
-    const fee = Number(rawFee) || 0;
 
     // add elim entry
     acc.elimEntries.push({
@@ -702,7 +716,7 @@ const processElimEntries = (
       id: btDbUuid("een"),
       elim_id: elimId,
       player_id: row.id,
-      fee: String(rawFee),
+      fee: String(fee),
     });
 
     // update the eliminator prize fund
@@ -724,9 +738,7 @@ const updateFeeTotals = (
   acc: ExtractAccumulator,
 ): void => {
   Object.keys(acc.feeTotals).forEach((key) => {
-    const amount = Number(row[key]);
-    const fee = Number.isFinite(amount) ? amount : 0;
-    acc.feeTotals[key] += fee;
+    acc.feeTotals[key] += parseFee(row[key]);
   });
 };
 
@@ -745,127 +757,62 @@ const getMoneyInFlows = (
 
   let sortOrder = minSortOrder; // start with lowest sort order
 
-  // get groups of fees by type
-  const justDivs = Object.keys(feeTotals).filter((key) =>
-    key.startsWith("div"),
-  );
-  const justPots = Object.keys(feeTotals).filter((key) =>
-    key.startsWith("pot"),
-  );
-  const justBrkts = Object.keys(feeTotals).filter((key) =>
-    key.startsWith("brk"),
-  );
-  const justElms = Object.keys(feeTotals).filter((key) =>
-    key.startsWith("elm"),
-  );
-
-  // for the division entries
-  justDivs.forEach((key) => {
-    const divId = key.slice(0, ctx.feeTextLength);  // get division id
-
-    // if at the beginning, add the added money in flow
-    // keep this inside the division loop becuase it need the first div id
-    if (moneys.length === 0) {
-      moneys.push({
-        ...createMoneyRow(
-          ctx,
-          divId,
-          MoneyDescrip.ADDED,
-          MoneyFlow.IN,
-          Number(ctx.oneTmntData.events[0].added_money),
-        ),
-        sort_order: sortOrder,
-      });
-      sortOrder++;
-    }
-
-    // add the division entries in flow
+  const pushIn = (
+    divId: string,
+    descrip: MoneyDescrip,
+    amount: number,
+    potId: string | null = null,
+    brktId: string | null = null,
+    elimId: string | null = null,
+  ) => {
     moneys.push({
-      ...createMoneyRow(
-        ctx,
-        divId,
-        MoneyDescrip.ENTRIES,
-        MoneyFlow.IN,
-        feeTotals[key],
-      ),
+      ...createMoneyRow(ctx, divId, descrip, MoneyFlow.IN, amount, potId, brktId, elimId),
       sort_order: sortOrder,
     });
     sortOrder++;
+  };
+
+  // added money always goes to the first division, created exactly once
+  pushIn(
+    ctx.div1Id,
+    MoneyDescrip.ADDED,
+    Number(ctx.oneTmntData.events[0].added_money),
+  );  
+
+  // divisions - only columns for divisions in the tournament
+  ctx.divFeeColNames.forEach((feeColName) => {
+    const divId = feeColName.slice(0, ctx.feeTextLength);
+    pushIn(divId, MoneyDescrip.ENTRIES, feeTotals[feeColName] ?? 0);
   });
 
-  // for the pot entries
-  justPots.forEach((key) => {
-    // get the id's
-    const potId = key.slice(0, ctx.feeTextLength); 
+  // pots
+  ctx.potFeeColNames.forEach((feeColName) => {
+    const potId = feeColName.slice(0, ctx.feeTextLength);
     const divId =
-      ctx.oneTmntData.pots.find((pot) => pot.id === potId)?.div_id ?? "";
-
-    if (!divId) return;
-
-    // add the pot entries in flow
-    moneys.push({
-      ...createMoneyRow(
-        ctx,
-        divId,
-        MoneyDescrip.ENTRIES,
-        MoneyFlow.IN,
-        feeTotals[key],
-        potId,
-      ),
-      sort_order: sortOrder,
-    });
-    sortOrder++;
+      ctx.oneTmntData.pots.find((pot) => pot.id === potId)?.div_id ?? ctx.div1Id;
+    pushIn(divId, MoneyDescrip.ENTRIES, feeTotals[feeColName] ?? 0, potId);
   });
 
-  // for the bracket entries
-  justBrkts.forEach((key) => {
-    // get the id's
-    const brktId = key.slice(0, ctx.feeTextLength);
+  // brackets - driven by the bracket count columns, total comes from the fee column
+  ctx.brktNumColNames.forEach((brktNumColName) => {
+    const brktId = brktNumColName.slice(0, ctx.brktTextLength);
     const divId =
-      ctx.oneTmntData.brkts.find((brkt) => brkt.id === brktId)?.div_id ?? "";
-
-    if (!divId) return;
-
-    // add the bracket entries in flow
-    moneys.push({
-      ...createMoneyRow(
-        ctx,
-        divId,
-        MoneyDescrip.ENTRIES,
-        MoneyFlow.IN,
-        feeTotals[key],
-        null,
-        brktId,
-      ),
-      sort_order: sortOrder,
-    });
-    sortOrder++;
+      ctx.oneTmntData.brkts.find((brkt) => brkt.id === brktId)?.div_id ?? ctx.div1Id;
+    pushIn(
+      divId,
+      MoneyDescrip.ENTRIES,
+      feeTotals[entryFeeColName(brktId)] ?? 0,
+      null,
+      brktId,
+    );
   });
 
-  // for the eliminator entries
-  justElms.forEach((key) => {
-    // get the id's
-    const elimId = key.slice(0, ctx.feeTextLength);
+  // eliminators
+  ctx.elimFeeColNames.forEach((feeColName) => {
+    const elimId = feeColName.slice(0, ctx.feeTextLength);
     const divId =
-      ctx.oneTmntData.elims.find((elim) => elim.id === elimId)?.div_id ?? "";
-
-    if (!divId) return;
-
-    // add the eliminator entries in flow
-    moneys.push({
-      ...createMoneyRow(
-        ctx,
-        divId,
-        MoneyDescrip.ENTRIES,
-        MoneyFlow.IN,
-        feeTotals[key],
-        null,
-        null,
-        elimId,
-      ),
-      sort_order: sortOrder,
-    });
-    sortOrder++;
+      ctx.oneTmntData.elims.find((elim) => elim.id === elimId)?.div_id ?? ctx.div1Id;
+    pushIn(divId, MoneyDescrip.ENTRIES, feeTotals[feeColName] ?? 0, null, null, elimId);
   });
 
   return moneys;
@@ -881,7 +828,11 @@ const getMoneyInFlows = (
  * @returns {void}
  */
 const appendMoneyOutRows = (acc: ExtractAccumulator): void => {
-  let sortOrder = acc.moneys.length + 1;
+  // continue from the last money-in row, or start at minSortOrder if there are none
+  let sortOrder =
+    acc.moneys.length > 0
+      ? acc.moneys[acc.moneys.length - 1].sort_order + 1
+      : minSortOrder;
 
   // get all the money out rows
   const moneyOutRows = [

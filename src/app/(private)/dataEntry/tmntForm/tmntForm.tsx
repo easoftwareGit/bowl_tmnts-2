@@ -28,10 +28,9 @@ import {
   getTmntDataSaveStatus,
 } from "@/redux/features/tmntFullData/tmntFullDataSlice";
 import WaitModal from "@/components/modal/waitModal";
-// import styles from "./tmntForm.module.css";
+import styles from "./tmntForm.module.css";
 import { postInitialStageForSquad } from "@/lib/db/stages/dbStages";
 import { SquadStage } from "@prisma/client";
-import "./tmntForm.css";
 
 interface FormProps {
   tmntProps: tmntFormDataType;
@@ -601,7 +600,7 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
           <AccordionItem eventKey="lanes">
             {/* <no errors in Lanes */}
             <Accordion.Header>Lanes - {getLanesTabTitle()}</Accordion.Header>
-            <Accordion.Body className="lanesAccordionBody">
+            <Accordion.Body className={styles.lanesAccordionBody}>
               <OneToNLanes
                 lanes={lanes}
                 setLanes={setLanes}

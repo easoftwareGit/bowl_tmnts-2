@@ -8,6 +8,7 @@ import {
 } from "./sfCreatePlayerColumns";
 import { cloneDeep } from "lodash";
 import { isValidBtDbId } from "@/lib/validation/validation";
+import { isZeroDivFeeAllowed, parseDivEntryFee } from "@/lib/validation/divEntryFee";
 
 export const playerEntryData: { [key: string]: any } = {
   id: "",
@@ -24,6 +25,31 @@ export const playerEntryData: { [key: string]: any } = {
 export type playerEntryRow = typeof playerEntryData;
 
 /**
+ * Converts a bracket entry time stamp to milliseconds.
+ * Accepts a number (ms), Date, bigint, numeric string or ISO date string.
+ * A missing or invalid time stamp uses the current time, so the entry
+ * sorts after the existing entries instead of before all of them.
+ *
+ * @param {unknown} value - time stamp from the bracket entry
+ * @returns {number} - time stamp in milliseconds, never 0
+ */
+const toTimeStamp = (value: unknown): number => {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    if (Number.isFinite(ms)) return ms;
+  } else if (typeof value === "number" || typeof value === "bigint") {
+    const ms = Number(value);
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  } else if (typeof value === "string" && value.trim() !== "") {
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber) && asNumber > 0) return asNumber;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
+};
+
+/**
  * populates rows for data entry grid
  *
  * @param {tmntFullType} tmntFullData - tmnt full data
@@ -36,7 +62,7 @@ export const populatePlayerRows = (tmntFullData: tmntFullType): playerEntryRow[]
   tmntFullData?.players?.forEach((player) => {
     // if a player, not a bye, then add player to pRows
     if (isValidBtDbId(player.id, 'ply')) { 
-      const pRow: playerEntryRow = cloneDeep({...playerEntryData});    
+      const pRow: playerEntryRow = cloneDeep(playerEntryData);
       pRow.id = player.id;
       pRow.player_id = player.id;
       pRow.first_name = player.first_name;
@@ -49,14 +75,16 @@ export const populatePlayerRows = (tmntFullData: tmntFullType): playerEntryRow[]
     }
   });
   // populate division fee(s) and hdcp(s)
+  const zeroDivFeeAllowed = isZeroDivFeeAllowed(tmntFullData?.events);
   tmntFullData?.divEntries?.forEach((divEntry) => {
     // find player row
     const pRow = pRows.find((row) => row.player_id === divEntry.player_id);
     if (!pRow) return;
     // creates columns if not yet created or populates columns
-    pRow[entryFeeColName(divEntry.div_id)] = Number(divEntry.fee) || 0;
+    const fee = parseDivEntryFee(divEntry.fee, zeroDivFeeAllowed);
+    if (fee === null) return; // $0 entry in a paid or multi-event tournament
+    pRow[entryFeeColName(divEntry.div_id)] = fee;
     pRow[divEntryHdcpColName(divEntry.div_id)] = Number(divEntry.hdcp) || 0;
-
   });
   // populate pot fees
   tmntFullData?.potEntries?.forEach((potEntry) => {
@@ -71,7 +99,7 @@ export const populatePlayerRows = (tmntFullData: tmntFullType): playerEntryRow[]
     if (!pRow) return;    
     pRow[entryNumBrktsColName(brktEntry.brkt_id)] = Number(brktEntry.num_brackets) || 0;
     pRow[entryFeeColName(brktEntry.brkt_id)] = Number(brktEntry.fee) || 0;
-    pRow[timeStampColName(brktEntry.brkt_id)] = Number(brktEntry.time_stamp) || 0;
+    pRow[timeStampColName(brktEntry.brkt_id)] = toTimeStamp(brktEntry.time_stamp);
   });
   // populate elimination fee(s)
   tmntFullData?.elimEntries?.forEach((elimEntry) => {

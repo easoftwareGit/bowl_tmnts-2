@@ -3,7 +3,7 @@ import { maxBrackets, maxMoney } from "./validation/constants";
 import { NumericTextBox } from "@syncfusion/ej2-inputs";
 
 export const sfGridBorderWidth = 2;
-export const sfGridScrollbarWidth = 17
+export const sfGridScrollbarWidth = 17;
 export const sfRowHeight = 22;
 
 export type OptionalIntegerEditArgs = {
@@ -64,7 +64,7 @@ export const setNumericNull = (control: NumericTextBox): void => {
  *   @param {() => void} onCommit - callback used to recalculate totals
  *   @param {() => void} onAutoCommit - callback used to auto-commit after 3 digits are typed
  * }
- * @return {*}  {SyncfusionEditor}
+ * @return {SyncfusionEditor} - syncfusion custon editor object
  */
 export const createOptionalIntegerEdit = ({
   placeholder,

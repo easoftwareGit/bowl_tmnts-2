@@ -1,18 +1,25 @@
+// test/app/(private)/dataEntry/playersForm/playersForm.render.test.tsx
+// render tests for src/app/(private)/dataEntry/playersForm/playersForm.tsx
+// (toolbar, delete, validate and save behavior are in playersForm.interactions.test.tsx)
+
 import React from "react";
 import { render, screen, act, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
+import { cloneDeep } from "lodash";
 
 import tmntFullDataReducer from "@/redux/features/tmntFullData/tmntFullDataSlice";
+import type { tmntFullDataState } from "@/redux/features/tmntFullData/tmntFullDataSlice";
 import bowlsReducer from "@/redux/features/bowls/bowlsSlice";
 import {
   mockBowl,
   mockTmntFullData,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { ioStatusType } from "@/redux/statusTypes";
-import type { bowlType } from "@/lib/types/types";
-import { ioDataError } from "@/lib/enums/enums";
+import type { bowlType, tmntFullType } from "@/lib/types/types";
+import { sfRowHeight } from "@/lib/syncfusionTools";
+import { createAggregates } from "@/app/(private)/dataEntry/playersForm/sfPlayerAggregates";
 
 import PlayersEntryForm from "@/app/(private)/dataEntry/playersForm/playersForm";
 import {
@@ -20,14 +27,15 @@ import {
   populatePlayerRows,
 } from "@/app/(private)/dataEntry/playersForm/populatePlayerRows";
 
+// ---------------------------------------------------------------------------
+// module mocks
+// ---------------------------------------------------------------------------
+
 const mockPush = jest.fn();
 
 jest.mock("next/navigation", () => ({
   useRouter() {
-    return {
-      push: mockPush,
-      prefetch: jest.fn(),
-    };
+    return { push: mockPush, prefetch: jest.fn() };
   },
 }));
 
@@ -37,29 +45,11 @@ jest.mock("@/components/modal/confirmModal", () => ({
   __esModule: true,
   delConfTitle: "Confirm Delete",
   cancelConfTitle: "Cancel All",
-  default: ({
-    show,
-    title,
-    message,
-    onConfirm,
-    onCancel,
-  }: {
-    show: boolean;
-    title: string;
-    message: string;
-    onConfirm: () => void;
-    onCancel: () => void;
-  }) =>
+  default: ({ show, title, message }: { show: boolean; title: string; message: string }) =>
     show ? (
       <div data-testid="ModalConfirmMock" role="dialog" aria-label="confirm">
         <div data-testid="confirm-title">{title}</div>
         <div data-testid="confirm-message">{message}</div>
-        <button type="button" onClick={onConfirm}>
-          Yes
-        </button>
-        <button type="button" onClick={onCancel}>
-          No
-        </button>
       </div>
     ) : (
       <div data-testid="ModalConfirmMock" data-show="false" />
@@ -80,173 +70,103 @@ jest.mock("@/components/modal/waitModal", () => ({
 
 jest.mock("@/components/modal/errorModal", () => ({
   __esModule: true,
-  default: ({
-    show,
-    title,
-    message,
-    onCancel,
-  }: {
-    show: boolean;
-    title: string;
-    message: string;
-    onCancel: () => void;
-  }) =>
+  default: ({ show, title, message }: { show: boolean; title: string; message: string }) =>
     show ? (
       <div data-testid="ModalErrorMsgMock" role="dialog" aria-label="error-modal">
         <div data-testid="error-title">{title}</div>
         <div data-testid="error-message">{message}</div>
-
-        <button type="button" onClick={onCancel}>
-          Close
-        </button>
       </div>
     ) : (
       <div data-testid="ModalErrorMsgMock" data-show="false" />
     ),
 }));
 
-let mockSaveStatus: "idle" | "saving" | "succeeded" | "failed" = "idle";
-const mockSaveTmntEntriesData = jest.fn();
+let mockSaveStatus: ioStatusType = "idle";
 
 jest.mock("@/redux/features/tmntFullData/tmntFullDataSlice", () => {
-  const actual = jest.requireActual(
-    "@/redux/features/tmntFullData/tmntFullDataSlice",
-  );
-
+  const actual = jest.requireActual("@/redux/features/tmntFullData/tmntFullDataSlice");
   return {
     __esModule: true,
     ...actual,
-    saveTmntEntriesData: (...args: unknown[]) =>
-      mockSaveTmntEntriesData(...args),
     getTmntDataSaveStatus: () => mockSaveStatus,
   };
 });
 
-type MockGridProps = {
-  toolbarClick?: (args: unknown) => unknown | Promise<unknown>;
-  actionBegin?: (args: unknown) => unknown;
-  actionComplete?: (args: unknown) => unknown | Promise<unknown>;
-  created?: () => void;
+// ---------------------------------------------------------------------------
+// Syncfusion grid mock: records the props the form passes in
+// ---------------------------------------------------------------------------
 
-  id?: string;
-  dataSource?: unknown[];
-  height?: string | number;
-  allowResizing?: boolean;
-  allowSorting?: boolean;
-  gridLines?: string;
-  editSettings?: unknown;
-  toolbar?: unknown;
-
-  children?: React.ReactNode;
+type ColumnDef = Record<string, any>;
+type ColumnGroupProps = {
+  headerText: string;
+  columns: ColumnDef[];
+  customAttributes?: unknown;
+  textAlign?: string;
 };
 
-export let lastGridProps: MockGridProps | null = null;
-export let lastColumnDirectives: Record<string, unknown>[] = [];
-export let lastAggregateColumnDirectives: Record<string, unknown>[] = [];
-
-export const mockEnableToolbarItems = jest.fn();
-export const mockToolbarEnableItems = jest.fn();
+let lastGridProps: Record<string, any> | null = null;
+// keyed by header / field so re-renders replace entries instead of adding duplicates
+const mockColumnGroups = new Map<string, ColumnGroupProps>();
+const mockAggregateCols = new Map<string, Record<string, unknown>>();
+const mockEnableToolbarItems = jest.fn();
+const mockToolbarEnableItems = jest.fn();
 
 jest.mock("@syncfusion/ej2-react-grids", () => ({
   __esModule: true,
 
-  GridComponent: React.forwardRef<HTMLDivElement, MockGridProps>(
-    function GridComponentMock(props, ref) {
-      lastGridProps = props;
+  GridComponent: React.forwardRef<unknown, Record<string, any>>(function GridComponentMock(
+    props,
+    ref,
+  ) {
+    lastGridProps = props;
 
-      React.useImperativeHandle(ref, () => {
-        const element = document.createElement("div");
-        element.id = "playersGrid";
-
-        [
-          "playersGrid_commit_row",
-          "playersGrid_save",
-          "playersGrid_validate",
-          "playersGrid_cancel_all",
-        ].forEach((id) => {
-          const button = document.createElement("button");
-          button.id = id;
-          element.appendChild(button);
-        });
-
-        return {
-          element,
-          dataSource: props.dataSource,
-          getColumns: jest.fn(() => []),
-          getCurrentViewRecords: jest.fn(() => props.dataSource ?? []),
-          getSelectedRecords: jest.fn(() => []),
-          getColumnByIndex: jest.fn(),
-          enableToolbarItems: mockEnableToolbarItems,
-          refresh: jest.fn(),
-          endEdit: jest.fn(),
-          aggregateModule: {
-            refresh: jest.fn(),
-          },
-          toolbarModule: {
-            enableItems: mockToolbarEnableItems,
-          },
-        } as unknown as HTMLDivElement;
+    const gridObj = React.useRef<Record<string, unknown> | null>(null);
+    if (!gridObj.current) {
+      const element = document.createElement("div");
+      element.id = "playersGrid";
+      ["commit_row", "save", "validate", "back"].forEach((id) => {
+        const button = document.createElement("button");
+        button.id = `playersGrid_${id}`;
+        element.appendChild(button);
       });
+      gridObj.current = {
+        element,
+        getColumns: jest.fn(() => []),
+        getCurrentViewRecords: jest.fn(() => props.dataSource ?? []),
+        getSelectedRecords: jest.fn(() => []),
+        getColumnByIndex: jest.fn(),
+        enableToolbarItems: mockEnableToolbarItems,
+        refresh: jest.fn(),
+        endEdit: jest.fn(),
+        aggregateModule: { refresh: jest.fn() },
+        toolbarModule: { enableItems: mockToolbarEnableItems },
+      };
+    }
+    gridObj.current.dataSource = props.dataSource;
 
-      return (
-        <div
-          ref={ref}
-          data-testid="GridComponentMock"
-          data-id={String(props.id)}
-          data-rows={
-            Array.isArray(props.dataSource)
-              ? String(props.dataSource.length)
-              : "0"
-          }
-          data-height={String(props.height)}
-          data-allowresizing={String(props.allowResizing)}
-          data-allowsorting={String(props.allowSorting)}
-          data-gridlines={String(props.gridLines)}
-        >
-          {props.children as React.ReactNode}
-        </div>
-      );
-    },
-  ),
+    React.useImperativeHandle(ref, () => gridObj.current);
+
+    return <div data-testid="GridComponentMock">{props.children}</div>;
+  }),
 
   ColumnsDirective: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="ColumnsDirectiveMock">{children}</div>
   ),
-
-  ColumnDirective: (props: Record<string, unknown>) => {
-    lastColumnDirectives.push(props);
-
-    return (
-      <div
-        data-testid="ColumnDirectiveMock"
-        data-headertext={String(props.headerText)}
-      />
-    );
+  ColumnDirective: (props: ColumnGroupProps) => {
+    mockColumnGroups.set(props.headerText, props);
+    return <div data-testid="ColumnDirectiveMock" data-headertext={props.headerText} />;
   },
-
   AggregatesDirective: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="AggregatesDirectiveMock">{children}</div>
   ),
-
-  AggregateDirective: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="AggregateDirectiveMock">{children}</div>
-  ),
-
+  AggregateDirective: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AggregateColumnsDirective: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="AggregateColumnsDirectiveMock">{children}</div>
+    <div>{children}</div>
   ),
-
   AggregateColumnDirective: (props: Record<string, unknown>) => {
-    lastAggregateColumnDirectives.push(props);
-
-    return (
-      <div
-        data-testid="AggregateColumnDirectiveMock"
-        data-field={String(props.field)}
-      />
-    );
+    mockAggregateCols.set(String(props.field), props);
+    return <div data-testid="AggregateColumnDirectiveMock" data-field={String(props.field)} />;
   },
-
   Inject: () => <div data-testid="InjectMock" />,
 
   Aggregate: jest.fn(),
@@ -256,8 +176,20 @@ jest.mock("@syncfusion/ej2-react-grids", () => ({
   Toolbar: jest.fn(),
 }));
 
-const makeStore = (bowls: bowlType[] = []) =>
-  configureStore({
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+const makeStore = (tmntFullData: tmntFullType = mockTmntFullData, bowls: bowlType[] = [mockBowl]) => {
+  const tmntFullDataPreloaded: tmntFullDataState = {
+    tmntFullData,
+    requestedTmntId: tmntFullData.tmnt.id,
+    loadStatus: "idle",
+    saveStatus: "idle",
+    error: "",
+  };
+
+  return configureStore({
     reducer: {
       tmntFullData: tmntFullDataReducer,
       bowls: bowlsReducer,
@@ -269,458 +201,348 @@ const makeStore = (bowls: bowlType[] = []) =>
         saveStatus: "idle" as ioStatusType,
         error: "",
       },
-      tmntFullData: {
-        tmntFullData: mockTmntFullData,
-        requestedTmntId: "",
-        loadStatus: "idle" as ioStatusType,
-        saveStatus: "idle" as ioStatusType,
-        error: "",
-        ioError: ioDataError.NONE,
-      },
+      tmntFullData: tmntFullDataPreloaded,
     },
   });
+};
 
 const renderForm = (opts?: {
   rows?: playerEntryRow[];
-  bowls?: bowlType[];
+  tmntFullData?: tmntFullType;
+  enableEditing?: boolean;
 }) => {
-  const store = makeStore(opts?.bowls ?? [mockBowl]);
-
-  let rowsState = opts?.rows ?? populatePlayerRows(mockTmntFullData);
-
-  const setRows = jest.fn((updater: React.SetStateAction<playerEntryRow[]>) => {
-    rowsState = typeof updater === "function" ? updater(rowsState) : updater;
-    return rowsState;
-  });
+  const tmntFullData = opts?.tmntFullData ?? mockTmntFullData;
+  const rows = opts?.rows ?? populatePlayerRows(tmntFullData);
 
   render(
-    <Provider store={store}>
-      <PlayersEntryForm rows={rowsState} setRows={setRows} />
+    <Provider store={makeStore(tmntFullData)}>
+      <PlayersEntryForm rows={rows} setRows={jest.fn()} enableEditing={opts?.enableEditing} />
     </Provider>,
   );
 
-  return {
-    store,
-    setRows,
-    getRowsState: () => rowsState,
-  };
+  return { rows };
 };
 
-const currentRows = populatePlayerRows(mockTmntFullData);
+const columnByField = (field: string): ColumnDef => {
+  const col = [...mockColumnGroups.values()]
+    .flatMap((group) => group.columns)
+    .find((c) => c.field === field);
+  if (!col) throw new Error(`no column ${field}`);
+  return col;
+};
 
-describe("PlayersEntryForm2a - render", () => {
+const readonlyWarning = "This tournament has been validated. Player editing is disabled.";
+
+// ---------------------------------------------------------------------------
+// tests
+// ---------------------------------------------------------------------------
+
+describe("PlayersEntryForm - render", () => {
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockSaveStatus = "idle";
     lastGridProps = null;
-    lastColumnDirectives = [];
-    lastAggregateColumnDirectives = [];
-    mockEnableToolbarItems.mockClear();
-    mockToolbarEnableItems.mockClear();    
+    mockColumnGroups.clear();
+    mockAggregateCols.clear();
   });
 
-  describe("initial render", () => {
+  describe("headings", () => {
 
-    it("renders the form headings", () => {
-      renderForm({ rows: currentRows });
+    it("shows the tournament name and number of entries", () => {
+      const { rows } = renderForm();
 
       expect(screen.getByRole("heading", { level: 5 })).toHaveTextContent(
-        "Tournament: Mock Tournament",
+        `Tournament: ${mockTmntFullData.tmnt.tmnt_name}`,
       );
-
       expect(screen.getByRole("heading", { level: 6 })).toHaveTextContent(
-        `Entries: ${currentRows.length}`,
+        `Entries: ${rows.length}`,
       );
     });
 
-    it("renders the Syncfusion GridComponent with the current rows", () => {
-      renderForm({ rows: currentRows });
+    it("shows 0 entries when there are no rows", () => {
+      renderForm({ rows: [] });
 
-      const grid = screen.getByTestId("GridComponentMock");
-
-      expect(grid).toBeInTheDocument();
-      expect(grid).toHaveAttribute("data-id", "playersGrid");
-      expect(grid).toHaveAttribute("data-rows", String(currentRows.length));
-      expect(grid).toHaveAttribute("data-height", "450");
-      expect(grid).toHaveAttribute("data-allowresizing", "true");
-      expect(grid).toHaveAttribute("data-allowsorting", "true");
-      expect(grid).toHaveAttribute("data-gridlines", "Both");
+      expect(screen.getByRole("heading", { level: 6 })).toHaveTextContent(/^Entries: 0$/);
     });
 
-    it("passes the expected edit settings and toolbar options to the grid", () => {
-      renderForm({ rows: currentRows });
+    it("does not show the read only warning when editing is enabled", () => {
+      renderForm();
 
-      expect(lastGridProps).not.toBeNull();
+      expect(screen.queryByText(readonlyWarning)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("grid", () => {
+
+    it("passes the grid settings", () => {
+      renderForm();
+
+      expect(lastGridProps).toMatchObject({
+        id: "playersGrid",
+        height: "450",
+        allowResizing: true,
+        allowSorting: true,
+        gridLines: "Both",
+        rowHeight: sfRowHeight,
+        disabled: false,
+        readOnly: false,
+      });
+    });
+
+    it("passes the rows as copies, so the grid cannot change the parent's rows", () => {
+      const { rows } = renderForm();
+      const dataSource = lastGridProps?.dataSource as playerEntryRow[];
+
+      expect(dataSource).toEqual(rows);
+      dataSource.forEach((row, i) => expect(row).not.toBe(rows[i]));
+    });
+
+    it("passes the edit settings", () => {
+      renderForm();
 
       expect(lastGridProps?.editSettings).toEqual({
         allowEditing: true,
         allowAdding: true,
         allowDeleting: true,
         mode: "Normal",
+        newRowPosition: "Bottom",
         showDeleteConfirmDialog: false,
       });
-
-      expect(lastGridProps?.toolbar).toEqual(
-        expect.arrayContaining([
-          "Add",
-          "Edit",
-          "Delete",
-          "Cancel",
-          expect.objectContaining({
-            text: "Commit Row",
-            id: "commit_row",
-          }),
-          expect.objectContaining({
-            text: "Save",
-            id: "save",
-          }),
-          expect.objectContaining({
-            text: "Validate & Save",
-            id: "validate",
-          }),
-          expect.objectContaining({
-            text: "Back",
-            id: "back",
-          }),
-        ]),
-      );
-    });
-    
-    it("renders stacked column directives and aggregate column directives", () => {
-      renderForm({ rows: currentRows });
-
-      expect(screen.getByTestId("ColumnsDirectiveMock")).toBeInTheDocument();
-      expect(screen.getByTestId("AggregatesDirectiveMock")).toBeInTheDocument();
-
-      expect(lastColumnDirectives.length).toBeGreaterThan(0);
-      expect(lastAggregateColumnDirectives.length).toBeGreaterThan(0);
     });
 
-    it("enables Validate and disables Save on initial render", async () => {
-      renderForm({ rows: currentRows });
+    it("passes the toolbar items in order", () => {
+      renderForm();
+
+      expect(lastGridProps?.toolbar).toEqual([
+        "Add",
+        "Edit",
+        "Delete",
+        "Cancel",
+        expect.objectContaining({ text: "Commit Row", id: "commit_row" }),
+        expect.objectContaining({ text: "Save", id: "save" }),
+        expect.objectContaining({ text: "Validate & Save", id: "validate" }),
+        expect.objectContaining({ text: "Back", id: "back" }),
+      ]);
+    });
+
+    it("passes all grid event handlers", () => {
+      renderForm();
+
+      [
+        "actionBegin",
+        "actionComplete",
+        "created",
+        "recordClick",
+        "recordDoubleClick",
+        "toolbarClick",
+      ].forEach((name) => {
+        expect(typeof lastGridProps?.[name]).toBe("function");
+      });
+    });
+
+    it("sets the toolbar after the grid is created: Commit Row off, Validate on, Save off", async () => {
+      renderForm();
 
       act(() => {
         lastGridProps?.created?.();
       });
 
       await waitFor(() => {
-        expect(mockEnableToolbarItems).toHaveBeenCalledWith(
-          ["playersGrid_commit_row"],
-          false,
-        );
+        expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_commit_row"], false);
       });
+      expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_validate"], true);
+      // no pending changes yet
+      expect(mockToolbarEnableItems).toHaveBeenCalledWith(["playersGrid_save"], false);
+    });
+  });
 
-      expect(mockEnableToolbarItems).toHaveBeenCalledWith(
-        ["playersGrid_validate"],
+  describe("columns", () => {
+
+    it("renders the six column groups in order", () => {
+      renderForm();
+
+      expect(
+        screen.getAllByTestId("ColumnDirectiveMock").map((el) => el.getAttribute("data-headertext")),
+      ).toEqual(["Players", "Divisions", "Pots", "Brackets", "Eliminators", "Total"]);
+    });
+
+    it("builds columns from the tournament's divisions, pots, brackets and eliminators", () => {
+      renderForm();
+      const { divs, pots, brkts, elims } = mockTmntFullData;
+
+      expect(mockColumnGroups.get("Divisions")?.columns).toHaveLength(divs.length * 2);
+      expect(mockColumnGroups.get("Pots")?.columns).toHaveLength(pots.length);
+      expect(mockColumnGroups.get("Brackets")?.columns).toHaveLength(brkts.length * 2);
+      expect(mockColumnGroups.get("Eliminators")?.columns).toHaveLength(elims.length);
+    });
+
+    it("makes first and last name required", () => {
+      renderForm();
+
+      expect(columnByField("first_name").validationRules.required).toEqual([
         true,
+        "First Name is required",
+      ]);
+      expect(columnByField("last_name").validationRules.required).toEqual([
+        true,
+        "Last Name is required",
+      ]);
+    });
+
+    it("uses custom editors for lane and position", () => {
+      renderForm();
+
+      for (const field of ["lane", "position"]) {
+        const edit = columnByField(field).edit;
+
+        expect(edit).toEqual({
+          create: expect.any(Function),
+          read: expect.any(Function),
+          write: expect.any(Function),
+          destroy: expect.any(Function),
+        });
+      }
+    });
+
+    it("uses the squad's lanes for the lane range", () => {
+      renderForm();
+      const laneNumbers = mockTmntFullData.lanes.map((l) => l.lane_number);
+      const minLane = laneNumbers[0];
+      const maxLane = laneNumbers[laneNumbers.length - 1];
+
+      expect(columnByField("lane").validationRules.laneRange[1]).toBe(
+        `Lane must be an integer from ${minLane} to ${maxLane}`,
       );
-      
-      expect(mockToolbarEnableItems).toHaveBeenCalledWith(
-        ["playersGrid_save"],
-        false,
+    });
+
+    it("uses lanes 1 to 2 when the squad has no lanes", () => {
+      const tmntFullData = cloneDeep(mockTmntFullData);
+      tmntFullData.lanes = [];
+
+      renderForm({ tmntFullData });
+
+      expect(columnByField("lane").validationRules.laneRange[1]).toBe(
+        "Lane must be an integer from 1 to 2",
       );
+    });
+
+    it("renders only player and total columns when there are no divisions, pots, brackets or eliminators", () => {
+      const tmntFullData = cloneDeep(mockTmntFullData);
+      tmntFullData.divs = [];
+      tmntFullData.pots = [];
+      tmntFullData.brkts = [];
+      tmntFullData.elims = [];
+
+      renderForm({ tmntFullData, rows: [] });
+
+      expect(mockColumnGroups.get("Players")?.columns.length).toBeGreaterThan(0);
+      ["Divisions", "Pots", "Brackets", "Eliminators"].forEach((header) => {
+        expect(mockColumnGroups.get(header)?.columns).toHaveLength(0);
+      });
+      expect(mockColumnGroups.get("Total")?.columns).toHaveLength(1);
+    });
+  });
+
+  describe("totals row", () => {
+
+    it("renders one aggregate per total, in order", () => {
+      renderForm();
+      const { divs, pots, brkts, elims } = mockTmntFullData;
+      const expected = createAggregates(divs, pots, brkts, elims).map((a) => a.field);
+
+      expect(
+        screen
+          .getAllByTestId("AggregateColumnDirectiveMock")
+          .map((el) => el.getAttribute("data-field")),
+      ).toEqual(expected);
+    });
+
+    it("passes the aggregate settings through", () => {
+      renderForm();
+
+      expect(mockAggregateCols.get("feeTotal")).toMatchObject({
+        field: "feeTotal",
+        type: "Sum",
+        format: "C2",
+      });
     });
   });
 
   describe("modals", () => {
 
-    it("renders the top-level modals hidden by default", () => {
-      renderForm({ rows: currentRows });
+    it("renders the confirm, error and wait modals hidden", () => {
+      renderForm();
 
-      expect(screen.getByTestId("ModalConfirmMock")).toHaveAttribute(
-        "data-show",
-        "false",
-      );
-
-      expect(screen.getByTestId("WaitModalMock")).toHaveAttribute(
-        "data-show",
-        "false",
-      );
+      expect(screen.getByTestId("ModalConfirmMock")).toHaveAttribute("data-show", "false");
+      expect(screen.getByTestId("ModalErrorMsgMock")).toHaveAttribute("data-show", "false");
+      expect(screen.getByTestId("WaitModalMock")).toHaveAttribute("data-show", "false");
     });
 
-    it("renders the error modal hidden by default", () => {
-      renderForm({ rows: currentRows });
-
-      expect(screen.getByTestId("ModalErrorMsgMock")).toHaveAttribute(
-        "data-show",
-        "false",
-      );
-    });
-
-    it("shows wait modal while saving", () => {
+    it("shows the wait modal while saving", () => {
       mockSaveStatus = "saving";
 
-      renderForm({ rows: currentRows });
+      renderForm();
 
-      expect(
-        screen.getByRole("dialog", { name: "wait-modal" }),
-      ).toHaveTextContent("Saving...");
+      expect(screen.getByRole("dialog", { name: "wait-modal" })).toHaveTextContent("Saving...");
     });
+
+    it.each<ioStatusType>(["idle", "succeeded", "failed"])(
+      "hides the wait modal when the save status is %s",
+      (status) => {
+        mockSaveStatus = status;
+
+        renderForm();
+
+        expect(screen.queryByRole("dialog", { name: "wait-modal" })).not.toBeInTheDocument();
+      },
+    );
   });
 
-  describe("validate toolbar action", () => {
+  describe("read only mode", () => {
 
-    it("shows error modal when validate is clicked with no rows", async () => {
-      renderForm({ rows: [] });
-      
-      await act(async () => {
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "validate",
-          },
-        });
-      });      
+    it("shows the read only warning", () => {
+      renderForm({ enableEditing: false });
 
-      expect(screen.getByTestId("ModalErrorMsgMock")).toBeInTheDocument();
-
-      expect(screen.getByTestId("error-title")).toHaveTextContent(
-        "No rows to validate",
-      );
-
-      expect(screen.getByTestId("error-message")).toHaveTextContent(
-        "Enter player data before validating.",
-      );      
+      expect(screen.getByText(readonlyWarning)).toBeInTheDocument();
     });
 
-    it("closes the error modal when Close is clicked", async () => {
-      renderForm({ rows: [] });
-
-      await act(async () => {
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "validate",
-          },
-        });
-      });      
-
-      expect(screen.getByTestId("ModalErrorMsgMock")).toBeInTheDocument();
-
-      await act(async () => {
-        screen.getByRole("button", { name: "Close" }).click();
-      });
-
-      expect(screen.getByTestId("ModalErrorMsgMock")).toHaveAttribute(
-        "data-show",
-        "false",
-      );
-    });
-
-    it("opens finalize confirmation modal", async () => {
-      renderForm({ rows: currentRows });
-
-      await act(async () => {
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "validate",
-          },
-        });
-      });      
-
-      expect(screen.getByTestId("ModalConfirmMock")).toBeInTheDocument();
-
-      expect(screen.getByTestId("confirm-title")).toHaveTextContent(
-        "Validate Bowlers",
-      );
-
-      expect(screen.getByTestId("confirm-message")).
-        toHaveTextContent(/validate all bowler entries/i);      
-    });
-
-    it("closes finalize confirmation modal when No is clicked", async () => {
-      renderForm({ rows: currentRows });
-
-      await act(async () => {
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "validate",
-          },
-        });
-      });      
-
-      await act(async () => {
-        screen.getByRole("button", { name: "No" }).click();
-      });
-
-      expect(screen.getByTestId("ModalConfirmMock")).toHaveAttribute(
-        "data-show",
-        "false",
-      );
-    });
-  });
-
-  describe("cancel all toolbar action", () => {
-
-    it("navigates immediately when cancel all is clicked with no rows", async () => {
-      renderForm({ rows: [] });
-
-      expect(lastGridProps?.toolbarClick).toBeDefined();
-      await lastGridProps?.toolbarClick?.({
-        item: {
-          id: "back",
-        },
-      });
-
-      expect(mockPush).toHaveBeenCalledWith(
-        `/dataEntry/runTmnt/${mockTmntFullData.tmnt.id}`,
-      );
-    });
-
-    it("navigates immediately when Back is clicked and no pending changes exist", async () => {
-      renderForm({ rows: currentRows });
-
-      expect(lastGridProps?.toolbarClick).toBeDefined();
-      await act(async () => {
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "back",
-          },
-        });
-      });
-
-      expect(mockPush).toHaveBeenCalledWith(
-        `/dataEntry/runTmnt/${mockTmntFullData.tmnt.id}`,
-      );      
-    });
-
-  });
-
-  describe("delete actions", () => {
-
-    it("opens delete confirmation modal on delete action", async () => {
-      renderForm({ rows: currentRows });
-
-      const row = currentRows[0];
-
-      const args = {
-        requestType: "delete",
-        cancel: false,
-        data: row,
-      };
-
-      await act(async () => {
-        lastGridProps?.actionBegin?.(args);
-      });
-
-      expect(args.cancel).toBe(true);
-
-      expect(screen.getByTestId("confirm-title")).toHaveTextContent(
-        "Confirm Delete",
-      );
-    });
-      
-    it("removes the row when delete is confirmed", async () => {
-      const { setRows } = renderForm({ rows: currentRows });
-
-      const row = currentRows[0];
-
-      await act(async () => {
-        lastGridProps?.actionBegin?.({
-          requestType: "delete",
-          cancel: false,
-          data: row,
-        });
-      });
-
-      await act(async () => {
-        screen.getByRole("button", { name: "Yes" }).click();
-      });
-
-      expect(setRows).toHaveBeenCalled();
-    });
-  });  
-  
-  describe("readonly mode", () => {
-
-    it("shows readonly warning when enableEditing is false", () => {
-      const store = makeStore([mockBowl]);
-
-      render(
-        <Provider store={store}>
-          <PlayersEntryForm
-            rows={currentRows}
-            setRows={jest.fn()}
-            enableEditing={false}
-          />
-        </Provider>,
-      );
-
-      expect(
-        screen.getByText(
-          "This tournament has been validated. Bowler editing is disabled.",
-        ),
-      ).toBeInTheDocument();
-    });
-
-    it("disables editing in editSettings when readonly", () => {
-      const store = makeStore([mockBowl]);
-
-      render(
-        <Provider store={store}>
-          <PlayersEntryForm
-            rows={currentRows}
-            setRows={jest.fn()}
-            enableEditing={false}
-          />
-        </Provider>,
-      );
+    it("turns off editing in the grid", () => {
+      renderForm({ enableEditing: false });
 
       expect(lastGridProps?.editSettings).toEqual({
         allowEditing: false,
         allowAdding: false,
         allowDeleting: false,
         mode: "Normal",
+        newRowPosition: "Bottom",
         showDeleteConfirmDialog: false,
-      });      
+      });
+      expect(lastGridProps).toMatchObject({ disabled: true, readOnly: true });
     });
 
-    it("shows Back toolbar button in readonly mode", () => {
-      const store = makeStore([mockBowl]);
+    it("keeps the same toolbar items", () => {
+      renderForm({ enableEditing: false });
 
-      render(
-        <Provider store={store}>
-          <PlayersEntryForm
-            rows={currentRows}
-            setRows={jest.fn()}
-            enableEditing={false}
-          />
-        </Provider>,
-      );
-
+      expect(lastGridProps?.toolbar).toHaveLength(8);
       expect(lastGridProps?.toolbar).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            text: "Back",
-            id: "back",
-          }),
-        ]),
+        expect.arrayContaining([expect.objectContaining({ text: "Back", id: "back" })]),
       );
-    });    
+    });
 
-    it("navigates immediately when Return to Run is clicked", async () => {
-      const store = makeStore([mockBowl]);
+    it("disables Commit Row, Save and Validate but keeps Back enabled", async () => {
+      renderForm({ enableEditing: false });
 
-      render(
-        <Provider store={store}>
-          <PlayersEntryForm
-            rows={currentRows}
-            setRows={jest.fn()}
-            enableEditing={false}
-          />
-        </Provider>,
-      );
-
-      await act(async () => {        
-        await lastGridProps?.toolbarClick?.({
-          item: {
-            id: "back",
-          },
-        });
+      act(() => {
+        lastGridProps?.created?.();
       });
 
-      expect(mockPush).toHaveBeenCalledWith(
-        `/dataEntry/runTmnt/${mockTmntFullData.tmnt.id}`,
-      );
+      await waitFor(() => {
+        expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_back"], true);
+      });
+      expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_commit_row"], false);
+      expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_save"], false);
+      expect(mockEnableToolbarItems).toHaveBeenCalledWith(["playersGrid_validate"], false);
     });
-  });  
-  
+  });
 });

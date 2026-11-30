@@ -2099,7 +2099,7 @@ export const mockTmntFullData: tmntFullType = {
       first_name: "Terri",
       last_name: "Smith",
       average: 191,
-      lane: 31,
+      lane: 32,
       position: "B",
     },
   ],

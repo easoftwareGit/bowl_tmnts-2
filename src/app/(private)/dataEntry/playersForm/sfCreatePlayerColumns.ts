@@ -21,6 +21,7 @@ import {
   setNumericNull,
   SyncfusionEditor
 } from "@/lib/syncfusionTools";
+import { isDivEntered } from "@/lib/validation/divEntryFee";
 
 export const brktsColNameEnd = "_brkts";
 export const feeColNameEnd = "_fee";
@@ -86,6 +87,8 @@ type OptionalMoneyEditArgs = {
   feeLabel: string;
   onCommit?: () => void;
   columnData: columnDataType;
+  // division only: true when a $0 entry fee is allowed (see isZeroDivFeeAllowed)
+  allowZero?: boolean;
 };
 
 /**
@@ -93,8 +96,8 @@ type OptionalMoneyEditArgs = {
  *
  * Used for division, pot, and eliminator fee columns where:
  * - blank means no entry
- * - 0 means no entry
- * - valid money values are saved as numbers rounded to 2 decimals
+ * - for divisions, 0 is an entry only when allowZero is true
+ * - for pots and eliminators, 0 means no entry
  *
  * The editor normalizes values during change, Tab, Enter, blur, and read().
  * Enter must normalize synchronously because Syncfusion commits the row
@@ -110,7 +113,12 @@ export const createOptionalMoneyEdit = ({
   feeLabel, 
   onCommit,
   columnData,
+  allowZero = false,
 }: OptionalMoneyEditArgs): SyncfusionEditor => {
+
+  // only a division can take $0, and only when the tournament allows it
+  const zeroIsEntry = columnData === "Div" && allowZero;
+
   let inputEl: HTMLInputElement | null = null;
   let numericObj: NumericTextBox | null = null;
   let actualInput: HTMLInputElement | null = null;  
@@ -146,7 +154,7 @@ export const createOptionalMoneyEdit = ({
 
     // convert invalid values and zero to no entry
     if (!Number.isFinite(num)) return null;
-    if (num === 0) return null;
+    if (num === 0) return zeroIsEntry ? 0 : null;
 
     // round to 2 decimal places
     return Math.round((num + Number.EPSILON) * 100) / 100;
@@ -195,11 +203,13 @@ export const createOptionalMoneyEdit = ({
       // gets the current value of the field
       const rawValue = args.rowData[args.column.field];
       // convert it to a number (use undefined if null, empty string or 0)
+      const num = Number(rawValue);
+      const isBlank = rawValue == null || rawValue === "";
       const initialValue: number | undefined =
-        rawValue == null || rawValue === "" || Number(rawValue) === 0
+        isBlank || !Number.isFinite(num) || (num === 0 && !zeroIsEntry)
           ? undefined
-          : Number(rawValue);
-            
+          : num;
+      
       numericObj = new NumericTextBox({
         value: initialValue,
         decimals: 2,
@@ -542,7 +552,7 @@ export const valueGetterForMoney = (value: MoneyInput): number => {
  */
 export const valueParserForMoney = (value: MoneyInput): number => {
   if (typeof value === "string") {
-    const parsed = parseFloat(value.replace("$", "").trim());
+    const parsed = parseFloat(value.replace(/[$,]/g, "").trim());
     return isNaN(parsed) ? 0 : parsed;
   }
   if (typeof value === "number") return value;
@@ -560,6 +570,9 @@ export const valueParserForMoney = (value: MoneyInput): number => {
  * @param minLane - minimum lane 
  * @param onLaneOrPosChange - on lane or position change
  * @param onHandleDivPotElimFeeChange - on handle div, pot, elim fee change
+ * @param onNumBrktChange - on number of brackets change
+ * @param onAverageChange - on average change
+ * @param zeroDivFeeAllowed - rue when a $0 division fee is an entry (see isZeroDivFeeAllowed)
  * @returns {syncfusionStackedColDef[]} - stacked columns 
  */
 export const createStackedPlayerColumns = (
@@ -573,6 +586,7 @@ export const createStackedPlayerColumns = (
   onHandleDivPotElimFeeChange?: () => void,
   onNumBrktChange?: (brktCol: string) => void,
   onAverageChange?: () => void,
+  zeroDivFeeAllowed = false,
 ): syncfusionStackedColDef[] => {
   const isTouch = isTouchDevice();
 
@@ -585,22 +599,9 @@ export const createStackedPlayerColumns = (
   const hdcpColWidth = isTouch ? "80" : "80";
   const numBrktsColWidth = isTouch ? "120" : "120";
   const brktFeeColWidth = isTouch ? "100" : "100";
-  const potsColWith = isTouch ? "120" : String(feeColWidthNoTouch);
+  const potsColWidth = isTouch ? "120" : String(feeColWidthNoTouch);
   const elimColWidth = isTouch ? "120" : String(feeColWidthNoTouch);
   const totalColWidth = isTouch ? "120" : String(feeColWidthNoTouch);
-
-  /**
-   * Checks if an entry value is valid
-   *
-   * @param {unknown} value - value from cell entry to check 
-   * @return {boolean} - true if entry value is valid
-   */
-  const hasEntryValue = (value: unknown): boolean => {
-    if (value === null || value === undefined || value === "") return false;
-
-    const num = Number(value);
-    return Number.isFinite(num) && num > 0;
-  };
 
   /**
    * Gets the value of another field's editor input within the same Syncfusion edit row.
@@ -668,16 +669,22 @@ export const createStackedPlayerColumns = (
       textAlign: "Center",
       type: "number",
       editType: "numericedit",
-      edit: {
-        params: {
-          decimals: 0,
-          format: "n0",
-          min: 0,
-          max: maxLane,
-          showSpinButton: false,
-          validateDecimalOnType: true,
-        }
-      },
+      edit: createOptionalIntegerEdit({
+        placeholder: "Lane",
+        min: 0,
+        max: maxLane,
+        onCommit: onLaneOrPosChange,
+      }),      
+      // edit: {
+      //   params: {
+      //     decimals: 0,
+      //     format: "n0",
+      //     min: 0,
+      //     max: maxLane,
+      //     showSpinButton: false,
+      //     validateDecimalOnType: true,
+      //   }
+      // },
       validationRules: laneValidationRules(minLane, maxLane),
       customAttributes: { class: "group-players" },
     },
@@ -699,6 +706,12 @@ export const createStackedPlayerColumns = (
       allowEditing: false,      
       customAttributes: { class: "group-players" },      
     },
+    {
+      field: "id",
+      headerText: "ID",
+      isPrimaryKey: true,
+      visible: false,
+    }      
   ];
 
   const divColumns: syncfusionColumnDef[] = [];
@@ -715,6 +728,7 @@ export const createStackedPlayerColumns = (
         feeLabel: div.div_name,
         onCommit: onHandleDivPotElimFeeChange,
         columnData: "Div",
+        allowZero: zeroDivFeeAllowed,
       }),
       validationRules: moneyValidationRules(div.div_name),
       customAttributes: { class: "group-divs" },
@@ -734,7 +748,7 @@ export const createStackedPlayerColumns = (
   const potColumns: syncfusionColumnDef[] = pots.map((pot) => ({
     field: entryFeeColName(pot.id),
     headerText: getPotShortName(pot, divs),
-    width: potsColWith,
+    width: potsColWidth,
     textAlign: "Right",    
     format: "C2",
     type: "number",
@@ -761,7 +775,7 @@ export const createStackedPlayerColumns = (
           const divFeeCol = entryFeeColName(pot.div_id);
           const divFeeValue = getSameEditRowInputValue(input, divFeeCol);
 
-          return hasEntryValue(divFeeValue);
+          return isDivEntered(divFeeValue, zeroDivFeeAllowed);
         },
         `${getPotShortName(pot, divs)} requires the player to be entered in its division.`,
       ],
@@ -822,7 +836,7 @@ export const createStackedPlayerColumns = (
             const divFeeCol = entryFeeColName(brkt.div_id);
             const divFeeValue = getSameEditRowInputValue(input, divFeeCol);
 
-            return hasEntryValue(divFeeValue);
+            return isDivEntered(divFeeValue, zeroDivFeeAllowed);
           },
           `${getBrktOrElimName(brkt, divs)} requires the player to be entered in its division.`,
         ],
@@ -886,7 +900,7 @@ export const createStackedPlayerColumns = (
           const divFeeCol = entryFeeColName(elim.div_id);
           const divFeeValue = getSameEditRowInputValue(input, divFeeCol);
 
-          return hasEntryValue(divFeeValue);
+          return isDivEntered(divFeeValue, zeroDivFeeAllowed);
         },
         `${getBrktOrElimName(elim, divs)} requires the player to be entered in its division.`,
       ],
@@ -922,7 +936,7 @@ export const createStackedPlayerColumns = (
       format: "C2",
       allowEditing: false,
       customAttributes: { class: "group-total" },
-    },
+    },  
   ];
 
   return [

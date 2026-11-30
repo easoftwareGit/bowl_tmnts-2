@@ -75,7 +75,8 @@ const AcctInfo: React.FC<ChildProps> = ({
 
   // the API sends has_password, never password_hash
   // (no password = e.g. a Google sign-in, nothing to change)
-  const hasPassword = user.has_password === true;
+  // use the value loaded from the database (origUserData), not the edited copy
+  const hasPassword = origUserData.has_password === true;
 
   // use the role loaded from the database (origUserData), not the edited copy
   const canEdit = editRoles.includes(origUserData.role);

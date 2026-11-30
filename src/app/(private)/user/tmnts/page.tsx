@@ -128,13 +128,13 @@ export default function UserTmntsPage() {
                       <td className="align-middle" style={{ textAlign: "center" }}>
                         <Link
                           className="btn btn-info me-2"
-                          href={`/dataEntry/editTmnt/${tmnt.id}`}
+                          href={`/dataEntry/${tmnt.id}/editTmnt`}
                         >
                           Edit
                         </Link>
                         <Link
                           className="btn btn-primary me-2"
-                          href={`/dataEntry/runTmnt/${tmnt.id}`}
+                          href={`/dataEntry/${tmnt.id}/runTmnt`}
                         >
                           Run
                         </Link>

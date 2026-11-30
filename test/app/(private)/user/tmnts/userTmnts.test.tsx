@@ -90,11 +90,6 @@ jest.mock("@/components/modal/confirmModal", () => ({
     ) : null,
 }));
 
-jest.mock("@/components/modal/modalObjType", () => ({
-  __esModule: true,
-  initModalObj: { show: false, title: "", message: "", id: "" },
-}));
-
 jest.mock("@/redux/features/userTmnts/userTmntsSlice", () => {
   const actual = jest.requireActual(
     "@/redux/features/userTmnts/userTmntsSlice"
@@ -535,10 +530,12 @@ describe("UserTmntsPage", () => {
       expect(runLinks).toHaveLength(2);
       expect(deleteBtns).toHaveLength(2);
 
-      expect(editLinks[0]).toHaveAttribute("href", "/dataEntry/editTmnt/tmt_1");
-      expect(runLinks[0]).toHaveAttribute("href", "/dataEntry/runTmnt/tmt_1");
-      expect(editLinks[1]).toHaveAttribute("href", "/dataEntry/editTmnt/tmt_2");
-      expect(runLinks[1]).toHaveAttribute("href", "/dataEntry/runTmnt/tmt_2");
+      // routes are dataEntry/[tmntId]/editTmnt and dataEntry/[tmntId]/runTmnt,
+      // with no trailing slash (Next.js would redirect to remove it)
+      expect(editLinks[0]).toHaveAttribute("href", "/dataEntry/tmt_1/editTmnt");
+      expect(runLinks[0]).toHaveAttribute("href", "/dataEntry/tmt_1/runTmnt");
+      expect(editLinks[1]).toHaveAttribute("href", "/dataEntry/tmt_2/editTmnt");
+      expect(runLinks[1]).toHaveAttribute("href", "/dataEntry/tmt_2/runTmnt");
     });
 
     it("renders table structure with no rows when both slices succeeded but userTmnts is empty", () => {

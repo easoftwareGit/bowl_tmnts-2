@@ -14,6 +14,7 @@ import {
   isValidName,
   isValidTimeStamp,
   validInteger,
+  isValidScore,
   toValidDateOrNull,
   safeNumericEqual,
   exportedForTesting,
@@ -26,6 +27,7 @@ import { initDiv, initEvent } from "@/lib/db/initVals";
 import type { fullStageType } from "@/lib/types/types";
 import { SquadStage } from "@prisma/client";
 import { maxFirstNameLength, maxMoney, maxPosition, maxSortOrder } from "@/lib/validation/constants";
+import { maxScore, minScore } from "@/lib/validation/constants";
 
 const { isValidDateObject } = exportedForTesting;
 
@@ -776,6 +778,85 @@ describe("tests for validation functions", () => {
     it('should return true for Number.MIN_SAFE_INTEGER plus 100', () => {
       const value = Number.MIN_SAFE_INTEGER + 100;
       expect(validInteger(value)).toBe(true);
+    });
+  });
+
+  describe("isValidScore", () => {
+    it("uses a range of 0 to 300", () => {
+      expect(minScore).toBe(0);
+      expect(maxScore).toBe(300);
+    });
+
+    describe("valid scores", () => {
+      it.each([
+        ["the minimum", minScore],
+        ["the maximum (a perfect game)", maxScore],
+        ["one above the minimum", minScore + 1],
+        ["one below the maximum", maxScore - 1],
+        ["a typical score", 187],
+      ])("accepts %s: %p", (_label, score) => {
+        expect(isValidScore(score)).toBe(true);
+      });
+
+      it("accepts a whole number written with a decimal point", () => {
+        // 250.0 is the same number as 250
+        expect(isValidScore(250.0)).toBe(true);
+      });
+
+      it("accepts -0, which equals 0", () => {
+        // Number.isInteger(-0) is true and -0 >= 0 is true
+        expect(isValidScore(-0)).toBe(true);
+      });
+    });
+
+    describe("out of range", () => {
+      it.each([
+        ["one below the minimum", minScore - 1],
+        ["one above the maximum", maxScore + 1],
+        ["a large negative number", -1000],
+        ["a large positive number", 1000],
+      ])("rejects %s: %p", (_label, score) => {
+        expect(isValidScore(score)).toBe(false);
+      });
+    });
+
+    describe("not a whole number", () => {
+      it.each([
+        ["a half", 250.5],
+        ["just above the minimum", minScore + 0.1],
+        ["just below the maximum", maxScore - 0.1],
+        ["just above the maximum", maxScore + 0.5],
+        ["just below the minimum", minScore - 0.5],
+      ])("rejects %s: %p", (_label, score) => {
+        expect(isValidScore(score)).toBe(false);
+      });
+    });
+
+    describe("not a finite number", () => {
+      it.each([
+        ["NaN", NaN],
+        ["Infinity", Infinity],
+        ["-Infinity", -Infinity],
+      ])("rejects %s", (_label, score) => {
+        expect(isValidScore(score)).toBe(false);
+      });
+    });
+
+    /*
+    * TypeScript only allows numbers, but grid cells can hold text or be
+    * blank at run time. Number.isInteger() is false for anything that is
+    * not a number, so these are rejected without being converted.
+    */
+    describe("values that are not numbers at run time", () => {
+      it.each([
+        ["a numeric string", "250"],
+        ["a blank string", ""],
+        ["null", null],
+        ["undefined", undefined],
+        ["a boolean", true],
+      ])("rejects %s", (_label, value) => {
+        expect(isValidScore(value as unknown as number)).toBe(false);
+      });
     });
   });
 

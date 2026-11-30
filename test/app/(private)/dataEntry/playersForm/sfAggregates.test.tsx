@@ -1,154 +1,206 @@
-import React, { type ReactElement, type ReactNode } from "react";
-import type { brktType, divType, elimType, potType } from "@/lib/types/types";
-import { createAggregates } from "@/app/(private)/dataEntry/playersForm/sfPlayerAggregates"; 
+// test/app/(private)/dataEntry/playersForm/sfPlayerAggregates.test.tsx
+// tests for src/app/(private)/dataEntry/playersForm/sfPlayerAggregates.tsx
+
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import type { AggregateFooterProps } from "@/lib/types/types";
+import { createAggregates } from "@/app/(private)/dataEntry/playersForm/sfPlayerAggregates";
 import {
+  createStackedPlayerColumns,
+  divEntryHdcpColName,
   entryFeeColName,
   entryNumBrktsColName,
 } from "@/app/(private)/dataEntry/playersForm/sfCreatePlayerColumns";
+import {
+  mockTmntFullData,
+  brktId1,
+  brktId2,
+  divId1,
+  divId2,
+  elimId1,
+  elimId2,
+  potId1,
+  potId2,
+} from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
-const getChildren = (node: ReactNode): ReactNode => {
-  expect(React.isValidElement(node)).toBe(true);
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
 
-  return (node as ReactElement<{ children: ReactNode }>).props.children;
+const { divs, pots, brkts, elims } = mockTmntFullData;
+
+const buildAll = () => createAggregates(divs, pots, brkts, elims);
+
+type Aggregate = ReturnType<typeof createAggregates>[number];
+
+const findAgg = (aggregates: Aggregate[], field: string): Aggregate => {
+  const agg = aggregates.find((a) => a.field === field);
+  if (!agg) throw new Error(`no aggregate for ${field}`);
+  return agg;
 };
 
+// renders an aggregate's footer template with the given props
+const renderFooter = (agg: Aggregate, props: Partial<AggregateFooterProps> = {}) => {
+  const Footer = agg.footerTemplate as (p: AggregateFooterProps) => React.ReactElement;
+  return render(<Footer {...(props as AggregateFooterProps)} />);
+};
+
+const fieldsOf = (aggregates: Aggregate[]) => aggregates.map((a) => a.field);
+
+// escapes characters like $ and . so text can be matched exactly with a RegExp
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// ---------------------------------------------------------------------------
+// tests
+// ---------------------------------------------------------------------------
+
 describe("createAggregates", () => {
-  const divs = [
-    { id: "div_1" },
-    { id: "div_2" },
-  ] as divType[];
 
-  const pots = [{ id: "pot_1" }] as potType[];
+  describe("fixed aggregates", () => {
 
-  const brkts = [
-    { id: "brkt_1" },
-    { id: "brkt_2" },
-  ] as brktType[];
+    it("creates only the two fixed aggregates when there is nothing else", () => {
+      const aggregates = createAggregates([], [], [], []);
 
-  const elims = [{ id: "elim_1" }] as elimType[];
-
-  it("creates fixed aggregates first", () => {
-    const aggregates = createAggregates(divs, pots, brkts, elims);
-
-    expect(aggregates[0]).toMatchObject({
-      field: "first_name",
-      type: "Custom",
+      expect(fieldsOf(aggregates)).toEqual(["first_name", "feeTotal"]);
     });
 
-    expect(aggregates[0].customAggregate?.({})).toBe("");
-    expect(getChildren(aggregates[0].footerTemplate?.({}))).toBe("Totals:");
+    it("creates the Totals label on first_name", () => {
+      const agg = findAgg(buildAll(), "first_name");
 
-    expect(aggregates[1]).toMatchObject({
-      field: "feeTotal",
-      type: "Sum",
-      format: "C2",
+      expect(agg).toMatchObject({ field: "first_name", type: "Custom" });
+      expect(agg.customAggregate?.({} as never)).toBe("");
+
+      renderFooter(agg);
+      expect(screen.getByText("Totals:")).toBeInTheDocument();
     });
 
-    expect(getChildren(aggregates[1].footerTemplate?.({ Sum: 123 }))).toBe(123);
+    it("sums feeTotal as currency", () => {
+      const agg = findAgg(buildAll(), "feeTotal");
+
+      expect(agg).toMatchObject({ field: "feeTotal", type: "Sum", format: "C2" });
+
+      renderFooter(agg, { Sum: "$1,234.00" });
+      expect(screen.getByText("$1,234.00")).toBeInTheDocument();
+    });
   });
 
-  it("creates division fee aggregates", () => {
-    const aggregates = createAggregates(divs, [], [], []);
+  describe("entry aggregates", () => {
 
-    expect(aggregates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          field: entryFeeColName("div_1"),
-          type: "Sum",
-          format: "C2",
-        }),
-        expect.objectContaining({
-          field: entryFeeColName("div_2"),
-          type: "Sum",
-          format: "C2",
-        }),
-      ])
-    );
+    it("creates one currency sum per division fee", () => {
+      const aggregates = createAggregates(divs, [], [], []);
+
+      expect(aggregates.slice(2)).toEqual([
+        expect.objectContaining({ field: entryFeeColName(divId1), type: "Sum", format: "C2" }),
+        expect.objectContaining({ field: entryFeeColName(divId2), type: "Sum", format: "C2" }),
+      ]);
+    });
+
+    it("does not total the division HDCP columns", () => {
+      const fields = fieldsOf(buildAll());
+
+      expect(fields).not.toContain(divEntryHdcpColName(divId1));
+      expect(fields).not.toContain(divEntryHdcpColName(divId2));
+    });
+
+    it("creates one currency sum per pot fee", () => {
+      const aggregates = createAggregates([], pots, [], []);
+
+      expect(aggregates.slice(2)).toEqual([
+        expect.objectContaining({ field: entryFeeColName(potId1), type: "Sum", format: "C2" }),
+        expect.objectContaining({ field: entryFeeColName(potId2), type: "Sum", format: "C2" }),
+      ]);
+    });
+
+    it("creates a count sum and a currency sum for each bracket, count first", () => {
+      const aggregates = createAggregates([], [], brkts, []);
+
+      expect(aggregates.slice(2)).toEqual([
+        expect.objectContaining({ field: entryNumBrktsColName(brktId1), type: "Sum", format: "N0" }),
+        expect.objectContaining({ field: entryFeeColName(brktId1), type: "Sum", format: "C2" }),
+        expect.objectContaining({ field: entryNumBrktsColName(brktId2), type: "Sum", format: "N0" }),
+        expect.objectContaining({ field: entryFeeColName(brktId2), type: "Sum", format: "C2" }),
+      ]);
+    });
+
+    it("creates one currency sum per eliminator fee", () => {
+      const aggregates = createAggregates([], [], [], elims);
+
+      expect(aggregates.slice(2)).toEqual([
+        expect.objectContaining({ field: entryFeeColName(elimId1), type: "Sum", format: "C2" }),
+        expect.objectContaining({ field: entryFeeColName(elimId2), type: "Sum", format: "C2" }),
+      ]);
+    });
+
+    it("returns aggregates in the expected order", () => {
+      expect(fieldsOf(buildAll())).toEqual([
+        "first_name",
+        "feeTotal",
+        entryFeeColName(divId1),
+        entryFeeColName(divId2),
+        entryFeeColName(potId1),
+        entryFeeColName(potId2),
+        entryNumBrktsColName(brktId1),
+        entryFeeColName(brktId1),
+        entryNumBrktsColName(brktId2),
+        entryFeeColName(brktId2),
+        entryFeeColName(elimId1),
+        entryFeeColName(elimId2),
+      ]);
+    });
+
+    it("creates one aggregate per field, with no duplicates", () => {
+      const fields = fieldsOf(buildAll());
+      expect(new Set(fields).size).toBe(fields.length);
+    });
+
+    // an aggregate whose field is not a grid column silently shows nothing
+    it("only totals fields that are columns in the player grid", () => {
+      const columnFields = new Set(
+        createStackedPlayerColumns(divs, pots, brkts, elims, 32, 29)
+          .flatMap((group) => group.columns)
+          .map((col) => col.field),
+      );
+
+      fieldsOf(buildAll()).forEach((field) => {
+        expect(columnFields.has(field)).toBe(true);
+      });
+    });
   });
 
-  it("creates pot fee aggregates", () => {
-    const aggregates = createAggregates([], pots, [], []);
+  describe("sum footer", () => {
 
-    expect(aggregates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          field: entryFeeColName("pot_1"),
-          type: "Sum",
-          format: "C2",
-        }),
-      ])
-    );
-  });
+    const sumAggregates = () => buildAll().filter((a) => a.type === "Sum");
 
-  it("creates bracket count and bracket fee aggregates", () => {
-    const aggregates = createAggregates([], [], brkts, []);
+    it("is used by every Sum aggregate", () => {
+      const footers = new Set(sumAggregates().map((a) => a.footerTemplate));
 
-    expect(aggregates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          field: entryNumBrktsColName("brkt_1"),
-          type: "Sum",
-          format: "N",
-        }),
-        expect.objectContaining({
-          field: entryFeeColName("brkt_1"),
-          type: "Sum",
-          format: "C2",
-        }),
-        expect.objectContaining({
-          field: entryNumBrktsColName("brkt_2"),
-          type: "Sum",
-          format: "N",
-        }),
-        expect.objectContaining({
-          field: entryFeeColName("brkt_2"),
-          type: "Sum",
-          format: "C2",
-        }),
-      ])
-    );
-  });
+      expect(sumAggregates()).toHaveLength(11);
+      expect(footers.size).toBe(1);
+    });
 
-  it("creates eliminator fee aggregates", () => {
-    const aggregates = createAggregates([], [], [], elims);
+    it.each<[string, unknown, string]>([
+      ["a formatted currency value", "$510.00", "$510.00"],
+      ["a number", 123, "123"],
+      ["0", 0, "0"],
+    ])("shows %s", (_label, sum, expected) => {
+      const { container } = renderFooter(findAgg(buildAll(), "feeTotal"), {
+        Sum: sum as AggregateFooterProps["Sum"],
+      });
 
-    expect(aggregates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          field: entryFeeColName("elim_1"),
-          type: "Sum",
-          format: "C2",
-        }),
-      ])
-    );
-  });
+      // anchored regex = exact match (a plain string only checks "contains")
+      expect(container).toHaveTextContent(new RegExp(`^${escapeRegExp(expected)}$`));
+    });
 
-  it("returns aggregates in the expected order", () => {
-    const aggregates = createAggregates(divs, pots, brkts, elims);
+    it.each<[string, unknown]>([
+      ["missing", undefined],
+      ["null", null],
+    ])("shows nothing when Sum is %s", (_label, sum) => {
+      const { container } = renderFooter(findAgg(buildAll(), "feeTotal"), {
+        Sum: sum as AggregateFooterProps["Sum"],
+      });
 
-    const fields = aggregates.map((aggregate) => aggregate.field);
-
-    expect(fields).toEqual([
-      "first_name",
-      "feeTotal",
-
-      entryFeeColName("div_1"),
-      entryFeeColName("div_2"),
-
-      entryFeeColName("pot_1"),
-
-      entryNumBrktsColName("brkt_1"),
-      entryFeeColName("brkt_1"),
-      entryNumBrktsColName("brkt_2"),
-      entryFeeColName("brkt_2"),
-
-      entryFeeColName("elim_1"),
-    ]);
-  });
-
-  it("footer sum shows 0 when Sum is missing", () => {
-    const aggregates = createAggregates([], [], [], []);
-
-    expect(getChildren(aggregates[1].footerTemplate?.({}))).toBe(0);
+      // anchored empty regex = no text at all
+      expect(container).toHaveTextContent(/^$/);
+    });
   });
 });
