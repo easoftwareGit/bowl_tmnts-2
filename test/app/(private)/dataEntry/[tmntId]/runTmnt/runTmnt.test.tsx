@@ -123,7 +123,8 @@ jest.mock("@/components/prizeFunds/prizeFundOptions", () => ({
     ) : null;
   },
 }));
-jest.mock("@/components/reports/reportOptions", () => ({
+
+jest.mock("@/app/(private)/reports/[tmntId]/components/reportOptions", () => ({
   __esModule: true,
   default: (props: OptionsProps & { tmntId: string }) => {
     mockOptionsProps.reports = props;

@@ -1,3 +1,6 @@
+// test/app/components/prizeFunds/prizeFundOptions.tsx
+// tests for src/components/prizeFunds/prizeFundOptions.tsx
+
 import React from "react";
 import {
   fireEvent,
@@ -186,7 +189,7 @@ describe("navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     expect(push).toHaveBeenCalledWith(
-      `/dataEntry/prizeFunds/tmnt/${tmntId}/div/${divId1}`,
+      `/dataEntry/${tmntId}/prizeFund/div/${divId1}`,
     );
   });
 
@@ -205,7 +208,7 @@ describe("navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     expect(push).toHaveBeenCalledWith(
-      `/dataEntry/prizeFunds/tmnt/${tmntId}/pot/${potId1}`,
+      `/dataEntry/${tmntId}/prizeFund/pot/${potId1}`,
     );
   });
 
@@ -224,7 +227,7 @@ describe("navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     expect(push).toHaveBeenCalledWith(
-      `/dataEntry/prizeFunds/tmnt/${tmntId}/elim/${elimId1}`,
+      `/dataEntry/${tmntId}/prizeFund/elim/${elimId1}`,
     );
   });
 });

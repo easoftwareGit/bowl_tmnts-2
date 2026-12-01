@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.isPlayer.test.tsx
+// isPlayer tests for src/components/brackets/bracketClass.ts
 import { Bracket } from "@/components/brackets/bracketClass";
 import {
   BracketList,

@@ -73,6 +73,8 @@ export const userSlice = createSlice({
         if (action.meta.arg !== state.requestedUserId) return; // stale failure
         state.loadStatus = "failed";
         state.error = action.error.message ?? "Unknown error fetching user";
+        // clear the previous user so it is never shown for the requested id
+        state.user = cloneDeep(blankUserData);
       });
   },
 });

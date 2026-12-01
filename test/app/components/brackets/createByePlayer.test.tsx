@@ -1,3 +1,5 @@
+// test/app/components/brackets/createByePlayer.test.tsx
+// tests for src/components/brackets/byePlayer.ts
 import { createByePlayer } from "@/components/brackets/byePlayer";
 import { initPlayer } from "@/lib/db/initVals";
 import { btDbUuid } from "@/lib/uuid";

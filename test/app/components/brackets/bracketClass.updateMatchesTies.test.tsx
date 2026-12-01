@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.updateMatchesTies.test.tsx
+// update matches ties tests for src/components/brackets/bracketClass.ts
 import { Bracket } from "@/components/brackets/bracketClass";
 import { BracketList, brktListInitialDataType } from "@/components/brackets/bracketListClass";
 import {

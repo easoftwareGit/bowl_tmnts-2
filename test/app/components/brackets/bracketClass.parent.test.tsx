@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.parent.test.tsx
+// parent tests for src/components/brackets/bracketClass.ts
 import { Bracket } from "@/components/brackets/bracketClass";
 import type { BracketList } from "@/components/brackets/bracketListClass";
 import {

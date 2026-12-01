@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.calcRandomize.test.tsx
+// calc Randomize tests for src/components/brackets/bracketClass.ts
 import { Bracket } from "@/components/brackets/bracketClass"
 import {
   BracketList,

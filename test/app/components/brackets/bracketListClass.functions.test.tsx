@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketListClass.functions.test.tsx
+// function tests for src/components/brackets/bracketListClass.ts
 import { Bracket } from "@/components/brackets/bracketClass"
 import {
   BracketList,

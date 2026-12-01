@@ -225,10 +225,10 @@ describe("PotGames", () => {
     // the payout table is always the first table
     const getPayoutTable = () => screen.getAllByRole("table")[0];
 
-    it("renders the 'Game $' header with an 80px width", () => {
+    it("renders the 'Game $' header with an 90px width", () => {
       renderPotGames();
       const header = screen.getByRole("columnheader", { name: "Game $" });
-      expect(header).toHaveStyle({ width: "80px" });
+      expect(header).toHaveStyle({ width: "90px" });
       expect(header).toHaveClass("text-center", "align-middle");
     });
 

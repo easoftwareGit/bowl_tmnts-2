@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.populate.test.tsx
+// populate tests for src/components/brackets/bracketClass.ts
 import { Bracket } from "@/components/brackets/bracketClass";
 import type { BracketList } from "@/components/brackets/bracketListClass";
 import { defaultBrktGames } from "@/lib/db/initVals";

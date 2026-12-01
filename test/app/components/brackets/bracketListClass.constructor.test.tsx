@@ -1,4 +1,5 @@
-import { Bracket } from "@/components/brackets/bracketClass";
+// test/app/components/brackets/bracketClass.constructor.test.tsx
+// constructor tests for src/components/brackets/bracketClass.ts
 import {
   BracketList,
   brktListInitialDataType,

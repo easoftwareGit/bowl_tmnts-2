@@ -1,3 +1,5 @@
+// test/app/components/brackets/buildBrktLists.test.tsx
+// players tests for src/components/brackets/buildBrktLists.ts
 import {
   buildBrktListRecords,
   type brktListRecord,

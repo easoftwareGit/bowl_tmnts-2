@@ -1,5 +1,5 @@
 // test/app/api/apiCatch.test.tsx
-// tests for apiCatch
+// tests for src/app/api/apiCatch.ts
 import { NextResponse } from "next/server";
 import {
   getErrorStatus,
@@ -13,7 +13,7 @@ jest.mock("next/server", () => ({
   },
 }));
 
-describe("errCodes", () => {
+describe("apiCatch", () => {
   const jsonMock = NextResponse.json as unknown as jest.Mock;
 
   beforeEach(() => {
@@ -38,8 +38,20 @@ describe("errCodes", () => {
       expect(getErrorStatus("XYZ")).toBe(500);
     });
 
+    it("returns 500 for an empty string", () => {
+      expect(getErrorStatus("")).toBe(500);
+    });
+
     it("returns 500 when code is undefined", () => {
       expect(getErrorStatus(undefined)).toBe(500);
+    });
+
+    it("returns 500 when called with no argument", () => {
+      expect(getErrorStatus()).toBe(500);
+    });
+
+    it("is case sensitive (lowercase code is unknown)", () => {
+      expect(getErrorStatus("p2002")).toBe(500);
     });
   });
 
@@ -80,16 +92,18 @@ describe("errCodes", () => {
   });
 
   describe("standardCatchReturn", () => {
+    // status comes from err.code; message is errMsg, plus " - err.message"
+    // when err has a string message
+
     it("returns 409 when error code is P2002", () => {
       const err = { code: "P2002" };
 
       const result = standardCatchReturn(err, "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Unique constraint violation" },
+        { message: "route error" },
         { status: 409 }
       );
-
       expect(result).toEqual({ mocked: true });
     });
 
@@ -99,7 +113,7 @@ describe("errCodes", () => {
       standardCatchReturn(err, "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Foreign key constraint violation" },
+        { message: "route error" },
         { status: 409 }
       );
     });
@@ -110,37 +124,86 @@ describe("errCodes", () => {
       standardCatchReturn(err, "not found");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "not found - Record not found" },
+        { message: "not found" },
         { status: 404 }
       );
     });
 
-    it("returns 500 when err has no code property", () => {
+    it("returns 500 when error code is unknown", () => {
+      const err = { code: "XYZ" };
+
+      standardCatchReturn(err, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
+        { status: 500 }
+      );
+    });
+
+    it("appends err.message and uses the code status when err has both", () => {
+      const err = { code: "P2002", message: "duplicate key" };
+
+      standardCatchReturn(err, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error - duplicate key" },
+        { status: 409 }
+      );
+    });
+
+    it("returns 500 and appends err.message when err has no code", () => {
       const err = { message: "boom" };
 
       standardCatchReturn(err, "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Unknown error" },
+        { message: "route error - boom" },
         { status: 500 }
       );
     });
 
-    it("returns 500 when err is null", () => {
-      standardCatchReturn(null, "route error");
+    it("handles a real Error instance", () => {
+      standardCatchReturn(new Error("boom"), "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Unknown error" },
+        { message: "route error - boom" },
         { status: 500 }
       );
     });
 
-    it("returns 500 when err is a primitive", () => {
-      standardCatchReturn("boom", "route error");
+    it("handles an Error instance with a prisma code", () => {
+      // same shape as PrismaClientKnownRequestError: an Error with a code
+      const err = Object.assign(new Error("Record to update not found."), {
+        code: "P2025",
+      });
+
+      standardCatchReturn(err, "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Unknown error" },
-        { status: 500 }
+        { message: "route error - Record to update not found." },
+        { status: 404 }
+      );
+    });
+
+    it("does not append an empty message", () => {
+      const err = { code: "P2002", message: "" };
+
+      standardCatchReturn(err, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
+        { status: 409 }
+      );
+    });
+
+    it("ignores err.message when it is not a string", () => {
+      const err = { code: "P2002", message: 123 };
+
+      standardCatchReturn(err, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
+        { status: 409 }
       );
     });
 
@@ -150,7 +213,34 @@ describe("errCodes", () => {
       standardCatchReturn(err, "route error");
 
       expect(jsonMock).toHaveBeenCalledWith(
-        { message: "route error - Unknown error" },
+        { message: "route error" },
+        { status: 500 }
+      );
+    });
+
+    it("returns 500 when err is null", () => {
+      standardCatchReturn(null, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
+        { status: 500 }
+      );
+    });
+
+    it("returns 500 when err is undefined", () => {
+      standardCatchReturn(undefined, "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
+        { status: 500 }
+      );
+    });
+
+    it("returns 500 and ignores the value when err is a primitive", () => {
+      standardCatchReturn("boom", "route error");
+
+      expect(jsonMock).toHaveBeenCalledWith(
+        { message: "route error" },
         { status: 500 }
       );
     });

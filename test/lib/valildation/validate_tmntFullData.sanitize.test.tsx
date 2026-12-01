@@ -45,7 +45,7 @@ import { cloneDeep } from "lodash";
 // We want to test *composition*, not each sanitizer’s internal logic.
 // So each sanitizer returns a tagged object we can assert on.
 // Mocks must match the REAL import paths used by src/lib/validation/tmnts/full/validate.ts
-jest.mock("@/app/dataEntry/tmntForm/tmntTools", () => ({
+jest.mock("@/app/(private)/dataEntry/tmntForm/tmntTools", () => ({
   getBlankTmntFullData: jest.fn(),
 }));
 

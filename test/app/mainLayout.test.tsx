@@ -1,4 +1,4 @@
-// test/app/layout.test.tsx
+// test/app/mainLayout.test.tsx
 // tests src/app/layout.tsx
 import React from "react";
 import { render, screen } from "@testing-library/react";
@@ -58,10 +58,30 @@ jest.mock("@/components/bootstrap", () => ({
 // Import AFTER mocks, so it uses the mocks, not the real components
 import RootLayout, { metadata } from "@/app/layout";
 
+type BodyElement = React.ReactElement<{
+  className?: string;
+  children: React.ReactNode;
+}>;
+type HtmlElement = React.ReactElement<{
+  lang?: string;
+  "data-scroll-behavior"?: string;
+  children: BodyElement;
+}>;
+
+/**
+ * RootLayout returns <html><body>...</body></html>. RTL always renders into a
+ * <div>, and <html> inside <div> is invalid DOM nesting (React logs a
+ * console.error). So we inspect the <html>/<body> elements as React elements
+ * and only mount what is inside <body>.
+ */
 function renderLayout(
   children: React.ReactNode = <div data-testid="ChildContent">Hello</div>
 ) {
-  return render(<RootLayout>{children}</RootLayout>);
+  const html = RootLayout({ children }) as HtmlElement;
+  const { children: body } = html.props;
+  const { children: bodyContent } = body.props;
+  const utils = render(<>{bodyContent}</>);
+  return { html, body, ...utils };
 }
 
 describe("RootLayout (src/app/layout.tsx)", () => {
@@ -78,9 +98,12 @@ describe("RootLayout (src/app/layout.tsx)", () => {
   });
 
   it("sets html lang and the Inter font class on body", () => {
-    renderLayout();
-    expect(document.documentElement).toHaveAttribute("lang", "en");
-    expect(document.body).toHaveClass("inter-mock-class");
+    const { html, body } = renderLayout();
+    expect(html.type).toBe("html");
+    expect(html.props.lang).toBe("en");
+    expect(html.props["data-scroll-behavior"]).toBe("smooth");
+    expect(body.type).toBe("body");
+    expect(body.props.className).toBe("inter-mock-class");
   });
 
   it("nests Providers > ReduxProvider > (navbar + main)", () => {

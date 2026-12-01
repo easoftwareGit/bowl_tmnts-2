@@ -1,3 +1,5 @@
+// test/app/components/brackets.bracketLictClass.helpers.test.tsx
+// helper tests for src/components/brackets/bracketListClass.ts
 import {
   BracketList,
   brktListInitialDataType,
@@ -28,6 +30,7 @@ import {
   playerId8,
   squadId1,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+import { truncateToTwoDecimals } from "@/lib/currency/convert";
 
 // updateBracketMatches converts the results with this function; the tests
 // below hand it the mock games directly
@@ -644,9 +647,11 @@ describe("BracketList helper methods", () => {
       brktList.brackets[0].winnerIds.add(playerId2);
       brktList.brackets[0].winnerIds.add(playerId3);
 
-      expect(brktList.playerEarnings(playerId1)).toBe(35/3);
-      expect(brktList.playerEarnings(playerId2)).toBe(35/3);
-      expect(brktList.playerEarnings(playerId3)).toBe(35/3);
+      const expeceted = truncateToTwoDecimals(35/3)
+
+      expect(brktList.playerEarnings(playerId1)).toBe(expeceted);
+      expect(brktList.playerEarnings(playerId2)).toBe(expeceted);
+      expect(brktList.playerEarnings(playerId3)).toBe(expeceted);
     });
 
     it("splits a tied second-place prize between 2 runners-up", () => {
@@ -666,9 +671,11 @@ describe("BracketList helper methods", () => {
       brktList.brackets[0].runnerUpIds.add(playerId2);
       brktList.brackets[0].runnerUpIds.add(playerId3);
 
-      expect(brktList.playerEarnings(playerId1)).toBe(10/3);
-      expect(brktList.playerEarnings(playerId2)).toBe(10/3);
-      expect(brktList.playerEarnings(playerId3)).toBe(10/3);
+      const expected = truncateToTwoDecimals(10 / 3);
+
+      expect(brktList.playerEarnings(playerId1)).toBe(expected);
+      expect(brktList.playerEarnings(playerId2)).toBe(expected);
+      expect(brktList.playerEarnings(playerId3)).toBe(expected);
     });
 
     it("does not count another player's earnings", () => {

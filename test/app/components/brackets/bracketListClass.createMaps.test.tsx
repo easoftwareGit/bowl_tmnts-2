@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketListClass.createMaps.test.tsx
+// create map tests for src/components/brackets/bracketListClass.ts
 import { BracketList, brktListInitialDataType, defaultSquadGameNums } from "@/components/brackets/bracketListClass";
 import { populatePlayerRows } from "@/app/(private)/dataEntry/playersForm/populatePlayerRows";
 import {

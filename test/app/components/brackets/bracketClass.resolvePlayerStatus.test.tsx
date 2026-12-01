@@ -1,8 +1,13 @@
+// test/app/components/brackets/bracketClass.resolvePlayerStatus.test.tsx
+// resolve player status tests for src/components/brackets/bracketClass.ts
 import {
   Bracket,
   playerStatusValues,
 } from "@/components/brackets/bracketClass";
-import type { BracketList } from "@/components/brackets/bracketListClass";
+import {
+  BracketList,
+  type brktListInitialDataType,
+} from "@/components/brackets/bracketListClass";
 import { defaultBrktGames } from "@/lib/db/initVals";
 import type {
   matchNumberType,
@@ -10,6 +15,10 @@ import type {
   matchSeedInfoType,
 } from "@/components/brackets/bracketMatchClass";
 import {
+  brktId1,
+  divId1,
+  mockGames,
+  mockTmntFullData,
   oneBrktId1,
   playerId1,
   playerId2,
@@ -20,11 +29,12 @@ import {
   playerId7,
   playerId8,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+import { cloneDeep } from "lodash";
 
+// matches the private playerMatchInfoType in bracketClass.ts
 type PlayerMatchInfoType = {
   brktGameNum: number;
   playerId: string;
-  playerInfo: matchSeedInfoType;
   matchInfo: matchSeedInfoType[];
   matchNumber: matchNumberType;
   matchPlayers: string[];
@@ -81,11 +91,14 @@ describe("Bracket Class - resolvePlayerStatus", () => {
     }
   };
 
+  // Bracket gets its number of games from its parent. A minimal parent
+  // with only games set is enough here, because getPlayerMatchInfo() is
+  // mocked in these tests.
   const createBracketParent = (): BracketList => {
     return {
       games: defaultBrktGames,
     } as BracketList;
-  };  
+  };
 
   const createBracket = (): Bracket => {
     const bracket = new Bracket(
@@ -116,9 +129,15 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       hdcp: 0,
       total,
       result,
+      finalMatch: false,
     };
   };
 
+  /**
+   * Builds the info for one player in one match.
+   * updatePlayerSets() finds the player in matchInfo by player id,
+   * so playerInfo must also be one of the entries in matchInfo.
+   */
   const createPlayerMatchInfo = (
     brktGameNum: number,
     playerInfo: matchSeedInfoType,
@@ -128,7 +147,6 @@ describe("Bracket Class - resolvePlayerStatus", () => {
     return {
       brktGameNum,
       playerId: playerInfo.playerId,
-      playerInfo,
       matchInfo,
       matchNumber,
       matchPlayers: matchInfo.map(
@@ -195,7 +213,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
   const mockPlayerMatchInfo = (
     bracket: Bracket,
     playerMatchInfos: PlayerMatchInfoType[],
-  ): void => {
+  ) => {
     const pmiMap = new Map<
       string,
       PlayerMatchInfoType
@@ -208,7 +226,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       );
     });
 
-    spyOnGetPlayerMatchInfo(
+    return spyOnGetPlayerMatchInfo(
       bracket,
     ).mockImplementation(
       (
@@ -256,6 +274,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       const bracket = createBracket();
 
       spyOnGetPlayerMatchInfo(bracket).mockReturnValue(undefined);
+      const updatePlayerSetsSpy = spyOnUpdatePlayerSets(bracket);
 
       expect(
         bracket.resolvePlayerStatus(
@@ -264,6 +283,38 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+      expect(updatePlayerSetsSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns IN_BRACKET when the player is missing from the game 1 match info", () => {
+      const bracket = createBracket();
+
+      // match info for match 0 that only has player 2 in it
+      const player2 =
+        createMatchSeedInfo(
+          playerId2,
+          210,
+          "W",
+        );
+
+      spyOnGetPlayerMatchInfo(bracket).mockReturnValue({
+        brktGameNum: 1,
+        playerId: playerId1,
+        matchInfo: [player2],
+        matchNumber: 0,
+        matchPlayers: [playerId2],
+      });
+      const updatePlayerSetsSpy = spyOnUpdatePlayerSets(bracket);
+
+      expect(
+        bracket.resolvePlayerStatus(
+          playerId1,
+        ),
+      ).toBe(
+        playerStatusValues.IN_BRACKET,
+      );
+      expect(updatePlayerSetsSpy).not.toHaveBeenCalled();
+      expect(bracket.loserBrktGame1Ids.size).toBe(0);
     });
 
     it("returns IN_BRACKET when game 1 does not have a result yet", () => {
@@ -305,6 +356,71 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+      expect(bracket.loserBrktGame1Ids.size).toBe(0);
+    });
+
+    it("returns IN_BRACKET with the real match lookup when the bracket has no parent", () => {
+      // players can only be added while the bracket has a parent
+      const bracket = createBracket();
+      bracket.parent = undefined;
+
+      expect(
+        bracket.resolvePlayerStatus(
+          playerId1,
+        ),
+      ).toBe(
+        playerStatusValues.IN_BRACKET,
+      );
+    });
+  });
+
+  describe("status already decided", () => {
+    it("returns LOSER without looking up matches when the player already lost", () => {
+      const bracket = createBracket();
+      bracket.loserBrktGame1Ids.add(playerId1);
+
+      const getPlayerMatchInfoSpy = spyOnGetPlayerMatchInfo(bracket);
+
+      expect(
+        bracket.resolvePlayerStatus(
+          playerId1,
+        ),
+      ).toBe(
+        playerStatusValues.LOSER,
+      );
+      expect(getPlayerMatchInfoSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns RUNNER_UP without looking up matches when already a runner up", () => {
+      const bracket = createBracket();
+      bracket.runnerUpIds.add(playerId1);
+
+      const getPlayerMatchInfoSpy = spyOnGetPlayerMatchInfo(bracket);
+
+      expect(
+        bracket.resolvePlayerStatus(
+          playerId1,
+        ),
+      ).toBe(
+        playerStatusValues.RUNNER_UP,
+      );
+      expect(getPlayerMatchInfoSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns WINNER without looking up matches when already a winner", () => {
+      const bracket = createBracket();
+      bracket.winnerIds.add(playerId1);
+
+      const getPlayerMatchInfoSpy = spyOnGetPlayerMatchInfo(bracket);
+
+      expect(
+        bracket.resolvePlayerStatus(
+          playerId1,
+        ),
+      ).toBe(
+        playerStatusValues.WINNER,
+      );
+      expect(getPlayerMatchInfoSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -326,7 +442,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
           "W",
         );
 
-      mockPlayerMatchInfo(
+      const getPlayerMatchInfoSpy = mockPlayerMatchInfo(
         bracket,
         [
           createPlayerMatchInfo(
@@ -351,9 +467,12 @@ describe("Bracket Class - resolvePlayerStatus", () => {
         playerStatusValues.LOSER,
       );
 
+      // stops after game 1
+      expect(getPlayerMatchInfoSpy).toHaveBeenCalledTimes(1);
+      expect(getPlayerMatchInfoSpy).toHaveBeenCalledWith(playerId1, 1);
       expect(updatePlayerSetsSpy).toHaveBeenCalledTimes(1);
       expect(bracket.loserBrktGame1Ids).toEqual(new Set([playerId1]));
-      expect(bracket.loserBrktGame2Ids).toEqual(new Set());      
+      expect(bracket.loserBrktGame2Ids).toEqual(new Set());
     });
 
     it("returns IN_BRACKET when player wins game 1 and game 2 is not available", () => {
@@ -373,7 +492,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
           "L",
         );
 
-      mockPlayerMatchInfo(
+      const getPlayerMatchInfoSpy = mockPlayerMatchInfo(
         bracket,
         [
           createPlayerMatchInfo(
@@ -395,6 +514,10 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+
+      // the opponent is marked as a game 1 loser
+      expect(bracket.loserBrktGame1Ids).toEqual(new Set([playerId2]));
+      expect(getPlayerMatchInfoSpy).toHaveBeenCalledWith(playerId1, 2);
     });
 
     it("returns IN_BRACKET when game 1 is tied and game 2 is not available", () => {
@@ -436,6 +559,10 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+
+      // a game 1 tie is not a loss and not a semifinal tie
+      expect(bracket.loserBrktGame1Ids.size).toBe(0);
+      expect(bracket.semiFinalTies.size).toBe(0);
     });
   });
 
@@ -503,7 +630,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
         playerStatusValues.LOSER,
       );
       expect(bracket.loserBrktGame1Ids).toEqual(new Set([playerId2]));
-      expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId1]));      
+      expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId1]));
     });
 
     it("returns IN_BRACKET when player wins semifinal and final is not available", () => {
@@ -568,6 +695,9 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+
+      // the semifinal opponent is marked as a game 2 loser
+      expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId3]));
     });
 
     it("returns IN_BRACKET after semifinal tie when final is not available", () => {
@@ -632,6 +762,10 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.IN_BRACKET,
       );
+
+      // both tied players are recorded, neither is a loser yet
+      expect(bracket.semiFinalTies).toEqual(new Set([playerId5, playerId7]));
+      expect(bracket.loserBrktGame2Ids.size).toBe(0);
     });
   });
 
@@ -721,6 +855,10 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.WINNER,
       );
+
+      // the other finalist becomes the runner up
+      expect(bracket.winnerIds).toEqual(new Set([playerId1]));
+      expect(bracket.runnerUpIds).toEqual(new Set([playerId5]));
     });
 
     it("returns RUNNER_UP when player loses final", () => {
@@ -958,6 +1096,9 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.WINNER,
       );
+
+      expect(bracket.winnerIds).toEqual(new Set([playerId1, playerId5]));
+      expect(bracket.runnerUpIds.size).toBe(0);
     });
   });
 
@@ -1302,8 +1443,9 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       );
 
       expect(bracket.loserBrktGame1Ids.has(playerId7)).toBe(false);
-      expect(bracket.loserBrktGame2Ids.has(playerId7)).toBe(true);      
+      expect(bracket.loserBrktGame2Ids.has(playerId7)).toBe(true);
     });
+
     it("returns RUNNER_UP for match 4 player when match 5 player wins", () => {
       const bracket = createBracket();
 
@@ -1420,7 +1562,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       expect(bracket.loserBrktGame2Ids.has(playerId7)).toBe(true);
     });
 
-    it("returns WINNER for both tied match 5 players and LOSER for match 4 player", () => {
+    it("returns WINNER for both tied match 5 players and RUNNER_UP for match 4 player", () => {
       const bracket = createBracket();
 
       const game1Player1 =
@@ -1475,7 +1617,6 @@ describe("Bracket Class - resolvePlayerStatus", () => {
           "L",
         );
 
-      
       const semiPlayer5 =
         createMatchSeedInfo(
           playerId5,
@@ -1824,6 +1965,76 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       ).toBe(
         playerStatusValues.WINNER,
       );
+    });
+  });
+
+  describe("with real match data (no mocks)", () => {
+    /*
+     * Bracket 0 (oneBrktId1) from the mock tournament, scored with mockGames:
+     *   match 0: Jane (p2) beats John (p1)     match 4: Jane beats Jill
+     *   match 1: Jill (p4) beats Joe (p3)      match 5: Terri beats Tony
+     *   match 2: Tony (p6) beats Tom (p5)      match 6: Terri beats Jane
+     *   match 3: Terri (p8) beats Tina (p7)
+     */
+    const createRealBracket = (): Bracket => {
+      const initData: brktListInitialDataType = {
+        tmntFullData: mockTmntFullData,
+        divId: divId1,
+      };
+      const bracketList = new BracketList(
+        brktId1,
+        2,
+        3,
+        undefined,
+        undefined,
+        initData,
+      );
+      bracketList.createGameScoresMap(cloneDeep(mockGames));
+      return bracketList.brackets[0];
+    };
+
+    it("resolves every player in the bracket", () => {
+      const bracket = createRealBracket();
+
+      expect(bracket.resolvePlayerStatus(playerId1)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.RUNNER_UP);
+      expect(bracket.resolvePlayerStatus(playerId3)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId4)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId5)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId6)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId7)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.WINNER);
+
+      expect(bracket.loserBrktGame1Ids).toEqual(
+        new Set([playerId1, playerId3, playerId5, playerId7]),
+      );
+      expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId4, playerId6]));
+      expect(bracket.runnerUpIds).toEqual(new Set([playerId2]));
+      expect(bracket.winnerIds).toEqual(new Set([playerId8]));
+    });
+
+    it("gives the same result whatever order the players are resolved in", () => {
+      const bracket = createRealBracket();
+
+      // resolve the winner first this time
+      expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.WINNER);
+      expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.RUNNER_UP);
+      expect(bracket.resolvePlayerStatus(playerId4)).toBe(playerStatusValues.LOSER);
+      expect(bracket.resolvePlayerStatus(playerId1)).toBe(playerStatusValues.LOSER);
+    });
+
+    it("returns IN_BRACKET for the finalists when no game 3 scores are entered", () => {
+      const bracket = createRealBracket();
+      // load only games 1 and 2
+      bracket.parent?.createGameScoresMap(
+        cloneDeep(mockGames.filter((game) => game.game_num <= 2)),
+      );
+
+      expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.IN_BRACKET);
+      expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.IN_BRACKET);
+      expect(bracket.resolvePlayerStatus(playerId4)).toBe(playerStatusValues.LOSER);
+      expect(bracket.winnerIds.size).toBe(0);
+      expect(bracket.runnerUpIds.size).toBe(0);
     });
   });
 });

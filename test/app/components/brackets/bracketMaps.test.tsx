@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketMaps.test.tsx
+// tests for src/components/brackets/bracketMaps.ts
 import {
   createBracketIndexMap,
   createGameScoreMap,  

@@ -42,15 +42,17 @@ const otherUser: userDataType = {
 };
 
 // what the slice stores for a fetched user: a blank user plus the copied fields
-const storedUser = (user: userDataType): userDataType => ({
-  ...cloneDeep(blankUserData),
-  id: user.id,
-  first_name: user.first_name,
-  last_name: user.last_name,
-  email: user.email,
-  phone: user.phone,
-  role: user.role,
-});
+function storedUser(user: userDataType): userDataType {
+  return {
+    ...cloneDeep(blankUserData),
+    id: user.id,
+    first_name: user.first_name,
+    last_name: user.last_name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+  };
+}
 
 const makeStore = () =>
   configureStore({
@@ -80,7 +82,7 @@ describe("userSlice reducer + thunk", () => {
 
   describe("reducer unit tests", () => {
     it("should return the initial state", () => {
-      expect(reducer(undefined, { type: undefined as any })).toEqual(initialState);
+      expect(reducer(undefined, { type: "unknown" })).toEqual(initialState);
     });
 
     it("should handle fetchUser.pending", () => {
@@ -118,6 +120,32 @@ describe("userSlice reducer + thunk", () => {
       expect(state.user).toEqual(storedUser(mockUser));
     });
 
+    it("fetchUser.fulfilled clears an error left by an earlier failure", () => {
+      const state = reducer(
+        { ...initialState, requestedUserId: userId, loadStatus: "loading", error: "Old error" },
+        fetchUser.fulfilled(mockUser, "requestId", userId),
+      );
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.error).toBe("");
+    });
+
+    it("fetchUser.fulfilled only copies the expected fields from the payload", () => {
+      // e.g. a db row that includes a password hash
+      const payloadWithExtras = {
+        ...mockUser,
+        password: "hashed-password",
+        extra_field: "should not be stored",
+      } as userDataType;
+
+      const state = reducer(
+        { ...initialState, requestedUserId: userId, loadStatus: "loading" },
+        fetchUser.fulfilled(payloadWithExtras, "requestId", userId),
+      );
+
+      expect(state.user).toEqual(storedUser(mockUser));
+    });
+
     it("fetchUser.fulfilled does not carry fields over from the previous user", () => {
       // give the loaded user a field fetchUser doesn't copy
       const prevState: userSliceState = {
@@ -149,7 +177,7 @@ describe("userSlice reducer + thunk", () => {
       expect(state.user).toEqual(initialState.user);
     });
 
-    it("fetchUser.rejected keeps the previously loaded user", () => {
+    it("fetchUser.rejected resets the previously loaded user to blank", () => {
       const state = reducer(
         { ...loadedState, requestedUserId: otherUserId, loadStatus: "loading" },
         fetchUser.rejected(new Error("Unable to load user"), "requestId", otherUserId),
@@ -157,17 +185,32 @@ describe("userSlice reducer + thunk", () => {
 
       expect(state.loadStatus).toBe("failed");
       expect(state.requestedUserId).toBe(otherUserId);
-      expect(state.user).toEqual(storedUser(mockUser));
+      expect(state.error).toBe("Unable to load user");
+      expect(state.user).toEqual(blankUserData);
+    });
+
+    it("fetchUser.rejected reset does not share the blankUserData object", () => {
+      const state = reducer(
+        { ...loadedState, requestedUserId: otherUserId, loadStatus: "loading" },
+        fetchUser.rejected(new Error("Unable to load user"), "requestId", otherUserId),
+      );
+
+      // a cloned blank user, so later changes can't mutate blankUserData
+      expect(state.user).not.toBe(blankUserData);
     });
 
     it("ignores a stale fetchUser.fulfilled for an older request", () => {
+      // the stale payload differs from the loaded user, so applying it would show
+      const stalePayload: userDataType = { ...mockUser, first_name: "Stale" };
+
       const state = reducer(
         { ...loadedState, requestedUserId: otherUserId, loadStatus: "loading" },
-        fetchUser.fulfilled(storedUser(mockUser), "requestId", userId),
+        fetchUser.fulfilled(stalePayload, "requestId", userId),
       );
 
       expect(state.loadStatus).toBe("loading");
       expect(state.requestedUserId).toBe(otherUserId);
+      expect(state.error).toBe("");
       expect(state.user).toEqual(storedUser(mockUser));
     });
 
@@ -178,7 +221,9 @@ describe("userSlice reducer + thunk", () => {
       );
 
       expect(state.loadStatus).toBe("loading");
+      expect(state.requestedUserId).toBe(otherUserId);
       expect(state.error).toBe("");
+      expect(state.user).toEqual(storedUser(mockUser));
     });
   });
 
@@ -193,8 +238,8 @@ describe("userSlice reducer + thunk", () => {
 
     const rootState = { user: userState } as RootState;
 
-    it("selectUser returns the user slice", () => {
-      expect(selectUser(rootState)).toBe(userState);
+    it("selectUser returns the user object", () => {
+      expect(selectUser(rootState)).toBe(userState.user);
     });
 
     it("getUserRequestId returns the requested user id", () => {
@@ -215,7 +260,7 @@ describe("userSlice reducer + thunk", () => {
       mockedGetUserById.mockResolvedValueOnce(mockUser);
       const store = makeStore();
 
-      const action = await store.dispatch(fetchUser(userId) as any);
+      const action = await store.dispatch(fetchUser(userId));
 
       expect(fetchUser.fulfilled.match(action)).toBe(true);
 
@@ -233,7 +278,7 @@ describe("userSlice reducer + thunk", () => {
       mockedGetUserById.mockResolvedValueOnce(null as any);
       const store = makeStore();
 
-      const action = await store.dispatch(fetchUser(userId) as any);
+      const action = await store.dispatch(fetchUser(userId));
 
       expect(fetchUser.rejected.match(action)).toBe(true);
 
@@ -244,27 +289,61 @@ describe("userSlice reducer + thunk", () => {
       expect(state.user).toEqual(initialState.user);
     });
 
-    it("a user that isn't found does not leave the previous user looking loaded", async () => {
+    it("a user that isn't found clears the previously loaded user", async () => {
       mockedGetUserById
         .mockResolvedValueOnce(mockUser)
         .mockResolvedValueOnce(null as any);
       const store = makeStore();
 
-      await store.dispatch(fetchUser(userId) as any);
-      await store.dispatch(fetchUser(otherUserId) as any);
+      await store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
 
       const state = store.getState().user;
 
       expect(state.loadStatus).toBe("failed");
       expect(state.error).toBe("User not found");
       expect(state.requestedUserId).toBe(otherUserId);
+      expect(state.user).toEqual(blankUserData);
+    });
+
+    it("a database error clears the previously loaded user", async () => {
+      mockedGetUserById
+        .mockResolvedValueOnce(mockUser)
+        .mockRejectedValueOnce(new Error("Database error"));
+      const store = makeStore();
+
+      await store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
+
+      const state = store.getState().user;
+
+      expect(state.loadStatus).toBe("failed");
+      expect(state.error).toBe("Database error");
+      expect(state.requestedUserId).toBe(otherUserId);
+      expect(state.user).toEqual(blankUserData);
+    });
+
+    it("a successful load after a failure shows the new user", async () => {
+      mockedGetUserById
+        .mockRejectedValueOnce(new Error("Database error"))
+        .mockResolvedValueOnce(otherUser);
+      const store = makeStore();
+
+      await store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
+
+      const state = store.getState().user;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.error).toBe("");
+      expect(state.user).toEqual(storedUser(otherUser));
     });
 
     it("dispatches rejected when getUserById rejects", async () => {
       mockedGetUserById.mockRejectedValueOnce(new Error("Database error"));
       const store = makeStore();
 
-      const action = await store.dispatch(fetchUser(userId) as any);
+      const action = await store.dispatch(fetchUser(userId));
 
       expect(fetchUser.rejected.match(action)).toBe(true);
 
@@ -276,14 +355,29 @@ describe("userSlice reducer + thunk", () => {
       expect(state.user).toEqual(initialState.user);
     });
 
+    it("uses the fallback error message when the rejection has no message", async () => {
+      // a non-Error rejection serializes to an error with no message
+      mockedGetUserById.mockRejectedValueOnce({});
+      const store = makeStore();
+
+      const action = await store.dispatch(fetchUser(userId));
+
+      expect(fetchUser.rejected.match(action)).toBe(true);
+
+      const state = store.getState().user;
+
+      expect(state.loadStatus).toBe("failed");
+      expect(state.error).toBe("Unknown error fetching user");
+    });
+
     it("loading a second user replaces the first", async () => {
       mockedGetUserById
         .mockResolvedValueOnce(mockUser)
         .mockResolvedValueOnce(otherUser);
       const store = makeStore();
 
-      await store.dispatch(fetchUser(userId) as any);
-      await store.dispatch(fetchUser(otherUserId) as any);
+      await store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
 
       const state = store.getState().user;
 
@@ -305,8 +399,8 @@ describe("userSlice reducer + thunk", () => {
       const store = makeStore();
 
       // start userId, then otherUserId; otherUserId finishes first
-      const firstDispatch = store.dispatch(fetchUser(userId) as any);
-      await store.dispatch(fetchUser(otherUserId) as any);
+      const firstDispatch = store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
 
       // now the older userId response arrives late
       resolveFirst(mockUser);
@@ -316,6 +410,33 @@ describe("userSlice reducer + thunk", () => {
 
       expect(state.loadStatus).toBe("succeeded");
       expect(state.requestedUserId).toBe(otherUserId);
+      expect(state.user).toEqual(storedUser(otherUser));
+    });
+
+    it("ignores an out-of-order failure from an older request", async () => {
+      let rejectFirst!: (reason: Error) => void;
+      const firstResponse = new Promise<userDataType>((_resolve, reject) => {
+        rejectFirst = reject;
+      });
+
+      mockedGetUserById
+        .mockReturnValueOnce(firstResponse)
+        .mockResolvedValueOnce(otherUser);
+      const store = makeStore();
+
+      // start userId, then otherUserId; otherUserId finishes first
+      const firstDispatch = store.dispatch(fetchUser(userId));
+      await store.dispatch(fetchUser(otherUserId));
+
+      // now the older userId request fails late
+      rejectFirst(new Error("Late failure"));
+      await firstDispatch;
+
+      const state = store.getState().user;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.requestedUserId).toBe(otherUserId);
+      expect(state.error).toBe("");
       expect(state.user).toEqual(storedUser(otherUser));
     });
   });

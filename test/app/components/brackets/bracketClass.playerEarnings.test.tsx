@@ -1,5 +1,5 @@
 // test/app/components/brackets/bracketClass.playerEarnings.test.tsx
-// tests for src/components/brackets/bracketClass.ts
+// player earnings tests for src/components/brackets/bracketClass.ts
 //
 // playerEarnings rounds every share DOWN to the cent (truncateToTwoDecimals).
 // The cent(s) left over from an uneven split go to expenses, so the balance

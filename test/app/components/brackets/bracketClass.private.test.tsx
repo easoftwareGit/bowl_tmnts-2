@@ -1,3 +1,5 @@
+// test/app/components/brackets/bracketClass.private.test.tsx
+// private function tests for src/components/brackets/bracketClass.ts
 /* 
   NOTE - these tests are for private functions in the Bracket Class
   before running these tests, make sure to change the functions to public
