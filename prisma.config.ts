@@ -17,7 +17,10 @@ export default defineConfig({
   },
 
   // Database connection URL now lives here instead of in schema.prisma
+  // datasource: {
+  //   url: env<Env>("DATABASE_URL"),
+  // },
   datasource: {
-    url: env<Env>("DATABASE_URL"),
-  },
+    url: process.env.DATABASE_URL ?? "",
+  },  
 });
