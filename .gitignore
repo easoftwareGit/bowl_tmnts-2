@@ -44,3 +44,6 @@ form_design/~$Randomize Brackets.xlsx
 
 #google
 /.vscode/chrome-profile/
+
+#dump files
+*.dump

@@ -3229,8 +3229,8 @@ async function stageUpsert() {
       },
       update: {
         squad_id: "sqd_8e4266e1174642c7a1bcec47a50f275f",
-        stage: "ENTRIES",
-        // stage: "SCORES",
+        // stage: "ENTRIES",
+        stage: "SCORES",
         stage_set_at: new Date("2024-07-01"),
         scores_started_at: null,
         stage_override_enabled: false,
@@ -3240,8 +3240,8 @@ async function stageUpsert() {
       create: {
         id: "stg_124dd9efc30f4352b691dfd93d1e284e",
         squad_id: "sqd_8e4266e1174642c7a1bcec47a50f275f",
-        stage: "ENTRIES",
-        // stage: "SCORES",
+        // stage: "ENTRIES",
+        stage: "SCORES",
         stage_set_at: new Date("2024-07-01"),
         scores_started_at: null,
         stage_override_enabled: false,
@@ -13594,233 +13594,6 @@ async function elimPfUpserts() {
   }  
 }
 
-async function testDateUpsert() {
-  try {
-    const nowTime = new Date();
-    const hrs = nowTime.getHours();
-    const min = nowTime.getMinutes();
-    const sec = nowTime.getSeconds();
-    const gmt1 = new Date("2023-01-01");
-    gmt1.setHours(1, 2, 3, 0);
-    let testDate = await prisma.testDate.upsert({
-      where: {
-        id: 1,
-      },
-      update: {
-        // id: 1,
-        sod: new Date("2023-01-01"),
-        eod: addMilliseconds(addDays(new Date("2023-01-01"), 1), -1),
-        gmt: gmt1,
-      },
-      create: {
-        id: 1,
-        sod: new Date("2023-01-01"),
-        eod: addMilliseconds(addDays(new Date("2023-01-01"), 1), -1),
-        gmt: gmt1,
-      },
-    });
-    const gmt2 = new Date("2023-12-31");
-    gmt2.setHours(hrs, min, sec, 0);
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 2,
-      },
-      update: {
-        // id: 2,
-        sod: new Date("2023-12-31"),
-        eod: addMilliseconds(addDays(new Date("2023-12-31"), 1), -1),
-        gmt: gmt2,
-      },
-      create: {
-        id: 2,
-        sod: new Date("2023-12-31"),
-        eod: addMilliseconds(addDays(new Date("2023-12-31"), 1), -1),
-        gmt: gmt2,
-      },
-    });
-    const gmt3 = new Date("2024-01-01");
-    gmt3.setHours(hrs, min, sec, 0);
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 3,
-      },
-      update: {
-        // id: 3,
-        sod: new Date("2024-01-01"),
-        eod: addMilliseconds(addDays(new Date("2024-01-01"), 1), -1),
-        gmt: gmt1,
-      },
-      create: {
-        id: 3,
-        sod: new Date("2024-01-01"),
-        eod: addMilliseconds(addDays(new Date("2024-01-01"), 1), -1),
-        gmt: gmt1,
-      },
-    });
-
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 4,
-      },
-      update: {
-        // id: 4,
-        sod: startOfDay("2023-01-01"),
-        eod: endOfDay("2023-01-01"),
-        gmt: new Date("2023-01-01"),
-      },
-      create: {
-        id: 4,
-        sod: startOfDay("2023-01-01"),
-        eod: endOfDay("2023-01-01"),
-        gmt: new Date("2023-01-01"),
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 5,
-      },
-      update: {
-        // id: 5,
-        sod: startOfDay("2023-12-31"),
-        eod: endOfDay("2023-12-31"),
-        gmt: new Date("2023-12-31"),
-      },
-      create: {
-        id: 5,
-        sod: startOfDay("2023-12-31"),
-        eod: endOfDay("2023-12-31"),
-        gmt: new Date("2023-12-31"),
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 6,
-      },
-      update: {
-        // id: 6,
-        sod: startOfDay("2024-01-01"),
-        eod: endOfDay("2024-01-01"),
-        gmt: new Date("2024-01-01"),
-      },
-      create: {
-        id: 6,
-        sod: startOfDay("2024-01-01"),
-        eod: endOfDay("2024-01-01"),
-        gmt: new Date("2024-01-01"),
-      },
-    });
-
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 7,
-      },
-      update: {
-        // id: 7,
-        sod: startOfDayFromString("2023-01-01") as Date,
-        eod: endOfDayFromString("2023-01-01") as Date,
-        gmt: nowOnDayFromString("2023-01-01") as Date,
-      },
-      create: {
-        id: 7,
-        sod: startOfDayFromString("2023-01-01") as Date,
-        eod: endOfDayFromString("2023-01-01") as Date,
-        gmt: nowOnDayFromString("2023-01-01") as Date,
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 8,
-      },
-      update: {
-        // id: 8,
-        sod: startOfDayFromString("2023-12-31") as Date,
-        eod: endOfDayFromString("2023-12-31") as Date,
-        gmt: nowOnDayFromString("2023-12-31") as Date,
-      },
-      create: {
-        id: 8,
-        sod: startOfDayFromString("2023-12-31") as Date,
-        eod: endOfDayFromString("2023-12-31") as Date,
-        gmt: nowOnDayFromString("2023-12-31") as Date,
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 9,
-      },
-      update: {
-        // id: 9,
-        sod: startOfDayFromString("2024-01-01") as Date,
-        eod: endOfDayFromString("2024-01-01") as Date,
-        gmt: nowOnDayFromString("2024-01-01") as Date,
-      },
-      create: {
-        id: 9,
-        sod: startOfDayFromString("2024-01-01") as Date,
-        eod: endOfDayFromString("2024-01-01") as Date,
-        gmt: nowOnDayFromString("2024-01-01") as Date,
-      },
-    });
-
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 10,
-      },
-      update: {
-        // id: 10,
-        sod: new Date(Date.UTC(2023, 0, 1)),
-        eod: new Date(Date.UTC(2023, 0, 1, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2023, 0, 1, 1, 2, 3, 0)),
-      },
-      create: {
-        id: 10,
-        sod: new Date(Date.UTC(2023, 0, 1)),
-        eod: new Date(Date.UTC(2023, 0, 1, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2023, 0, 1, 1, 2, 3, 0)),
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 11,
-      },
-      update: {
-        // id: 11,
-        sod: new Date(Date.UTC(2023, 11, 31)),
-        eod: new Date(Date.UTC(2023, 11, 31, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2023, 11, 31, 1, 2, 3, 0)),
-      },
-      create: {
-        id: 11,
-        sod: new Date(Date.UTC(2023, 11, 31)),
-        eod: new Date(Date.UTC(2023, 11, 31, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2023, 11, 31, 1, 2, 3, 0)),
-      },
-    });
-    testDate = await prisma.testDate.upsert({
-      where: {
-        id: 12,
-      },
-      update: {
-        // id: 12,
-        sod: new Date(Date.UTC(2024, 0, 1)),
-        eod: new Date(Date.UTC(2024, 0, 1, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2024, 0, 1, 1, 2, 3, 0)),
-      },
-      create: {
-        id: 12,
-        sod: new Date(Date.UTC(2024, 0, 1)),
-        eod: new Date(Date.UTC(2024, 0, 1, 23, 59, 59, 999)),
-        gmt: new Date(Date.UTC(2024, 0, 1, 1, 2, 3, 0)),
-      },
-    });
-    console.log("Upserted testDate:", 9);
-    return 9;
-  } catch (error) {
-    console.log(error);
-    return -1;
-  }
-}
-
 async function main() {
   let count = await userUpsert();
   if (count < 0) return;
@@ -13894,8 +13667,6 @@ async function main() {
   count = await elimPfUpserts();
   if (count < 0) return;
 
-  count = await testDateUpsert();
-  if (count < 0) return;
 }
 
 main()
