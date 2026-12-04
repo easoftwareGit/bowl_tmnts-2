@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ReportDocument } from "../getReportDocument";
 import WaitModal from "@/components/modal/waitModal";
 import { getRunTmntUrl } from "@/app/(private)/dataEntry/[tmntId]/runTmnt/runTmntUrl";
+import "./reportOptions.css";
 
 type Props = {
   tmntId: string;
@@ -49,7 +50,7 @@ export default function ReportViewer({
     <>
       <WaitModal show={pdfLoading} message="Loading report..." />
 
-      <div className="container mt-4">
+      <div className="report-viewer-width-900 mt-4">
         <button
           type="button"
           className="btn btn-primary mb-3"

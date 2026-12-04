@@ -38,8 +38,8 @@ const NewTmntPage = () => {
   }
 
   return (
-    <div className="d-flex flex-column justify-content-center align-items-center">
-      <div className="shadow p-3 m-3 rounded-3 container">
+    <div className="d-flex flex-column">
+      <div className="shadow p-3 my-3 rounded-3 page-width-768">
         <h2 className="mb-3">New Tournament</h2>
         <TmntDataForm
           tmntProps={dataOneTmnt}

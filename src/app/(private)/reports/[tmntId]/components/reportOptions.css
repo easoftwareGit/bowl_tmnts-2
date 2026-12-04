@@ -13,6 +13,15 @@
   border-radius: 0.5rem;
 }
 
+/* reportviewer width */
+.report-viewer-width-900 {
+  box-sizing: content-box;
+  width: 900px;
+  min-width: 900px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .btn-close-red {
   filter:
     invert(16%)

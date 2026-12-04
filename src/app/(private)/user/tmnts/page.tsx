@@ -91,7 +91,7 @@ export default function UserTmntsPage() {
         (<>Error: {bowlsError}</>
       )}
       {(userTmntsStatus === 'succeeded' && bowlsStatus === 'succeeded') && (
-        <div className="container">
+        <div className="page-content-768">
           <div className="row g-3 mb-3 justify-content-md-center align-items-center">
             <div className="col-md-auto">
               <Link className="btn btn-success ms-3" href="/dataEntry/newTmnt">

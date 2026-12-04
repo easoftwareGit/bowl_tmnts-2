@@ -111,8 +111,8 @@ export default function EditTmntPage() {
     <>
       <WaitModal show={showLoading} message="Loading..." />
       {tmntFormData && (
-        <div className="d-flex flex-column justify-content-center align-items-center">
-          <div className="shadow p-3 m-3 rounded-3 container">
+        <div className="d-flex flex-column">
+          <div className="shadow p-3 my-3 rounded-3 page-width-768">
             {stageError && (
               <div className="text-danger mb-2">
                 Stage error: {stageError}
