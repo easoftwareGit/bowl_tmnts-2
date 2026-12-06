@@ -11,15 +11,14 @@ import {
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsRequestedTmntId,
   getOneTmntGameResultsTmntId,
-  selectOneTmntGameResults,
+  getOneTmntGameResultsStale,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
-import { getBrktListRecords } from "@/redux/features/tmntFullData/brktListRecordsSelector";
+import { getBrktListRecordsWithResults } from "@/redux/features/tmntFullData/brktListRecordsSelector";
 import { useTmntFullData } from "@/hooks/useTmntFullData";
 import { getPlayerName, getBrktOrElimName } from "@/lib/getName";
 import BracketHeader, { type brktPageBtnType } from "../bracketHeader";
-import { updateAllBracketMatches } from "../updateAllBracketMatches";
 import { missingDataError } from "../player/[playerId]/playerBrktData";
 import { localConfig } from "@/lib/currency/const";
 import { formatValueSymbSep2Dec } from "@/lib/currency/formatValue";
@@ -101,9 +100,9 @@ const BracketsPayoutsPage = () => {
   const resultsLoadStatus = useSelector(getOneTmntGameResultsLoadStatus);
   const resultsError = useSelector(getOneTmntGameResultsError);
   const resultsTmntId = useSelector(getOneTmntGameResultsTmntId);
-  const tmntResults = useSelector(selectOneTmntGameResults);
+  const resultsStale = useSelector(getOneTmntGameResultsStale);
 
-  const brktListRecords = useSelector(getBrktListRecords);
+  const brktListRecords = useSelector(getBrktListRecordsWithResults);
 
   const [mounted, setMounted] = useState(false);
 
@@ -137,7 +136,8 @@ const BracketsPayoutsPage = () => {
   useEffect(() => {
     if (tmntHasNoBrackets) return;
 
-    const needTmntGames = resultsTmntId !== tmntId;
+    // stale: scores were saved since the results were loaded
+    const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
     const failedForThisTmntGames =
       resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
@@ -145,7 +145,7 @@ const BracketsPayoutsPage = () => {
     if (
       needTmntGames &&
       resultsLoadStatus !== "loading" &&
-      !failedForThisTmntGames
+      (!failedForThisTmntGames || resultsStale)
     ) {
       void dispatch(fetchOneTmntGameResults(tmntId));
     }
@@ -155,6 +155,7 @@ const BracketsPayoutsPage = () => {
     resultsTmntId,
     resultsLoadStatus,
     requestedResultsTmntId,
+    resultsStale,
     dispatch,
   ]);
 
@@ -175,9 +176,8 @@ const BracketsPayoutsPage = () => {
       return { brktPayoutTableRows: rows, completeBrktIds: completeIds };
     }
 
-    // bring matches up to date with the game results before reading earnings
-    updateAllBracketMatches(brktListRecords, tmntResults);
-
+    // the lists from getBrktListRecordsWithResults already have the game
+    // results applied, so every match is decided before earnings are read
     Object.entries(brktListRecords).forEach(([brktId, brktList]) => {
       if (!brktList.allBracketsCompleted()) return;
       completeIds.add(brktId);
@@ -203,7 +203,6 @@ const BracketsPayoutsPage = () => {
     hasTmntData,
     hasTmntGamesData,
     brktListRecords,
-    tmntResults,
     tmntFullData.players,
     tmntFullData.brktEntries,
   ]);
@@ -256,6 +255,13 @@ const BracketsPayoutsPage = () => {
 
   const failedForThisTmntGames =
     resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
+
+  // this tournament's results are loaded but out of date: either stale (the
+  // refetch is about to start) or the refetch for this tournament is running
+  const refreshingResults =
+    hasTmntGamesData &&
+    (resultsStale ||
+      (resultsLoadStatus === "loading" && requestedResultsTmntId === tmntId));
 
   if (!hasTmntData && failedForThisTmnt) {
     const errmsg = tmntError?.includes("missing required child")
@@ -320,6 +326,11 @@ const BracketsPayoutsPage = () => {
 
   if (!hasTmntGamesData) {
     return <WaitModal show={mounted} message="Loading..." />;
+  }
+
+  // show a message, not the out of date payouts, until the new results arrive
+  if (refreshingResults) {
+    return <WaitModal show={mounted} message="Refreshing..." />;
   }
 
   if (missingListBrkt) {

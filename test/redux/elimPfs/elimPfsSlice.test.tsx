@@ -1,13 +1,17 @@
+// test/redux/elimPfs/elimPfsSlice.test.tsx
+// tests for src/redux/features/elimPfs/elimPfsSlice.tsx
 import reducer, {
   elimPfsState,
   fetchElimPfs,
   saveElimPfs,
+  markElimPfsStale,
   selectElimPfs,
   getElimPfsRequestedTmntId,
   getElimPfsTmntId,
   getElimPfsLoadStatus,
   getElimPfsSaveStatus,
-  getElimPfsError,  
+  getElimPfsError,
+  getElimPfsStale,
 } from "@/redux/features/elimPfs/elimPfsSlice";
 import { RootState } from "@/redux/store";
 import { ioStatusType } from "@/redux/statusTypes";
@@ -42,7 +46,8 @@ describe("elimPfsSlice reducer + thunk", () => {
     tmntId: "",
     loadStatus: "idle",
     saveStatus: "idle",
-    error: "",    
+    error: "",
+    stale: false,
   };
 
   // state after a successful load of tmntId
@@ -54,6 +59,12 @@ describe("elimPfsSlice reducer + thunk", () => {
     loadStatus: "succeeded",
   };
 
+  // state after a successful load of tmntId, then marked stale
+  const staleState: elimPfsState = {
+    ...loadedState,
+    stale: true,
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -61,6 +72,32 @@ describe("elimPfsSlice reducer + thunk", () => {
   describe("reducer unit tests", () => {
     it("should return the initial state", () => {
       expect(reducer(undefined, { type: undefined as any })).toEqual(initialState);
+    });
+
+    describe("markElimPfsStale", () => {
+      it("sets stale to true", () => {
+        const state = reducer(loadedState, markElimPfsStale());
+
+        expect(state.stale).toBe(true);
+      });
+
+      it("does not change the loaded data or statuses", () => {
+        const state = reducer(loadedState, markElimPfsStale());
+
+        expect(state).toEqual({ ...loadedState, stale: true });
+      });
+
+      it("keeps stale true when already stale", () => {
+        const state = reducer(staleState, markElimPfsStale());
+
+        expect(state.stale).toBe(true);
+      });
+
+      it("works before anything is loaded", () => {
+        const state = reducer(initialState, markElimPfsStale());
+
+        expect(state).toEqual({ ...initialState, stale: true });
+      });
     });
 
     describe("fetchElimPfs", () => {
@@ -76,6 +113,7 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.tmntId).toBe("");
         expect(state.error).toBe("");
         expect(state.elimPfs).toEqual([]);
+        expect(state.stale).toBe(false);
       });
 
       it("fetchElimPfs.pending does not change tmntId or elimPfs from a previous load", () => {
@@ -99,6 +137,18 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.error).toBe("");
       });
 
+      it("fetchElimPfs.pending clears stale", () => {
+        const state = reducer(staleState, {
+          type: fetchElimPfs.pending.type,
+          meta: { arg: tmntId },
+        });
+
+        expect(state.stale).toBe(false);
+        // the old data stays until the new data arrives
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.elimPfs).toEqual(mockElimPfs);
+      });
+
       it("should handle fetchElimPfs.fulfilled", () => {
         const pendingState = reducer(initialState, {
           type: fetchElimPfs.pending.type,
@@ -117,6 +167,7 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.tmntId).toBe(tmntId);
         expect(state.error).toBe("");
         expect(state.elimPfs).toEqual(mockElimPfs);
+        expect(state.stale).toBe(false);
       });
 
       it("fetchElimPfs.fulfilled copies requestedTmntId into tmntId", () => {
@@ -131,6 +182,22 @@ describe("elimPfsSlice reducer + thunk", () => {
 
         expect(state.tmntId).toBe(otherTmntId);
         expect(state.elimPfs).toEqual([]);
+      });
+
+      it("fetchElimPfs.fulfilled does not clear stale set during the fetch", () => {
+        // a save finished while this fetch was running, so the data this
+        // fetch returns may be from before the save
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchElimPfs.fulfilled.type,
+            payload: mockElimPfs,
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("succeeded");
+        expect(state.stale).toBe(true);
       });
 
       it("should handle fetchElimPfs.rejected", () => {
@@ -172,6 +239,20 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.elimPfs).toEqual(mockElimPfs);
       });
 
+      it("fetchElimPfs.rejected does not change stale", () => {
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchElimPfs.rejected.type,
+            error: { message: "DB error" },
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("failed");
+        expect(state.stale).toBe(true);
+      });
+
       it("ignores a stale fetchElimPfs.fulfilled for an older request", () => {
         const state = reducer(
           { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
@@ -204,6 +285,23 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.saveStatus).toBe("saving");
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe("");
+        expect(state.stale).toBe(false);
+      });
+
+      it("saveElimPfs.pending clears a previous error", () => {
+        const state = reducer(
+          { ...loadedState, saveStatus: "failed", error: "old error" },
+          { type: saveElimPfs.pending.type },
+        );
+
+        expect(state.saveStatus).toBe("saving");
+        expect(state.error).toBe("");
+      });
+
+      it("saveElimPfs.pending does not change stale", () => {
+        const state = reducer(staleState, { type: saveElimPfs.pending.type });
+
+        expect(state.stale).toBe(true);
       });
 
       it("should handle saveElimPfs.fulfilled", () => {
@@ -216,6 +314,16 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe("");
         expect(state.elimPfs).toEqual(mockElimPfs);
+        expect(state.stale).toBe(true);
+      });
+
+      it("saveElimPfs.fulfilled marks the loaded data stale", () => {
+        const state = reducer(loadedState, {
+          type: saveElimPfs.fulfilled.type,
+          payload: mockElimPfs,
+        });
+
+        expect(state.stale).toBe(true);
       });
 
       it("saveElimPfs.fulfilled does not change tmntId or requestedTmntId", () => {
@@ -245,6 +353,7 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe(errorMessage);
         expect(state.elimPfs).toEqual([]);
+        expect(state.stale).toBe(false);
       });
 
       it("saveElimPfs.rejected keeps the loaded elimPfs and tmntId", () => {
@@ -256,6 +365,16 @@ describe("elimPfsSlice reducer + thunk", () => {
         expect(state.saveStatus).toBe("failed");
         expect(state.tmntId).toBe(tmntId);
         expect(state.elimPfs).toEqual(mockElimPfs);
+        expect(state.stale).toBe(false);
+      });
+
+      it("saveElimPfs.rejected does not clear stale", () => {
+        const state = reducer(staleState, {
+          type: saveElimPfs.rejected.type,
+          error: { message: "Save failed" },
+        });
+
+        expect(state.stale).toBe(true);
       });
     });
   });
@@ -268,7 +387,8 @@ describe("elimPfsSlice reducer + thunk", () => {
         tmntId: tmntId,
         loadStatus: "succeeded" as ioStatusType,
         saveStatus: "succeeded" as ioStatusType,
-        error: "test error",        
+        error: "test error",
+        stale: true,
       },
     } as RootState;
 
@@ -296,6 +416,10 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(getElimPfsError(selectorState)).toBe("test error");
     });
 
+    it("getElimPfsStale returns the stale flag", () => {
+      expect(getElimPfsStale(selectorState)).toBe(true);
+    });
+
   });
 
   describe("Thunk tests fetchElimPfs", () => {
@@ -317,6 +441,7 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("idle");
       expect(state.error).toBe("");
       expect(state.elimPfs).toEqual(mockElimPfs);
+      expect(state.stale).toBe(false);
     });
 
     it("dispatches rejected when getAllElimPfsForTmnt rejects", async () => {
@@ -388,6 +513,56 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.tmntId).toBe(tmntId);
       expect(state.elimPfs).toEqual(mockElimPfs);
     });
+
+    it("refetching after markElimPfsStale clears stale and loads new data", async () => {
+      const updatedElimPfs = cloneDeep(mockElimPfs);
+      updatedElimPfs[0].amount = 450;
+
+      mockedGetAllElimPfsForTmnt
+        .mockResolvedValueOnce(mockElimPfs)
+        .mockResolvedValueOnce(updatedElimPfs);
+      const store = makeStore();
+
+      await store.dispatch(fetchElimPfs(tmntId) as any);
+      store.dispatch(markElimPfsStale());
+      expect(store.getState().elimPfs.stale).toBe(true);
+
+      await store.dispatch(fetchElimPfs(tmntId) as any);
+
+      const state = store.getState().elimPfs;
+
+      expect(mockedGetAllElimPfsForTmnt).toHaveBeenCalledTimes(2);
+      expect(state.stale).toBe(false);
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.tmntId).toBe(tmntId);
+      expect(state.elimPfs).toEqual(updatedElimPfs);
+    });
+
+    it("stays stale when marked stale while a fetch is running", async () => {
+      let resolveFetch!: (value: typeof mockElimPfs) => void;
+      const fetchResponse = new Promise<typeof mockElimPfs>((resolve) => {
+        resolveFetch = resolve;
+      });
+
+      mockedGetAllElimPfsForTmnt.mockReturnValueOnce(fetchResponse);
+      const store = makeStore();
+
+      // the fetch starts (pending clears stale) ...
+      const fetchDispatch = store.dispatch(fetchElimPfs(tmntId) as any);
+      expect(store.getState().elimPfs.stale).toBe(false);
+
+      // ... the data changes before the fetch finishes ...
+      store.dispatch(markElimPfsStale());
+
+      // ... so the fetched data may be old, and stale must stay true
+      resolveFetch(mockElimPfs);
+      await fetchDispatch;
+
+      const state = store.getState().elimPfs;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.stale).toBe(true);
+    });
   });
 
   describe("Thunk tests saveElimPfs", () => {
@@ -417,9 +592,10 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("succeeded");
       expect(state.error).toBe("");
       expect(state.elimPfs).toEqual(updatedElimPfs);
+      expect(state.stale).toBe(true);
     });
 
-    it("save after load keeps tmntId and replaces elimPfs", async () => {
+    it("save after load keeps tmntId, replaces elimPfs and marks stale", async () => {
       const updatedElimPfs = cloneDeep(mockElimPfs);
       updatedElimPfs[0].amount = 450;
 
@@ -428,6 +604,8 @@ describe("elimPfsSlice reducer + thunk", () => {
       const store = makeStore();
 
       await store.dispatch(fetchElimPfs(tmntId) as any);
+      expect(store.getState().elimPfs.stale).toBe(false);
+
       await store.dispatch(saveElimPfs(toSave) as any);
 
       const state = store.getState().elimPfs;
@@ -436,6 +614,53 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.loadStatus).toBe("succeeded");
       expect(state.saveStatus).toBe("succeeded");
       expect(state.elimPfs).toEqual(updatedElimPfs);
+      expect(state.stale).toBe(true);
+    });
+
+    it("a fetch after a save clears stale", async () => {
+      const updatedElimPfs = cloneDeep(mockElimPfs);
+      updatedElimPfs[0].amount = 450;
+
+      mockedUpdateAllElimPfsForTmnt.mockResolvedValueOnce(updatedElimPfs);
+      mockedGetAllElimPfsForTmnt.mockResolvedValueOnce(updatedElimPfs);
+      const store = makeStore();
+
+      await store.dispatch(saveElimPfs(toSave) as any);
+      expect(store.getState().elimPfs.stale).toBe(true);
+
+      await store.dispatch(fetchElimPfs(tmntId) as any);
+
+      const state = store.getState().elimPfs;
+
+      expect(state.stale).toBe(false);
+      expect(state.tmntId).toBe(tmntId);
+      expect(state.elimPfs).toEqual(updatedElimPfs);
+    });
+
+    it("a save that finishes while a fetch is running leaves the data stale", async () => {
+      let resolveFetch!: (value: typeof mockElimPfs) => void;
+      const fetchResponse = new Promise<typeof mockElimPfs>((resolve) => {
+        resolveFetch = resolve;
+      });
+      const updatedElimPfs = cloneDeep(mockElimPfs);
+      updatedElimPfs[0].amount = 450;
+
+      mockedGetAllElimPfsForTmnt.mockReturnValueOnce(fetchResponse);
+      mockedUpdateAllElimPfsForTmnt.mockResolvedValueOnce(updatedElimPfs);
+      const store = makeStore();
+
+      const fetchDispatch = store.dispatch(fetchElimPfs(tmntId) as any);
+      await store.dispatch(saveElimPfs(toSave) as any);
+
+      // the fetch returns data from before the save
+      resolveFetch(mockElimPfs);
+      await fetchDispatch;
+
+      const state = store.getState().elimPfs;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.elimPfs).toEqual(mockElimPfs);
+      expect(state.stale).toBe(true);
     });
 
     it("dispatches rejected when updateAllElimPfsForTmnt resolves undefined", async () => {
@@ -452,6 +677,7 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("failed");
       expect(state.error).toBe("Error updating elimPfs");
       expect(state.elimPfs).toEqual([]);
+      expect(state.stale).toBe(false);
     });
 
     it("dispatches rejected when updateAllElimPfsForTmnt rejects", async () => {
@@ -468,6 +694,22 @@ describe("elimPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("failed");
       expect(state.error).toBe("Save failed");
       expect(state.elimPfs).toEqual([]);
+      expect(state.stale).toBe(false);
+    });
+
+    it("a failed save after a load does not mark stale", async () => {
+      mockedGetAllElimPfsForTmnt.mockResolvedValueOnce(mockElimPfs);
+      mockedUpdateAllElimPfsForTmnt.mockRejectedValueOnce(new Error("Save failed"));
+      const store = makeStore();
+
+      await store.dispatch(fetchElimPfs(tmntId) as any);
+      await store.dispatch(saveElimPfs(toSave) as any);
+
+      const state = store.getState().elimPfs;
+
+      expect(state.saveStatus).toBe("failed");
+      expect(state.elimPfs).toEqual(mockElimPfs);
+      expect(state.stale).toBe(false);
     });
   });
 });

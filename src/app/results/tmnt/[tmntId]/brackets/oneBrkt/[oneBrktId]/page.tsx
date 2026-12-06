@@ -1,6 +1,6 @@
 "use client";
 
-import "@/lib/syncfusion-license";
+// import "@/lib/syncfusion-license";
 import React, { JSX, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch } from "@/redux/store";
@@ -10,12 +10,13 @@ import {
   getOneTmntGameResultsError,
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsRequestedTmntId,
-  getOneTmntGameResultsTmntId,    
+  getOneTmntGameResultsTmntId,
+  getOneTmntGameResultsStale,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
 import { fullName, getBrktOrElimName } from "@/lib/getName";
-import { getBrktListRecords } from "@/redux/features/tmntFullData/brktListRecordsSelector";
+import { getBrktListRecordsWithResults } from "@/redux/features/tmntFullData/brktListRecordsSelector";
 import { useTmntFullData } from "@/hooks/useTmntFullData";
 import { matchNumberType, matchSeedInfoType } from "@/components/brackets/bracketMatchClass";
 import { getResultClassName } from "../../resultClassName";
@@ -44,8 +45,9 @@ const OneBrktPage = () => {
   const resultsLoadStatus = useSelector(getOneTmntGameResultsLoadStatus);  
   const resultsError = useSelector(getOneTmntGameResultsError);
   const resultsTmntId = useSelector(getOneTmntGameResultsTmntId);
-    
-  const brktListRecords = useSelector(getBrktListRecords);
+  const resultsStale = useSelector(getOneTmntGameResultsStale);
+
+  const brktListRecords = useSelector(getBrktListRecordsWithResults);
 
   const [mounted, setMounted] = useState(false);
 
@@ -71,7 +73,8 @@ const OneBrktPage = () => {
 
   // get tmnt results 
   useEffect(() => {
-    const needTmntGames = resultsTmntId !== tmntId;
+    // stale: scores were saved since the results were loaded
+    const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
     const failedForThisTmntGames =
       resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
@@ -79,15 +82,16 @@ const OneBrktPage = () => {
     if (
       needTmntGames &&
       resultsLoadStatus !== "loading" &&
-      !failedForThisTmntGames
+      (!failedForThisTmntGames || resultsStale)
     ) {
       void dispatch(fetchOneTmntGameResults(tmntId));
     }
   }, [
     tmntId,
     resultsTmntId,
-    resultsLoadStatus,    
+    resultsLoadStatus,
     requestedResultsTmntId,
+    resultsStale,
     dispatch
   ]);
 
@@ -98,7 +102,14 @@ const OneBrktPage = () => {
   const failedForThisTmntGames =
     resultsLoadStatus === "failed" &&
     requestedResultsTmntId === tmntId;
-    
+
+  // this tournament's results are loaded but out of date: either stale (the
+  // refetch is about to start) or the refetch for this tournament is running
+  const refreshingResults =
+    hasTmntGamesData &&
+    (resultsStale ||
+      (resultsLoadStatus === "loading" && requestedResultsTmntId === tmntId));
+
   if (!hasTmntData && failedForThisTmnt) {
     const errmsg = tmntError?.includes("missing required child")
       ? `Tournament with id: ${tmntId} is missing data.`
@@ -152,7 +163,12 @@ const OneBrktPage = () => {
 
   if (!hasTmntGamesData) {
     return <WaitModal show={mounted} message="Loading..." />;
-  }  
+  }
+
+  // show a message, not the out of date bracket, until the new results arrive
+  if (refreshingResults) {
+    return <WaitModal show={mounted} message="Refreshing..." />;
+  }
 
   const oneBrkt = tmntFullData.oneBrkts.find(
     (oneBrkt) => oneBrkt.id === oneBrktId

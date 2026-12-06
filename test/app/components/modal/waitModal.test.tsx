@@ -1,6 +1,7 @@
 // test/app/components/modal/waitModal.test.tsx
-// tests src/app/components/modal/waitModal.tsx
-import React from "react";
+// tests src/components/modal/waitModal.tsx
+import React, { act } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
@@ -67,58 +68,61 @@ describe("WaitModal", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBeVisible();
   });
+
+  describe("hydration (page rendered on the server, then in the browser)", () => {
+    // The server has no document.body, so it renders nothing for the modal:
+    // the server HTML for WaitModal is empty. The browser's first render
+    // must match that, or React reports "Hydration failed".
+    let container: HTMLDivElement;
+    let root: Root | undefined;
+
+    beforeEach(() => {
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = undefined;
+    });
+
+    afterEach(async () => {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+    });
+
+    const hydrate = async (show: boolean, onRecoverableError: jest.Mock) => {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <WaitModal show={show} message="Loading..." />,
+          { onRecoverableError },
+        );
+      });
+    };
+
+    it("hydrates without a mismatch when show is true on the first render", async () => {
+      const onRecoverableError = jest.fn();
+
+      await hydrate(true, onRecoverableError);
+
+      expect(onRecoverableError).not.toHaveBeenCalled();
+    });
+
+    it("shows the modal once hydration is done", async () => {
+      const onRecoverableError = jest.fn();
+
+      await hydrate(true, onRecoverableError);
+
+      expect(screen.getByRole("dialog", { name: "Loading..." })).toBeVisible();
+      expect(screen.getByRole("status")).toHaveTextContent("Loading...");
+    });
+
+    it("hydrates without a mismatch, and shows nothing, when show is false", async () => {
+      const onRecoverableError = jest.fn();
+
+      await hydrate(false, onRecoverableError);
+
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
 });
-
-// import React from 'react';
-// import { render, screen } from '@testing-library/react';
-// import userEvent from "@testing-library/user-event";
-// import '@testing-library/jest-dom/extend-expect';
-// import WaitModal from '@/components/modal/waitModal';
-
-// describe('WaitModal Component', () => {
-//   it('renders the modal when show is true', () => {
-//     render(<WaitModal show={true} message="Loading..." />);
-//     const modalElement = screen.getByTestId('modalWait');
-//     expect(modalElement).toBeVisible();
-//   });
-//   it('does not render the modal when show is false', () => {
-//     render(<WaitModal show={false} message="Loading..." />);
-//     const modalElement = screen.queryByTestId('modalWait');
-//     expect(modalElement).not.toBeInTheDocument();
-//   });
-//   it('displays the correct message in the spinner', () => {
-//     const message = "Please wait...";
-//     render(<WaitModal show={true} message={message} />);
-//     const modalElement = screen.queryByTestId('modalWait');
-//     expect(modalElement).toHaveTextContent(message);
-//   });
-//   it('clicking outside the modal does nothing (modal stays visible)', async () => {
-//     const user = userEvent.setup();
-//     render(<WaitModal show={true} message="Loading..." />);
-
-//     // modal is shown
-//     expect(screen.getByTestId('modalWait')).toBeVisible();
-
-//     const modal = screen.getByRole('dialog');
-//     expect(modal).toBeVisible();
-
-//     // Click on the dialog container (outside body content)
-//     await user.click(modal);
-
-//     // Modal should still be visible
-//     expect(screen.getByRole('dialog')).toBeVisible();
-//   });
-//   it('pressing ESC does nothing (modal stays visible)', async () => {
-//     const user = userEvent.setup();
-//     render(<WaitModal show={true} message="Loading..." />);
-
-//     // modal is shown
-//     expect(screen.getByTestId('modalWait')).toBeVisible();
-
-//     await user.keyboard('{Escape}');
-
-//     // should still be visible
-//     expect(screen.getByTestId('modalWait')).toBeVisible();
-//   });
-
-// });

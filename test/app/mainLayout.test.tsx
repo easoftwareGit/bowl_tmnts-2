@@ -12,11 +12,32 @@ jest.mock("next/font/google", () => ({
   Inter: () => ({ className: "inter-mock-class" }),
 }));
 
-// Providers wrappers: make them transparent (render children)
+// auth() reads the session from the request cookie; the real module pulls
+// in Prisma and NextAuth, so the test controls what it returns
+jest.mock("@/auth", () => ({
+  __esModule: true,
+  auth: jest.fn(),
+}));
+
+// Providers wrapper: transparent (renders children), and shows whether it
+// was given a session so the test can check what the layout passed in
 jest.mock("@/app/providers", () => ({
   __esModule: true,
-  Providers: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="ProvidersMock">{children}</div>
+  Providers: jest.fn(
+    ({
+      children,
+      session,
+    }: {
+      children: React.ReactNode;
+      session: unknown;
+    }) => (
+      <div
+        data-testid="ProvidersMock"
+        data-has-session={String(session != null)}
+      >
+        {children}
+      </div>
+    )
   ),
 }));
 
@@ -57,6 +78,26 @@ jest.mock("@/components/bootstrap", () => ({
 
 // Import AFTER mocks, so it uses the mocks, not the real components
 import RootLayout, { metadata } from "@/app/layout";
+import { auth } from "@/auth";
+import { Providers } from "@/app/providers";
+import type { Session } from "next-auth";
+
+// auth() is overloaded (it is also middleware), so type the mock as the
+// plain "get the session" call the layout makes
+const mockedAuth = auth as unknown as jest.Mock<Promise<Session | null>, []>;
+const mockedProviders = jest.mocked(Providers);
+
+const mockSession = {
+  user: {
+    id: "usr_00000000000000000000000000000001",
+    email: "adam@example.com",
+    name: "Adam Smith",
+    first_name: "Adam",
+    last_name: "Smith",
+    role: "DIRECTOR",
+  },
+  expires: "2099-01-01T00:00:00.000Z",
+} as Session;
 
 type BodyElement = React.ReactElement<{
   className?: string;
@@ -69,15 +110,16 @@ type HtmlElement = React.ReactElement<{
 }>;
 
 /**
- * RootLayout returns <html><body>...</body></html>. RTL always renders into a
- * <div>, and <html> inside <div> is invalid DOM nesting (React logs a
- * console.error). So we inspect the <html>/<body> elements as React elements
- * and only mount what is inside <body>.
+ * RootLayout is an async server component that returns
+ * <html><body>...</body></html>. RTL always renders into a <div>, and <html>
+ * inside <div> is invalid DOM nesting (React logs a console.error). So we
+ * await it, inspect the <html>/<body> elements as React elements and only
+ * mount what is inside <body>.
  */
-function renderLayout(
+async function renderLayout(
   children: React.ReactNode = <div data-testid="ChildContent">Hello</div>
 ) {
-  const html = RootLayout({ children }) as HtmlElement;
+  const html = (await RootLayout({ children })) as HtmlElement;
   const { children: body } = html.props;
   const { children: bodyContent } = body.props;
   const utils = render(<>{bodyContent}</>);
@@ -85,20 +127,62 @@ function renderLayout(
 }
 
 describe("RootLayout (src/app/layout.tsx)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAuth.mockResolvedValue(mockSession);
+  });
+
   it("exports expected metadata", () => {
-    expect(metadata.title).toBe("Bowl Tmnts DB");
+    expect(metadata.title).toEqual({
+      default: "Bowl Tmnts DB",
+      template: "Bowl Tmnts DB | %s",
+    });
     expect(metadata.description).toBe("Bowling Tournaments Database");
   });
 
-  it("is synchronous, so public pages can be statically rendered", () => {
-    // If auth() (or anything awaited) is added back, RootLayout returns a Promise
-    // and every route becomes dynamic.
-    const result = RootLayout({ children: <div /> });
-    expect(result).not.toBeInstanceOf(Promise);
+  describe("session", () => {
+    // RootLayout reads the session on the server so the navbar knows the user
+    // on the first render. This makes every route dynamic (it reads cookies).
+
+    it("is async, because it reads the session on the server", () => {
+      const result = RootLayout({ children: <div /> });
+      expect(result).toBeInstanceOf(Promise);
+    });
+
+    it("reads the session with auth() once per render", async () => {
+      await renderLayout();
+      expect(mockedAuth).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes the logged in user's session to Providers", async () => {
+      await renderLayout();
+      expect(screen.getByTestId("ProvidersMock")).toHaveAttribute(
+        "data-has-session",
+        "true"
+      );
+      expect(mockedProviders.mock.lastCall?.[0].session).toBe(mockSession);
+    });
+
+    it("passes null to Providers when no one is logged in", async () => {
+      mockedAuth.mockResolvedValue(null);
+      await renderLayout();
+      expect(screen.getByTestId("ProvidersMock")).toHaveAttribute(
+        "data-has-session",
+        "false"
+      );
+      expect(mockedProviders.mock.lastCall?.[0].session).toBeNull();
+    });
+
+    it("still renders the navbar and the page when no one is logged in", async () => {
+      mockedAuth.mockResolvedValue(null);
+      await renderLayout();
+      expect(screen.getByTestId("EaNavbarMock")).toBeInTheDocument();
+      expect(screen.getByTestId("ChildContent")).toHaveTextContent("Hello");
+    });
   });
 
-  it("sets html lang and the Inter font class on body", () => {
-    const { html, body } = renderLayout();
+  it("sets html lang and the Inter font class on body", async () => {
+    const { html, body } = await renderLayout();
     expect(html.type).toBe("html");
     expect(html.props.lang).toBe("en");
     expect(html.props["data-scroll-behavior"]).toBe("smooth");
@@ -106,8 +190,8 @@ describe("RootLayout (src/app/layout.tsx)", () => {
     expect(body.props.className).toBe("inter-mock-class");
   });
 
-  it("nests Providers > ReduxProvider > (navbar + main)", () => {
-    renderLayout();
+  it("nests Providers > ReduxProvider > (navbar + main)", async () => {
+    await renderLayout();
     const providers = screen.getByTestId("ProvidersMock");
     const redux = screen.getByTestId("ReduxProviderMock");
     const navbar = screen.getByTestId("EaNavbarMock");
@@ -120,15 +204,15 @@ describe("RootLayout (src/app/layout.tsx)", () => {
     expect(main).not.toContainElement(navbar);
   });
 
-  it("renders a single main landmark with the expected test id", () => {
-    renderLayout();
+  it("renders a single main landmark with the expected test id", async () => {
+    await renderLayout();
     const main = screen.getByRole("main");
     expect(main).toBe(screen.getByTestId("main"));
     expect(screen.getAllByRole("main")).toHaveLength(1);
   });
 
-  it("renders children inside a fluid Container with py-3, inside main", () => {
-    renderLayout();
+  it("renders children inside a fluid Container with py-3, inside main", async () => {
+    await renderLayout();
     const main = screen.getByRole("main");
     const container = screen.getByTestId("ContainerMock");
     const child = screen.getByTestId("ChildContent");
@@ -140,8 +224,8 @@ describe("RootLayout (src/app/layout.tsx)", () => {
     expect(child).toHaveTextContent("Hello");
   });
 
-  it("renders multiple children in order", () => {
-    renderLayout(
+  it("renders multiple children in order", async () => {
+    await renderLayout(
       <>
         <div data-testid="First">First</div>
         <div data-testid="Second">Second</div>

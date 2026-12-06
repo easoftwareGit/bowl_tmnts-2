@@ -1,0 +1,16 @@
+// src/app/results/tmnt/[tmntId]/layout.tsx
+//
+// Sets the browser tab and history title for the tournament's results home page:
+// "Bowl Tmnts DB | Results - Home".
+// Must stay a server component (no "use client"): metadata only works there.
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Brackets"),
+};
+
+export default function TmntResultsLayout({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}

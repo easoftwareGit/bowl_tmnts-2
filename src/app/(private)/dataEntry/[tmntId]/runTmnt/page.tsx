@@ -156,19 +156,19 @@ const RunTmntPage = () => {
               <div className="col-2">
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary h-100 w-100"
                   onClick={handleEditPlayerssClick}
                 >
-                  Edit Players
+                  Players
                 </button>
               </div>
               <div className="col-2">
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary h-100 w-100"
                   onClick={handleEnterScoresClick}
                 >
-                  Enter Scores
+                  Scores
                 </button>
               </div>
               <div className="col-2 d-grid gap-2">
@@ -178,7 +178,7 @@ const RunTmntPage = () => {
                     className="btn btn-success h-100 w-100"
                     onClick={() => setShowPrizeFundOptions(true)}
                   >
-                    Prize Funds
+                    Prize Funds                    
                   </button>
                   <PrizeFundOptions
                     show={showPrizeFundOptions}

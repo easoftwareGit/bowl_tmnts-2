@@ -2,6 +2,12 @@ import { connection } from "next/server";
 import { isBetaRegistrationOpen } from "@/lib/auth/registration";
 import { RegisterForm } from "./registerForm";
 import { RegistrationClosed } from "./registrationClosed";
+import type { Metadata } from "next";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Register"),
+};
 
 export default async function RegisterPage() {
   // Render per request so REGISTRATION_MODE is read at runtime, not frozen at build

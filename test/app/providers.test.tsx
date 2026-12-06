@@ -9,19 +9,39 @@ import "@testing-library/jest-dom";
 // Capture the props Providers passes to SessionProvider.
 // The wrapper defers the lookup, so mockSessionProvider is initialized by the time it's called.
 const mockSessionProvider = jest.fn(
-  ({ children }: { children?: React.ReactNode }) => (
+  ({ children }: { children?: React.ReactNode; session?: unknown }) => (
     <div data-testid="SessionProviderMock">{children}</div>
   )
 );
 
 jest.mock("next-auth/react", () => ({
   __esModule: true,
-  SessionProvider: (props: { children?: React.ReactNode }) =>
+  SessionProvider: (props: { children?: React.ReactNode; session?: unknown }) =>
     mockSessionProvider(props),
 }));
 
 // Import AFTER mocks
 import { Providers } from "@/app/providers";
+import type { Session } from "next-auth";
+
+const mockSession = {
+  user: {
+    id: "usr_00000000000000000000000000000001",
+    email: "adam@example.com",
+    name: "Adam Smith",
+    first_name: "Adam",
+    last_name: "Smith",
+    role: "DIRECTOR",
+  },
+  expires: "2099-01-01T00:00:00.000Z",
+} as Session;
+
+// the props of the first SessionProvider render
+const firstSessionProviderProps = () => {
+  const call = mockSessionProvider.mock.calls[0];
+  if (!call) throw new Error("SessionProvider was not rendered");
+  return call[0];
+};
 
 describe("Providers (src/app/providers.tsx)", () => {
   beforeEach(() => {
@@ -30,7 +50,7 @@ describe("Providers (src/app/providers.tsx)", () => {
 
   it("renders its children", () => {
     render(
-      <Providers>
+      <Providers session={mockSession}>
         <div data-testid="ChildContent">Hello</div>
       </Providers>
     );
@@ -39,7 +59,7 @@ describe("Providers (src/app/providers.tsx)", () => {
 
   it("wraps children in SessionProvider", () => {
     render(
-      <Providers>
+      <Providers session={mockSession}>
         <div data-testid="ChildContent">Hello</div>
       </Providers>
     );
@@ -49,19 +69,32 @@ describe("Providers (src/app/providers.tsx)", () => {
     );
   });
 
-  it("does not pass a session prop, so the session is fetched on the client", () => {
+  it("passes the session from the server to SessionProvider", () => {
+    // with the session passed in, useSession() knows the user on the first
+    // render, so the navbar shows the name instead of a loading placeholder
     render(
-      <Providers>
+      <Providers session={mockSession}>
         <div>Hello</div>
       </Providers>
     );
-    const props = mockSessionProvider.mock.calls[0][0];
-    expect(props).not.toHaveProperty("session");
+    expect(firstSessionProviderProps().session).toBe(mockSession);
+  });
+
+  it("passes null to SessionProvider when no one is logged in", () => {
+    // null (not undefined) tells SessionProvider "logged out", so the navbar
+    // shows Log In right away instead of a loading placeholder
+    render(
+      <Providers session={null}>
+        <div data-testid="ChildContent">Hello</div>
+      </Providers>
+    );
+    expect(firstSessionProviderProps()).toHaveProperty("session", null);
+    expect(screen.getByTestId("ChildContent")).toHaveTextContent("Hello");
   });
 
   it("renders multiple children in order", () => {
     render(
-      <Providers>
+      <Providers session={mockSession}>
         <div data-testid="First">First</div>
         <div data-testid="Second">Second</div>
       </Providers>

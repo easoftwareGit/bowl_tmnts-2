@@ -14,6 +14,8 @@
  *     the rounded amounts, so it matches the single bracket page
  *     ($10 + $11.66 + $3.33 = $24.99, not $25.00)
  *   - every bracket must have a bracket list; a missing one is an error
+ *   - the lists come from getBrktListRecordsWithResults, which has already
+ *     applied the game results, so the page never updates the matches itself
  *
  * Earnings used by most tests (player number: bracket 1 + bracket 2 = total):
  *   1 John Doe     0 + 10 = 10
@@ -61,6 +63,7 @@ type MockState = {
     loadStatus: ioStatusType;
     error: string | undefined;
     results: tmntGameResult[];
+    stale: boolean;
   };
   brktListRecords: brktListRecord;
 };
@@ -86,11 +89,12 @@ jest.mock("@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice", () => (
   getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
   getOneTmntGameResultsRequestedTmntId: (s: MockState) => s.results.requestedTmntId,
   getOneTmntGameResultsTmntId: (s: MockState) => s.results.loadedTmntId,
+  getOneTmntGameResultsStale: (s: MockState) => s.results.stale,
   selectOneTmntGameResults: (s: MockState) => s.results.results,
 }));
 
 jest.mock("@/redux/features/tmntFullData/brktListRecordsSelector", () => ({
-  getBrktListRecords: (s: MockState) => s.brktListRecords,
+  getBrktListRecordsWithResults: (s: MockState) => s.brktListRecords,
 }));
 
 jest.mock("@/app/results/tmnt/[tmntId]/brackets/updateAllBracketMatches", () => ({
@@ -325,6 +329,7 @@ const setResultsState = (overrides: Partial<MockState["results"]> = {}) => {
     loadStatus: "succeeded",
     error: "",
     results: tmntResults,
+    stale: false,
     ...overrides,
   };
 };
@@ -532,6 +537,216 @@ describe("BracketsPayoutsPage", () => {
       expect(mockedUseTmntFullData).toHaveBeenLastCalledWith(OTHER_TMNT_ID);
       expect(mockedFetchResults).toHaveBeenCalledTimes(1);
       expect(mockedFetchResults).toHaveBeenCalledWith(OTHER_TMNT_ID);
+    });
+  });
+
+  describe("stale results (scores saved since they were loaded)", () => {
+    describe("refetching", () => {
+      it("refetches the results when this tournament's results are stale", () => {
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith({
+          type: "results/fetch",
+          payload: tmntId,
+        });
+      });
+
+      it("does not refetch stale results while a request is already loading", () => {
+        setResultsState({ stale: true, loadStatus: "loading" });
+        renderPage();
+
+        expect(mockedFetchResults).not.toHaveBeenCalled();
+      });
+
+      it("refetches stale results even when the last request for this tournament failed", () => {
+        setResultsState({
+          stale: true,
+          loadStatus: "failed",
+          requestedTmntId: tmntId,
+          error: "DB error",
+        });
+        renderPage();
+
+        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not keep retrying when the stale refetch fails again", () => {
+        setResultsState({
+          stale: true,
+          loadStatus: "failed",
+          requestedTmntId: tmntId,
+          error: "DB error",
+        });
+        const { rerender } = renderPage();
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+        // fetch pending: loading, stale cleared
+        setResultsState({ stale: false, loadStatus: "loading" });
+        rerender(<BracketsPayoutsPage />);
+
+        // fetch rejected again: stale stays false
+        setResultsState({
+          stale: false,
+          loadStatus: "failed",
+          requestedTmntId: tmntId,
+          error: "DB error",
+        });
+        rerender(<BracketsPayoutsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("refetches when the results become stale while the page is showing", () => {
+        const { rerender } = renderPage();
+        expect(mockDispatch).not.toHaveBeenCalled();
+
+        setResultsState({ stale: true });
+        rerender(<BracketsPayoutsPage />);
+
+        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not refetch again once the refetch has started", () => {
+        setResultsState({ stale: true });
+        const { rerender } = renderPage();
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+        // fetch pending: loading, stale cleared
+        setResultsState({ stale: false, loadStatus: "loading" });
+        rerender(<BracketsPayoutsPage />);
+
+        // fetch fulfilled
+        setResultsState({ stale: false, loadStatus: "succeeded" });
+        rerender(<BracketsPayoutsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not refetch stale results when the tournament has no brackets", () => {
+        setHook({ data: { ...mockTmntFullData, brkts: [] } });
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(mockedFetchResults).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("what is shown", () => {
+      it("shows Refreshing..., not the old payouts, while stale results are refetched", () => {
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+        expect(screen.queryByRole("table")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("tmnt-header")).not.toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: "Select bracket" })).not.toBeInTheDocument();
+      });
+
+      it("shows Refreshing..., not the old payouts, while the results refetch is loading", () => {
+        setResultsState({ loadStatus: "loading" });
+        renderPage();
+
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+        expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      });
+
+      it("shows Refreshing..., not No completed brackets, while stale results are refetched", () => {
+        setFakes({}, {});
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+        expect(screen.queryByText(NO_PAYOUTS_MESSAGE)).not.toBeInTheDocument();
+      });
+
+      it("shows Loading..., not Refreshing..., while another tournament's results are loaded", () => {
+        setResultsState({ loadedTmntId: OTHER_TMNT_ID, loadStatus: "loading" });
+        renderPage();
+
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Loading...");
+      });
+
+      it("does not show Refreshing... when a different tournament's request is loading", () => {
+        setResultsState({ loadStatus: "loading", requestedTmntId: OTHER_TMNT_ID });
+        renderPage();
+
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(tableRows()).toEqual(expected(ALL_BY_AMOUNT));
+      });
+
+      it("shows the old payouts, not Refreshing..., when the refetch failed", () => {
+        setResultsState({
+          loadStatus: "failed",
+          requestedTmntId: tmntId,
+          error: "DB error",
+        });
+        renderPage();
+
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(screen.queryByText("DB error")).not.toBeInTheDocument();
+        expect(tableRows()).toEqual(expected(ALL_BY_AMOUNT));
+      });
+
+      it("shows the no brackets message, not Refreshing..., for a tournament with no brackets", () => {
+        setHook({ data: { ...mockTmntFullData, brkts: [] } });
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(screen.getByText(NO_BRACKETS_MESSAGE)).toBeInTheDocument();
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+      });
+
+      it("shows the new payouts once the refetch finishes", () => {
+        setResultsState({ stale: true });
+        const { rerender } = renderPage();
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        // fetch pending: loading, stale cleared
+        setResultsState({ stale: false, loadStatus: "loading" });
+        rerender(<BracketsPayoutsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        // fetch fulfilled: getBrktListRecordsWithResults rebuilds the lists
+        // with the corrected scores, so the earnings change
+        const newFakes = setFakes({ 7: 25 }, { 7: 10 });
+        setResultsState({ results: [...tmntResults] });
+        rerender(<BracketsPayoutsPage />);
+
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(newFakes.fake1.earnings).toHaveBeenCalled();
+        expect(tableRows()).toEqual(expected([[7, 35]]));
+      });
+
+      it("keeps the selected bracket and the sort after a refresh", () => {
+        const { rerender } = renderPage();
+        clickBrkt(brktName(brktId1));
+        sortBy("Name");
+
+        setResultsState({ stale: true });
+        rerender(<BracketsPayoutsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        setResultsState({ results: [...tmntResults] });
+        rerender(<BracketsPayoutsPage />);
+
+        expect(
+          within(getBrktGroup()).getByRole("button", { name: brktName(brktId1), pressed: true }),
+        ).toBeInTheDocument();
+        expect(tableRows()).toEqual(
+          expected([
+            [2, 25],
+            [4, 35],
+            [3, 10],
+            [8, 60],
+            [6, 10],
+          ]),
+        );
+      });
     });
   });
 
@@ -1116,14 +1331,6 @@ describe("BracketsPayoutsPage", () => {
       expect(fakes.fake2.completed).toHaveBeenCalled();
     });
 
-    it("checks a list is complete after its matches are brought up to date", () => {
-      renderPage();
-
-      const updateOrder = getAt(mockedUpdateAll.mock.invocationCallOrder, 0);
-      const firstCompleted = getAt(fakes.fake1.completed.mock.invocationCallOrder, 0);
-      expect(updateOrder).toBeLessThan(firstCompleted);
-    });
-
     it("never asks an incomplete list for earnings", () => {
       setFakes(EARNINGS_1, EARNINGS_2, { complete2: false });
       renderPage();
@@ -1327,15 +1534,11 @@ describe("BracketsPayoutsPage", () => {
   });
 
   describe("building the rows", () => {
-    it("brings the matches up to date with the results before reading earnings", () => {
+    it("does not update the matches itself; the selector's lists already have the results", () => {
       renderPage();
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(1);
-      expect(mockedUpdateAll).toHaveBeenCalledWith(fakes.records, tmntResults);
-
-      const updateOrder = getAt(mockedUpdateAll.mock.invocationCallOrder, 0);
-      const firstEarnings = getAt(fakes.fake1.earnings.mock.invocationCallOrder, 0);
-      expect(updateOrder).toBeLessThan(firstEarnings);
+      expect(mockedUpdateAll).not.toHaveBeenCalled();
+      expect(tableRows()).toEqual(expected(ALL_BY_AMOUNT));
     });
 
     it("asks each list for the earnings of every player entered in that bracket", () => {
@@ -1375,7 +1578,6 @@ describe("BracketsPayoutsPage", () => {
       setHookLoading();
       renderPage();
 
-      expect(mockedUpdateAll).not.toHaveBeenCalled();
       expect(fakes.fake1.completed).not.toHaveBeenCalled();
       expect(fakes.fake1.earnings).not.toHaveBeenCalled();
     });
@@ -1384,7 +1586,7 @@ describe("BracketsPayoutsPage", () => {
       setResultsLoading();
       renderPage();
 
-      expect(mockedUpdateAll).not.toHaveBeenCalled();
+      expect(fakes.fake1.completed).not.toHaveBeenCalled();
       expect(fakes.fake1.earnings).not.toHaveBeenCalled();
       expect(fakes.fake2.earnings).not.toHaveBeenCalled();
     });
@@ -1393,7 +1595,7 @@ describe("BracketsPayoutsPage", () => {
       setResultsState({ loadedTmntId: OTHER_TMNT_ID });
       renderPage();
 
-      expect(mockedUpdateAll).not.toHaveBeenCalled();
+      expect(fakes.fake1.completed).not.toHaveBeenCalled();
       expect(fakes.fake1.earnings).not.toHaveBeenCalled();
     });
 
@@ -1401,7 +1603,7 @@ describe("BracketsPayoutsPage", () => {
       setResultsFailed("Games service down");
       renderPage();
 
-      expect(mockedUpdateAll).not.toHaveBeenCalled();
+      expect(fakes.fake1.completed).not.toHaveBeenCalled();
       expect(fakes.fake1.earnings).not.toHaveBeenCalled();
     });
 
@@ -1411,7 +1613,7 @@ describe("BracketsPayoutsPage", () => {
       rerender(<BracketsPayoutsPage />);
       rerender(<BracketsPayoutsPage />);
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(1);
+      expect(fakes.fake1.completed).toHaveBeenCalledTimes(1);
       expect(fakes.fake1.earnings).toHaveBeenCalledTimes(players.length);
     });
 
@@ -1423,20 +1625,21 @@ describe("BracketsPayoutsPage", () => {
       clickAll();
       sortBy("Amount");
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(1);
+      expect(fakes.fake1.completed).toHaveBeenCalledTimes(1);
       expect(fakes.fake1.earnings).toHaveBeenCalledTimes(players.length);
       expect(fakes.fake2.earnings).toHaveBeenCalledTimes(players.length);
     });
 
-    it("rebuilds the rows when the results change", () => {
+    it("does not rebuild the rows when only the results array changes", () => {
+      // the selector gives new lists when the results change; the page
+      // only rebuilds from the lists, not from the results themselves
       const { rerender } = renderPage();
-      const newResults = [...tmntResults];
 
-      setResultsState({ results: newResults });
+      setResultsState({ results: [...tmntResults] });
       rerender(<BracketsPayoutsPage />);
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(2);
-      expect(getAt(mockedUpdateAll.mock.calls, 1)[1]).toBe(newResults);
+      expect(fakes.fake1.completed).toHaveBeenCalledTimes(1);
+      expect(fakes.fake1.earnings).toHaveBeenCalledTimes(players.length);
     });
 
     it("rebuilds the rows, and shows the new amounts, when the bracket lists change", () => {
@@ -1446,20 +1649,20 @@ describe("BracketsPayoutsPage", () => {
       const newFakes = setFakes({ 7: 25 }, { 7: 10 });
       rerender(<BracketsPayoutsPage />);
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(2);
-      expect(getAt(mockedUpdateAll.mock.calls, 1)[0]).toBe(newFakes.records);
+      expect(newFakes.fake1.completed).toHaveBeenCalledTimes(1);
+      expect(newFakes.fake1.earnings).toHaveBeenCalledTimes(players.length);
       expect(tableRows()).toEqual(expected([[7, 35]]));
     });
 
     it("builds the rows once the results have loaded", () => {
       setResultsLoading();
       const { rerender } = renderPage();
-      expect(mockedUpdateAll).not.toHaveBeenCalled();
+      expect(fakes.fake1.completed).not.toHaveBeenCalled();
 
       setResultsState();
       rerender(<BracketsPayoutsPage />);
 
-      expect(mockedUpdateAll).toHaveBeenCalledTimes(1);
+      expect(fakes.fake1.completed).toHaveBeenCalledTimes(1);
       expect(tableRows()).toEqual(expected(ALL_BY_AMOUNT));
     });
   });

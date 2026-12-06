@@ -11,6 +11,7 @@ export interface potPfsState {
   loadStatus: ioStatusType;
   saveStatus: ioStatusType;
   error: string | undefined;
+  stale: boolean;
 }
 
 // initial state constant
@@ -21,6 +22,7 @@ const initialState: potPfsState = {
   loadStatus: "idle" as ioStatusType,
   saveStatus: "idle" as ioStatusType,
   error: "",
+  stale: false,
 };
 
 export const fetchPotPfs = createAsyncThunk(
@@ -49,13 +51,19 @@ export const savePotPfs = createAsyncThunk(
 export const potPfsSlice = createSlice({
   name: "potPfs",
   initialState,
-  reducers: {},
+  reducers: {
+    // call after anything that changes the pot prize funds is saved
+    markPotPfsStale: (state) => {
+      state.stale = true;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchPotPfs.pending, (state, action) => {
         state.loadStatus = "loading";
         state.requestedTmntId = action.meta.arg;
         state.error = "";
+        state.stale = false;
       })
       .addCase(fetchPotPfs.fulfilled, (state, action) => {
         if (action.meta.arg !== state.requestedTmntId) return; // stale response
@@ -78,6 +86,7 @@ export const potPfsSlice = createSlice({
         (state, action: PayloadAction<potPfType[]>) => {
           state.saveStatus = "succeeded";
           state.potPfs = action.payload;
+          state.stale = true; // mark stale so that any other pages that use potPfs will refetch
         },
       )
       .addCase(savePotPfs.rejected, (state, action) => {
@@ -94,5 +103,8 @@ export const getPotPfsTmntId = (state: RootState) => state.potPfs.tmntId;
 export const getPotPfsLoadStatus = (state: RootState) => state.potPfs.loadStatus;
 export const getPotPfsSaveStatus = (state: RootState) => state.potPfs.saveStatus;
 export const getPotPfsError = (state: RootState) => state.potPfs.error;
+export const getPotPfsStale = (state: RootState) => state.potPfs.stale;
+
+export const { markPotPfsStale } = potPfsSlice.actions;
 
 export default potPfsSlice.reducer;

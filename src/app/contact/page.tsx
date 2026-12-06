@@ -1,4 +1,10 @@
 import { ContactForm } from "./contactForm";
+import type { Metadata } from "next";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Contact"), 
+};
 
 export default function ContactPage() {
   return (

@@ -10,7 +10,8 @@ export interface elimPfsState {
   tmntId: string;
   loadStatus: ioStatusType;
   saveStatus: ioStatusType;
-  error: string | undefined;  
+  error: string | undefined;
+  stale: boolean;
 }
 
 // initial state constant
@@ -20,7 +21,8 @@ const initialState: elimPfsState = {
   tmntId: "",
   loadStatus: "idle" as ioStatusType,
   saveStatus: "idle" as ioStatusType,
-  error: "",  
+  error: "",
+  stale: false,
 };
 
 export const fetchElimPfs = createAsyncThunk(
@@ -49,13 +51,19 @@ export const saveElimPfs = createAsyncThunk(
 export const elimPfsSlice = createSlice({
   name: "elimPfs",
   initialState,
-  reducers: {},
+  reducers: {
+    // call after anything that changes the elim prize funds is saved
+    markElimPfsStale: (state) => {
+      state.stale = true;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchElimPfs.pending, (state, action) => {
         state.loadStatus = "loading";
         state.requestedTmntId = action.meta.arg;
         state.error = "";
+        state.stale = false;
       })
       .addCase(
         fetchElimPfs.fulfilled, (state, action) => {
@@ -82,6 +90,7 @@ export const elimPfsSlice = createSlice({
         (state, action: PayloadAction<elimPfType[]>) => {
           state.saveStatus = "succeeded";
           state.elimPfs = action.payload;
+          state.stale = true; // mark stale so that any other pages that use elimPfs will refetch
         }
       )
       .addCase(saveElimPfs.rejected, (state, action) => {
@@ -98,5 +107,8 @@ export const getElimPfsTmntId = (state: RootState) => state.elimPfs.tmntId;
 export const getElimPfsLoadStatus = (state: RootState) => state.elimPfs.loadStatus;
 export const getElimPfsSaveStatus = (state: RootState) => state.elimPfs.saveStatus;
 export const getElimPfsError = (state: RootState) => state.elimPfs.error;
+export const getElimPfsStale = (state: RootState) => state.elimPfs.stale;
+
+export const { markElimPfsStale } = elimPfsSlice.actions;
 
 export default elimPfsSlice.reducer;

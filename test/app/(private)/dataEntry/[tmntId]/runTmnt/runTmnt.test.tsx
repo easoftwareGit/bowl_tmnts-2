@@ -197,6 +197,7 @@ beforeEach(() => {
 // ---- tests ----
 
 describe("RunTmntPage", () => {
+
   describe("fetching", () => {
     it("does not fetch the tournament; the layout does", async () => {
       await renderLoaded();
@@ -329,7 +330,7 @@ describe("RunTmntPage", () => {
         "href",
         "/user/tmnts",
       );
-      for (const name of [/^edit players$/i, /^enter scores$/i, /^prize funds$/i, /^reports$/i]) {
+      for (const name of [/^players$/i, /^scores$/i, /^prize funds$/i, /^reports$/i]) {
         expect(screen.getByRole("button", { name })).toBeEnabled();
       }
       expect(screen.getByRole("button", { name: /^finalize$/i })).toBeDisabled();
@@ -345,13 +346,13 @@ describe("RunTmntPage", () => {
     });
   });
 
-  describe("Edit Players", () => {
+  describe("Players", () => {
     it.each([SquadStage.DEFINE, SquadStage.ENTRIES, SquadStage.SCORES])(
-      "goes to the edit players page (stage %s)",
+      "goes to the players page (stage %s)",
       async (stage) => {
         const { user } = await renderLoaded(stage);
 
-        await user.click(screen.getByRole("button", { name: /^edit players$/i }));
+        await user.click(screen.getByRole("button", { name: /^players$/i }));
 
         expect(mockPush).toHaveBeenCalledTimes(1);
         expect(mockPush).toHaveBeenCalledWith(`/dataEntry/${tmntId}/editPlayers/`);
@@ -359,11 +360,11 @@ describe("RunTmntPage", () => {
     );
   });
 
-  describe("Enter Scores", () => {
+  describe("Scores", () => {
     it("goes to the scores page for the first squad when the stage is SCORES", async () => {
       const { user } = await renderLoaded(SquadStage.SCORES);
 
-      await user.click(screen.getByRole("button", { name: /^enter scores$/i }));
+      await user.click(screen.getByRole("button", { name: /^scores$/i }));
 
       expect(mockPush).toHaveBeenCalledWith(
         `/dataEntry/${tmntId}/scores/${firstSquadId}`,
@@ -376,7 +377,7 @@ describe("RunTmntPage", () => {
       async (stage) => {
         const { user } = await renderLoaded(stage);
 
-        await user.click(screen.getByRole("button", { name: /^enter scores$/i }));
+        await user.click(screen.getByRole("button", { name: /^scores$/i }));
 
         expect(
           screen.getByRole("dialog", { name: "Enter Scores Error" }),
@@ -388,7 +389,7 @@ describe("RunTmntPage", () => {
     it("closes the error when OK is clicked", async () => {
       const { user } = await renderLoaded(SquadStage.ENTRIES);
 
-      await user.click(screen.getByRole("button", { name: /^enter scores$/i }));
+      await user.click(screen.getByRole("button", { name: /^scores$/i }));
       await user.click(screen.getByRole("button", { name: /^ok$/i }));
 
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

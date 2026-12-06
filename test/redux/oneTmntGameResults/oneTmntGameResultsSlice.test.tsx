@@ -1,12 +1,15 @@
 import reducer, {
   oneTmntGameResultsState,
   fetchOneTmntGameResults,
+  markOneTmntGameResultsStale,
   selectOneTmntGameResults,
   getOneTmntGameResultsRequestedTmntId,
   getOneTmntGameResultsTmntId,
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsError,
+  getOneTmntGameResultsStale,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
+import { updateGamesForSquad } from "@/redux/features/gamesForSquad/gamesForSquadSlice";
 import { RootState } from "@/redux/store";
 import { ioStatusType } from "@/redux/statusTypes";
 import { getGameResultsForTmnt } from "@/lib/db/results/dbResults";
@@ -20,6 +23,7 @@ const mockedGetGameResultsForTmnt = jest.mocked(getGameResultsForTmnt);
 // db functions are mocked, so these ids only need to be distinct
 const tmntId = "tmt_00000000000000000000000000000001";
 const otherTmntId = "tmt_00000000000000000000000000000099";
+const squadId = "sqd_00000000000000000000000000000001";
 
 // minimal stand-in rows; the slice never looks inside a result
 const mockResults = [
@@ -29,6 +33,23 @@ const mockResults = [
 const otherResults = [
   { id: "gam_00000000000000000000000000000003" },
 ] as unknown as tmntGameResult[];
+
+// the results slice only listens for these actions; it never reads their
+// payload, so the thunk itself (and its db call) does not need to run
+const scoresSavedAction = {
+  type: updateGamesForSquad.fulfilled.type,
+  payload: [],
+  meta: { arg: { squadId, games: [] } },
+};
+const scoresSavePendingAction = {
+  type: updateGamesForSquad.pending.type,
+  meta: { arg: { squadId, games: [] } },
+};
+const scoresSaveFailedAction = {
+  type: updateGamesForSquad.rejected.type,
+  error: { message: "Save failed" },
+  meta: { arg: { squadId, games: [] } },
+};
 
 const makeStore = () =>
   configureStore({
@@ -42,6 +63,7 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
     tmntId: "",
     loadStatus: "idle",
     error: "",
+    stale: false,
   };
 
   // state after a successful load of tmntId
@@ -53,6 +75,12 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
     loadStatus: "succeeded",
   };
 
+  // state after a successful load of tmntId, then marked stale
+  const staleState: oneTmntGameResultsState = {
+    ...loadedState,
+    stale: true,
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -62,138 +90,249 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
       expect(reducer(undefined, { type: undefined as any })).toEqual(initialState);
     });
 
-    it("should handle fetchOneTmntGameResults.pending", () => {
-      const state = reducer(initialState, {
-        type: fetchOneTmntGameResults.pending.type,
-        meta: { arg: tmntId },
+    describe("markOneTmntGameResultsStale", () => {
+      it("sets stale to true", () => {
+        const state = reducer(loadedState, markOneTmntGameResultsStale());
+
+        expect(state.stale).toBe(true);
       });
 
-      expect(state.loadStatus).toBe("loading");
-      expect(state.requestedTmntId).toBe(tmntId);
-      expect(state.tmntId).toBe("");
-      expect(state.error).toBe("");
-      expect(state.games).toEqual([]);
-    });
+      it("does not change the loaded data or statuses", () => {
+        const state = reducer(loadedState, markOneTmntGameResultsStale());
 
-    it("fetchOneTmntGameResults.pending does not change tmntId or games from a previous load", () => {
-      const state = reducer(loadedState, {
-        type: fetchOneTmntGameResults.pending.type,
-        meta: { arg: otherTmntId },
+        expect(state).toEqual({ ...loadedState, stale: true });
       });
 
-      expect(state.loadStatus).toBe("loading");
-      expect(state.requestedTmntId).toBe(otherTmntId);
-      expect(state.tmntId).toBe(tmntId);
-      expect(state.games).toEqual(mockResults);
-    });
+      it("keeps stale true when already stale", () => {
+        const state = reducer(staleState, markOneTmntGameResultsStale());
 
-    it("fetchOneTmntGameResults.pending clears a previous error", () => {
-      const state = reducer(
-        { ...initialState, loadStatus: "failed", error: "old error" },
-        { type: fetchOneTmntGameResults.pending.type, meta: { arg: tmntId } },
-      );
-
-      expect(state.error).toBe("");
-    });
-
-    it("should handle fetchOneTmntGameResults.fulfilled", () => {
-      const pendingState = reducer(initialState, {
-        type: fetchOneTmntGameResults.pending.type,
-        meta: { arg: tmntId },
+        expect(state.stale).toBe(true);
       });
 
-      const state = reducer(pendingState, {
-        type: fetchOneTmntGameResults.fulfilled.type,
-        payload: mockResults,
-        meta: { arg: tmntId },
+      it("works before anything is loaded", () => {
+        const state = reducer(initialState, markOneTmntGameResultsStale());
+
+        expect(state).toEqual({ ...initialState, stale: true });
+      });
+    });
+
+    describe("updateGamesForSquad (scores saved)", () => {
+      it("updateGamesForSquad.fulfilled marks the results stale", () => {
+        const state = reducer(loadedState, scoresSavedAction);
+
+        expect(state.stale).toBe(true);
       });
 
-      expect(state.loadStatus).toBe("succeeded");
-      expect(state.requestedTmntId).toBe(tmntId);
-      expect(state.tmntId).toBe(tmntId);
-      expect(state.error).toBe("");
-      expect(state.games).toEqual(mockResults);
-    });
+      it("updateGamesForSquad.fulfilled does not change the loaded data or statuses", () => {
+        const state = reducer(loadedState, scoresSavedAction);
 
-    it("fetchOneTmntGameResults.fulfilled sets tmntId for the current request", () => {
-      const state = reducer(
-        { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
-        {
-          type: fetchOneTmntGameResults.fulfilled.type,
-          payload: otherResults,
-          meta: { arg: otherTmntId },
-        },
-      );
-
-      expect(state.tmntId).toBe(otherTmntId);
-      expect(state.games).toEqual(otherResults);
-    });
-
-    it("should handle fetchOneTmntGameResults.rejected", () => {
-      const errorMessage = "DB error";
-
-      const pendingState = reducer(initialState, {
-        type: fetchOneTmntGameResults.pending.type,
-        meta: { arg: tmntId },
+        expect(state).toEqual({ ...loadedState, stale: true });
       });
 
-      const state = reducer(pendingState, {
-        type: fetchOneTmntGameResults.rejected.type,
-        error: { message: errorMessage },
-        meta: { arg: tmntId },
+      it("updateGamesForSquad.fulfilled works before anything is loaded", () => {
+        const state = reducer(initialState, scoresSavedAction);
+
+        expect(state).toEqual({ ...initialState, stale: true });
       });
 
-      expect(state.loadStatus).toBe("failed");
-      expect(state.requestedTmntId).toBe(tmntId);
-      expect(state.tmntId).toBe("");
-      expect(state.error).toBe(errorMessage);
-      expect(state.games).toEqual([]);
+      it("updateGamesForSquad.pending does not mark the results stale", () => {
+        const state = reducer(loadedState, scoresSavePendingAction);
+
+        expect(state).toEqual(loadedState);
+      });
+
+      it("updateGamesForSquad.rejected does not mark the results stale", () => {
+        const state = reducer(loadedState, scoresSaveFailedAction);
+
+        expect(state).toEqual(loadedState);
+      });
+
+      it("updateGamesForSquad.rejected does not clear stale", () => {
+        const state = reducer(staleState, scoresSaveFailedAction);
+
+        expect(state.stale).toBe(true);
+      });
     });
 
-    it("fetchOneTmntGameResults.rejected keeps tmntId and games from a previous load", () => {
-      const state = reducer(
-        { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
-        {
-          type: fetchOneTmntGameResults.rejected.type,
-          error: { message: "DB error" },
-          meta: { arg: otherTmntId },
-        },
-      );
-
-      expect(state.loadStatus).toBe("failed");
-      expect(state.error).toBe("DB error");
-      expect(state.requestedTmntId).toBe(otherTmntId);
-      expect(state.tmntId).toBe(tmntId);
-      expect(state.games).toEqual(mockResults);
-    });
-
-    it("ignores a stale fetchOneTmntGameResults.fulfilled for an older request", () => {
-      const state = reducer(
-        { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
-        {
-          type: fetchOneTmntGameResults.fulfilled.type,
-          payload: otherResults,
+    describe("fetchOneTmntGameResults", () => {
+      it("should handle fetchOneTmntGameResults.pending", () => {
+        const state = reducer(initialState, {
+          type: fetchOneTmntGameResults.pending.type,
           meta: { arg: tmntId },
-        },
-      );
+        });
 
-      expect(state.loadStatus).toBe("loading");
-      expect(state.tmntId).toBe(tmntId);
-      expect(state.games).toEqual(mockResults);
-    });
+        expect(state.loadStatus).toBe("loading");
+        expect(state.requestedTmntId).toBe(tmntId);
+        expect(state.tmntId).toBe("");
+        expect(state.error).toBe("");
+        expect(state.games).toEqual([]);
+        expect(state.stale).toBe(false);
+      });
 
-    it("ignores a stale fetchOneTmntGameResults.rejected for an older request", () => {
-      const state = reducer(
-        { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
-        {
-          type: fetchOneTmntGameResults.rejected.type,
-          error: { message: "DB error" },
+      it("fetchOneTmntGameResults.pending does not change tmntId or games from a previous load", () => {
+        const state = reducer(loadedState, {
+          type: fetchOneTmntGameResults.pending.type,
+          meta: { arg: otherTmntId },
+        });
+
+        expect(state.loadStatus).toBe("loading");
+        expect(state.requestedTmntId).toBe(otherTmntId);
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.games).toEqual(mockResults);
+      });
+
+      it("fetchOneTmntGameResults.pending clears a previous error", () => {
+        const state = reducer(
+          { ...initialState, loadStatus: "failed", error: "old error" },
+          { type: fetchOneTmntGameResults.pending.type, meta: { arg: tmntId } },
+        );
+
+        expect(state.error).toBe("");
+      });
+
+      it("fetchOneTmntGameResults.pending clears stale", () => {
+        const state = reducer(staleState, {
+          type: fetchOneTmntGameResults.pending.type,
           meta: { arg: tmntId },
-        },
-      );
+        });
 
-      expect(state.loadStatus).toBe("loading");
-      expect(state.error).toBe("");
+        expect(state.stale).toBe(false);
+        // the old results stay until the new results arrive
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.games).toEqual(mockResults);
+      });
+
+      it("should handle fetchOneTmntGameResults.fulfilled", () => {
+        const pendingState = reducer(initialState, {
+          type: fetchOneTmntGameResults.pending.type,
+          meta: { arg: tmntId },
+        });
+
+        const state = reducer(pendingState, {
+          type: fetchOneTmntGameResults.fulfilled.type,
+          payload: mockResults,
+          meta: { arg: tmntId },
+        });
+
+        expect(state.loadStatus).toBe("succeeded");
+        expect(state.requestedTmntId).toBe(tmntId);
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.error).toBe("");
+        expect(state.games).toEqual(mockResults);
+        expect(state.stale).toBe(false);
+      });
+
+      it("fetchOneTmntGameResults.fulfilled sets tmntId for the current request", () => {
+        const state = reducer(
+          { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
+          {
+            type: fetchOneTmntGameResults.fulfilled.type,
+            payload: otherResults,
+            meta: { arg: otherTmntId },
+          },
+        );
+
+        expect(state.tmntId).toBe(otherTmntId);
+        expect(state.games).toEqual(otherResults);
+      });
+
+      it("fetchOneTmntGameResults.fulfilled does not clear stale set during the fetch", () => {
+        // scores were saved while this fetch was running, so the results
+        // this fetch returns may be from before the save
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchOneTmntGameResults.fulfilled.type,
+            payload: mockResults,
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("succeeded");
+        expect(state.stale).toBe(true);
+      });
+
+      it("should handle fetchOneTmntGameResults.rejected", () => {
+        const errorMessage = "DB error";
+
+        const pendingState = reducer(initialState, {
+          type: fetchOneTmntGameResults.pending.type,
+          meta: { arg: tmntId },
+        });
+
+        const state = reducer(pendingState, {
+          type: fetchOneTmntGameResults.rejected.type,
+          error: { message: errorMessage },
+          meta: { arg: tmntId },
+        });
+
+        expect(state.loadStatus).toBe("failed");
+        expect(state.requestedTmntId).toBe(tmntId);
+        expect(state.tmntId).toBe("");
+        expect(state.error).toBe(errorMessage);
+        expect(state.games).toEqual([]);
+        expect(state.stale).toBe(false);
+      });
+
+      it("fetchOneTmntGameResults.rejected keeps tmntId and games from a previous load", () => {
+        const state = reducer(
+          { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
+          {
+            type: fetchOneTmntGameResults.rejected.type,
+            error: { message: "DB error" },
+            meta: { arg: otherTmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("failed");
+        expect(state.error).toBe("DB error");
+        expect(state.requestedTmntId).toBe(otherTmntId);
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.games).toEqual(mockResults);
+      });
+
+      it("fetchOneTmntGameResults.rejected does not change stale", () => {
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchOneTmntGameResults.rejected.type,
+            error: { message: "DB error" },
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("failed");
+        expect(state.stale).toBe(true);
+      });
+
+      it("ignores a stale fetchOneTmntGameResults.fulfilled for an older request", () => {
+        const state = reducer(
+          { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
+          {
+            type: fetchOneTmntGameResults.fulfilled.type,
+            payload: otherResults,
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("loading");
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.games).toEqual(mockResults);
+      });
+
+      it("ignores a stale fetchOneTmntGameResults.rejected for an older request", () => {
+        const state = reducer(
+          { ...loadedState, requestedTmntId: otherTmntId, loadStatus: "loading" },
+          {
+            type: fetchOneTmntGameResults.rejected.type,
+            error: { message: "DB error" },
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("loading");
+        expect(state.error).toBe("");
+      });
     });
   });
 
@@ -205,6 +344,7 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
         tmntId: tmntId,
         loadStatus: "succeeded" as ioStatusType,
         error: "test error",
+        stale: true,
       },
     } as RootState;
 
@@ -227,6 +367,10 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
     it("getOneTmntGameResultsError returns the error", () => {
       expect(getOneTmntGameResultsError(selectorState)).toBe("test error");
     });
+
+    it("getOneTmntGameResultsStale returns the stale flag", () => {
+      expect(getOneTmntGameResultsStale(selectorState)).toBe(true);
+    });
   });
 
   describe("Thunk tests fetchOneTmntGameResults", () => {
@@ -247,6 +391,7 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
       expect(state.loadStatus).toBe("succeeded");
       expect(state.error).toBe("");
       expect(state.games).toEqual(mockResults);
+      expect(state.stale).toBe(false);
     });
 
     it("dispatches fulfilled when getGameResultsForTmnt resolves an empty array", async () => {
@@ -358,6 +503,90 @@ describe("oneTmntGameResultsSlice reducer + thunk", () => {
       expect(state.requestedTmntId).toBe(otherTmntId);
       expect(state.tmntId).toBe(otherTmntId);
       expect(state.games).toEqual(otherResults);
+    });
+
+    it("refetching after markOneTmntGameResultsStale clears stale and loads new results", async () => {
+      mockedGetGameResultsForTmnt
+        .mockResolvedValueOnce(mockResults)
+        .mockResolvedValueOnce(otherResults);
+      const store = makeStore();
+
+      await store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+      store.dispatch(markOneTmntGameResultsStale());
+      expect(store.getState().oneTmntGameResults.stale).toBe(true);
+
+      await store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+
+      const state = store.getState().oneTmntGameResults;
+
+      expect(mockedGetGameResultsForTmnt).toHaveBeenCalledTimes(2);
+      expect(state.stale).toBe(false);
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.tmntId).toBe(tmntId);
+      expect(state.games).toEqual(otherResults);
+    });
+
+    it("refetching after scores are saved clears stale and loads new results", async () => {
+      mockedGetGameResultsForTmnt
+        .mockResolvedValueOnce(mockResults)
+        .mockResolvedValueOnce(otherResults);
+      const store = makeStore();
+
+      await store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+      store.dispatch(scoresSavedAction);
+      expect(store.getState().oneTmntGameResults.stale).toBe(true);
+
+      await store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+
+      const state = store.getState().oneTmntGameResults;
+
+      expect(state.stale).toBe(false);
+      expect(state.games).toEqual(otherResults);
+    });
+
+    it("stays stale when scores are saved while a fetch is running", async () => {
+      let resolveFetch!: (value: tmntGameResult[]) => void;
+      const fetchResponse = new Promise<tmntGameResult[]>((resolve) => {
+        resolveFetch = resolve;
+      });
+
+      mockedGetGameResultsForTmnt.mockReturnValueOnce(fetchResponse);
+      const store = makeStore();
+
+      // the fetch starts (pending clears stale) ...
+      const fetchDispatch = store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+      expect(store.getState().oneTmntGameResults.stale).toBe(false);
+
+      // ... scores are saved before the fetch finishes ...
+      store.dispatch(scoresSavedAction);
+
+      // ... so the fetched results may be old, and stale must stay true
+      resolveFetch(mockResults);
+      await fetchDispatch;
+
+      const state = store.getState().oneTmntGameResults;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.games).toEqual(mockResults);
+      expect(state.stale).toBe(true);
+    });
+
+    it("stays stale when marked stale while a fetch is running", async () => {
+      let resolveFetch!: (value: tmntGameResult[]) => void;
+      const fetchResponse = new Promise<tmntGameResult[]>((resolve) => {
+        resolveFetch = resolve;
+      });
+
+      mockedGetGameResultsForTmnt.mockReturnValueOnce(fetchResponse);
+      const store = makeStore();
+
+      const fetchDispatch = store.dispatch(fetchOneTmntGameResults(tmntId) as any);
+      store.dispatch(markOneTmntGameResultsStale());
+
+      resolveFetch(mockResults);
+      await fetchDispatch;
+
+      expect(store.getState().oneTmntGameResults.stale).toBe(true);
     });
   });
 });

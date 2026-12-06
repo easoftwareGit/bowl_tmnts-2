@@ -11,6 +11,7 @@ export interface divPfsState {
   loadStatus: ioStatusType;
   saveStatus: ioStatusType;
   error: string | undefined;  
+  stale: boolean;
 }
 
 // initial state constant
@@ -21,6 +22,7 @@ const initialState: divPfsState = {
   loadStatus: "idle" as ioStatusType,
   saveStatus: "idle" as ioStatusType,
   error: "",  
+  stale: false
 };
 
 export const fetchDivPfs = createAsyncThunk(
@@ -49,20 +51,25 @@ export const saveDivPfs = createAsyncThunk(
 export const divPfsSlice = createSlice({
   name: "divPfs",
   initialState,
-  reducers: {},
+  reducers: {
+    markDivPfsStale: (state) => {
+      state.stale = true;
+    },    
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchDivPfs.pending, (state, action) => {
         state.loadStatus = "loading";
         state.requestedTmntId = action.meta.arg;
         state.error = "";
+        state.stale = false;
       })
       .addCase(
         fetchDivPfs.fulfilled, (state, action) => {
-          if (action.meta.arg !== state.requestedTmntId) return; // stale response
+          if (action.meta.arg !== state.requestedTmntId) return; // stale failure
           state.loadStatus = "succeeded";
           state.tmntId = action.meta.arg;
-          state.divPfs = action.payload;
+          state.divPfs = action.payload;          
         }
       )
       .addCase(fetchDivPfs.rejected, (state, action) => {
@@ -82,6 +89,7 @@ export const divPfsSlice = createSlice({
         (state, action: PayloadAction<divPfType[]>) => {
           state.saveStatus = "succeeded";
           state.divPfs = action.payload;
+          state.stale = true; // mark stale so that any other pages that use divPfs will refetch
         }
       )
       .addCase(saveDivPfs.rejected, (state, action) => {
@@ -98,5 +106,8 @@ export const getDivPfsTmntId = (state: RootState) => state.divPfs.tmntId;
 export const getDivPfsLoadStatus = (state: RootState) => state.divPfs.loadStatus;
 export const getDivPfsSaveStatus = (state: RootState) => state.divPfs.saveStatus;
 export const getDivPfsError = (state: RootState) => state.divPfs.error;
+export const getDivPfsStale = (state: RootState) => state.divPfs.stale;
+
+export const { markDivPfsStale } = divPfsSlice.actions;
 
 export default divPfsSlice.reducer;

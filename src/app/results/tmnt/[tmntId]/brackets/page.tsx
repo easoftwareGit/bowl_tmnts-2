@@ -11,6 +11,7 @@ import {
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsRequestedTmntId,
   getOneTmntGameResultsTmntId,
+  getOneTmntGameResultsStale,
   selectOneTmntGameResults,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
@@ -33,8 +34,9 @@ const PlayerBrktsPage = () => {
   const resultsLoadStatus = useSelector(getOneTmntGameResultsLoadStatus);
   const resultsError = useSelector(getOneTmntGameResultsError);
   const resultsTmntId = useSelector(getOneTmntGameResultsTmntId);
-  const tmntResults = useSelector(selectOneTmntGameResults);  
-  
+  const tmntResults = useSelector(selectOneTmntGameResults);
+  const resultsStale = useSelector(getOneTmntGameResultsStale);
+
   const brktListRecords = useSelector(getBrktListRecords);
 
   const [mounted, setMounted] = useState(false);
@@ -69,7 +71,8 @@ const PlayerBrktsPage = () => {
   useEffect(() => {
     if (tmntHasNoBrackets) return;
 
-    const needTmntGames = resultsTmntId !== tmntId;
+    // stale: scores were saved since the results were loaded
+    const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
     const failedForThisTmntGames =
       resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
@@ -77,16 +80,17 @@ const PlayerBrktsPage = () => {
     if (
       needTmntGames &&
       resultsLoadStatus !== "loading" &&
-      !failedForThisTmntGames
+      (!failedForThisTmntGames || resultsStale)
     ) {
-      dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults(tmntId));
     }
   }, [
     tmntHasNoBrackets,
     tmntId,
     resultsTmntId,
-    resultsLoadStatus,    
+    resultsLoadStatus,
     requestedResultsTmntId,
+    resultsStale,
     dispatch
   ]);
 
@@ -112,7 +116,14 @@ const PlayerBrktsPage = () => {
   const failedForThisTmntGames =
     resultsLoadStatus === "failed" &&
     requestedResultsTmntId === tmntId;
-    
+
+  // this tournament's results are loaded but out of date: either stale (the
+  // refetch is about to start) or the refetch for this tournament is running
+  const refreshingResults =
+    hasTmntGamesData &&
+    (resultsStale ||
+      (resultsLoadStatus === "loading" && requestedResultsTmntId === tmntId));
+
   if (!hasTmntData && failedForThisTmnt) {
     const errmsg = tmntError?.includes("missing required child")
       ? `Tournament with id: ${tmntId} is missing data.`
@@ -178,7 +189,12 @@ const PlayerBrktsPage = () => {
 
   if (!hasTmntGamesData) {
     return <WaitModal show={mounted} message="Loading..." />;
-  }  
+  }
+
+  // show a message, not the out of date table, until the new results arrive
+  if (refreshingResults) {
+    return <WaitModal show={mounted} message="Refreshing..." />;
+  }
 
   const cashWidth = 35;    
   const gameWidth = 45;

@@ -3,6 +3,7 @@ import { ioStatusType } from "@/redux/statusTypes";
 import { RootState } from "@/redux/store";
 import { getGameResultsForTmnt } from "@/lib/db/results/dbResults";
 import type { tmntGameResult } from "@/lib/types/resultsTypes";
+import { updateGamesForSquad } from "@/redux/features/gamesForSquad/gamesForSquadSlice";
 
 export interface oneTmntGameResultsState {
   games: tmntGameResult[];
@@ -10,6 +11,7 @@ export interface oneTmntGameResultsState {
   tmntId: string;
   loadStatus: ioStatusType;
   error: string | undefined;
+  stale: boolean;
 }
 
 const initialState: oneTmntGameResultsState = {
@@ -18,6 +20,7 @@ const initialState: oneTmntGameResultsState = {
   tmntId: "",
   loadStatus: "idle",
   error: "",
+  stale: false,
 };
 
 export const fetchOneTmntGameResults = createAsyncThunk(
@@ -36,13 +39,19 @@ export const fetchOneTmntGameResults = createAsyncThunk(
 export const oneTmntGameResultsSlice = createSlice({
   name: "oneTmntGameResults",
   initialState,
-  reducers: {},
+  reducers: {
+    // call after scores (or anything else that changes results) are saved
+    markOneTmntGameResultsStale: (state) => {
+      state.stale = true;
+    },    
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchOneTmntGameResults.pending, (state, action) => {
         state.loadStatus = "loading";
         state.requestedTmntId = action.meta.arg;
         state.error = "";
+        state.stale = false;
       })
       .addCase(fetchOneTmntGameResults.fulfilled, (state, action) => {
         if (action.meta.arg !== state.requestedTmntId) return; // stale response
@@ -54,6 +63,10 @@ export const oneTmntGameResultsSlice = createSlice({
         if (action.meta.arg !== state.requestedTmntId) return; // stale failure
         state.loadStatus = "failed";
         state.error = action.error.message ?? "Unknown error fetching games";
+      })
+      // scores were saved, so the results are out of date
+      .addCase(updateGamesForSquad.fulfilled, (state) => {
+        state.stale = true;
       });
   },
 });
@@ -68,5 +81,8 @@ export const getOneTmntGameResultsLoadStatus = (state: RootState) =>
   state.oneTmntGameResults.loadStatus;
 export const getOneTmntGameResultsError = (state: RootState) =>
   state.oneTmntGameResults.error;
+export const getOneTmntGameResultsStale = (state: RootState) =>
+  state.oneTmntGameResults.stale;
+export const { markOneTmntGameResultsStale } = oneTmntGameResultsSlice.actions;
 
 export default oneTmntGameResultsSlice.reducer;

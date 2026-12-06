@@ -47,6 +47,7 @@ type MockState = {
     loadStatus: loadStatusType;
     error: string | null;
     games: tmntGameResult[];
+    stale: boolean;
   };
   potPfs: {
     requestedTmntId: string;
@@ -54,6 +55,7 @@ type MockState = {
     loadStatus: loadStatusType;
     error: string | null;
     potPfs: potPfType[];
+    stale: boolean;
   };
 };
 
@@ -82,6 +84,7 @@ jest.mock("@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice", () => (
   getOneTmntGameResultsTmntId: (s: MockState) => s.results.tmntId,
   getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
   getOneTmntGameResultsError: (s: MockState) => s.results.error,
+  getOneTmntGameResultsStale: (s: MockState) => s.results.stale,
   selectOneTmntGameResults: (s: MockState) => s.results.games,
 }));
 
@@ -94,6 +97,7 @@ jest.mock("@/redux/features/potPfs/potPfsSlice", () => ({
   getPotPfsTmntId: (s: MockState) => s.potPfs.tmntId,
   getPotPfsLoadStatus: (s: MockState) => s.potPfs.loadStatus,
   getPotPfsError: (s: MockState) => s.potPfs.error,
+  getPotPfsStale: (s: MockState) => s.potPfs.stale,
   selectPotPfs: (s: MockState) => s.potPfs.potPfs,
 }));
 
@@ -237,6 +241,7 @@ describe("PotsPage", () => {
         loadStatus: "succeeded",
         error: null,
         games: tmntResults,
+        stale: false,
       },
       potPfs: {
         requestedTmntId: tmntId,
@@ -244,6 +249,7 @@ describe("PotsPage", () => {
         loadStatus: "succeeded",
         error: null,
         potPfs,
+        stale: false,
       },
     };
   };
@@ -414,6 +420,262 @@ describe("PotsPage", () => {
       await user.click(at(getPotButtons(), 1));
       await user.click(at(getPotButtons(), 2));
       expect(mockDispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("stale data (saved since it was loaded)", () => {
+    describe("results", () => {
+      it("refetches the results when this tournament's results are stale", () => {
+        mockState.results.stale = true;
+        render(<PotsPage />);
+        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      });
+
+      it("does not refetch stale results while a request is already loading", () => {
+        mockState.results.stale = true;
+        mockState.results.loadStatus = "loading";
+        render(<PotsPage />);
+        expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      });
+
+      it("refetches stale results even when the last request for this tournament failed", () => {
+        mockState.results.stale = true;
+        mockState.results.loadStatus = "failed";
+        render(<PotsPage />);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      });
+
+      it("does not keep retrying when the stale refetch fails again", () => {
+        mockState.results.stale = true;
+        mockState.results.loadStatus = "failed";
+        const { rerender } = render(<PotsPage />);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+        // fetch pending: loading, stale cleared
+        mockState.results = { ...mockState.results, stale: false, loadStatus: "loading" };
+        rerender(<PotsPage />);
+
+        // fetch rejected again: stale stays false
+        mockState.results = { ...mockState.results, loadStatus: "failed" };
+        rerender(<PotsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("refetches when the results become stale while the page is showing", () => {
+        const { rerender } = render(<PotsPage />);
+        expect(mockDispatch).not.toHaveBeenCalled();
+
+        mockState.results = { ...mockState.results, stale: true };
+        rerender(<PotsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      });
+
+      it("does not refetch again once the refetch has started", () => {
+        mockState.results.stale = true;
+        const { rerender } = render(<PotsPage />);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+        // fetch pending
+        mockState.results = { ...mockState.results, stale: false, loadStatus: "loading" };
+        rerender(<PotsPage />);
+
+        // fetch fulfilled
+        mockState.results = { ...mockState.results, loadStatus: "succeeded" };
+        rerender(<PotsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("prizes", () => {
+      it("refetches the prizes when this tournament's prizes are stale", () => {
+        mockState.potPfs.stale = true;
+        render(<PotsPage />);
+        expect(mockFetchPotPfs).toHaveBeenCalledWith(tmntId);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+      });
+
+      it("does not refetch stale prizes while a request is already loading", () => {
+        mockState.potPfs.stale = true;
+        mockState.potPfs.loadStatus = "loading";
+        render(<PotsPage />);
+        expect(mockFetchPotPfs).not.toHaveBeenCalled();
+      });
+
+      it("refetches stale prizes even when the last request for this tournament failed", () => {
+        mockState.potPfs.stale = true;
+        mockState.potPfs.loadStatus = "failed";
+        render(<PotsPage />);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+      });
+
+      it("does not keep retrying when the stale prizes refetch fails again", () => {
+        mockState.potPfs.stale = true;
+        mockState.potPfs.loadStatus = "failed";
+        const { rerender } = render(<PotsPage />);
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+
+        mockState.potPfs = { ...mockState.potPfs, stale: false, loadStatus: "loading" };
+        rerender(<PotsPage />);
+
+        mockState.potPfs = { ...mockState.potPfs, loadStatus: "failed" };
+        rerender(<PotsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("refetches when the prizes become stale while the page is showing", () => {
+        const { rerender } = render(<PotsPage />);
+        expect(mockDispatch).not.toHaveBeenCalled();
+
+        mockState.potPfs = { ...mockState.potPfs, stale: true };
+        rerender(<PotsPage />);
+
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+      });
+    });
+
+    it("refetches both the results and the prizes when both are stale", () => {
+      mockState.results.stale = true;
+      mockState.potPfs.stale = true;
+      render(<PotsPage />);
+      expect(mockDispatch).toHaveBeenCalledTimes(2);
+      expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+    });
+
+    describe("what is shown", () => {
+      const expectRefreshing = () => {
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+        expect(screen.queryByTestId("tmnt-home-header")).not.toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: "Select pot" })).not.toBeInTheDocument();
+        expect(screen.queryByTestId("pot-games")).not.toBeInTheDocument();
+      };
+
+      it("shows Refreshing..., not the old pots, while stale results are refetched", () => {
+        mockState.results.stale = true;
+        render(<PotsPage />);
+        expectRefreshing();
+      });
+
+      it("shows Refreshing..., not the old pots, while the results refetch is loading", () => {
+        mockState.results.loadStatus = "loading";
+        render(<PotsPage />);
+        expectRefreshing();
+      });
+
+      it("shows Refreshing..., not the old pots, while stale prizes are refetched", () => {
+        mockState.potPfs.stale = true;
+        render(<PotsPage />);
+        expectRefreshing();
+      });
+
+      it("shows Refreshing..., not the old pots, while the prizes refetch is loading", () => {
+        mockState.potPfs.loadStatus = "loading";
+        render(<PotsPage />);
+        expectRefreshing();
+      });
+
+      it("shows Loading..., not Refreshing..., while another tournament's results are loaded", () => {
+        mockState.results.tmntId = otherTmntId;
+        mockState.results.loadStatus = "loading";
+        render(<PotsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Loading...");
+      });
+
+      it("does not show Refreshing... when a different tournament's request is loading", () => {
+        mockState.results.loadStatus = "loading";
+        mockState.results.requestedTmntId = otherTmntId;
+        mockState.potPfs.loadStatus = "loading";
+        mockState.potPfs.requestedTmntId = otherTmntId;
+        render(<PotsPage />);
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(screen.getByTestId("pot-games")).toBeInTheDocument();
+      });
+
+      it("shows the old pots, not Refreshing..., when the results refetch failed", () => {
+        mockState.results.loadStatus = "failed";
+        mockState.results.error = "DB error";
+        render(<PotsPage />);
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(screen.queryByText("DB error")).not.toBeInTheDocument();
+        expect(screen.getByTestId("pot-games")).toBeInTheDocument();
+      });
+
+      it("shows the old pots, not Refreshing..., when the prizes refetch failed", () => {
+        mockState.potPfs.loadStatus = "failed";
+        mockState.potPfs.error = "DB error";
+        render(<PotsPage />);
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(screen.getByTestId("pot-games")).toBeInTheDocument();
+      });
+
+      it("shows the no pots message, not Refreshing..., for a tournament with no pots", () => {
+        tmntFullData.pots = [];
+        setTmntHook();
+        mockState.results.stale = true;
+        mockState.potPfs.stale = true;
+        render(<PotsPage />);
+        expect(
+          screen.getByText("No pots are available for this tournament.")
+        ).toBeInTheDocument();
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+      });
+
+      it("shows the new results and prizes once the refetch finishes", () => {
+        mockState.results.stale = true;
+        mockState.potPfs.stale = true;
+        const { rerender } = render(<PotsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        // fetches pending: loading, stale cleared
+        mockState.results = { ...mockState.results, stale: false, loadStatus: "loading" };
+        mockState.potPfs = { ...mockState.potPfs, stale: false, loadStatus: "loading" };
+        rerender(<PotsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        // fetches fulfilled with the corrected scores and prizes
+        const newResults = [...tmntResults];
+        const newPotPfs = cloneDeep(potPfs);
+        const newRows = [makeRow(playerId1, 1, 266)];
+        mockBuildPotResultsRows.mockReturnValue(newRows);
+        mockState.results = { ...mockState.results, loadStatus: "succeeded", games: newResults };
+        mockState.potPfs = { ...mockState.potPfs, loadStatus: "succeeded", potPfs: newPotPfs };
+        rerender(<PotsPage />);
+
+        expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
+        expect(mockBuildPotResultsRows).toHaveBeenLastCalledWith(newResults, numGames);
+        const props = lastProps(mockPotGames.mock.lastCall);
+        expect(props.potResultsRows).toBe(newRows);
+        expect(props.potPfs).toBe(newPotPfs);
+      });
+
+      it("keeps the selected pot after a refresh", async () => {
+        const user = userEvent.setup();
+        const { rerender } = render(<PotsPage />);
+        await user.click(at(getPotButtons(), 2));
+        expect(screen.getByTestId("pot-series")).toBeInTheDocument();
+
+        mockState.results = { ...mockState.results, stale: true };
+        rerender(<PotsPage />);
+        expect(screen.getByTestId("wait-modal")).toHaveTextContent("Refreshing...");
+
+        mockState.results = { ...mockState.results, stale: false, games: [...tmntResults] };
+        rerender(<PotsPage />);
+
+        expect(at(getPotButtons(), 2)).toHaveAttribute("aria-pressed", "true");
+        expect(screen.getByTestId("pot-series")).toHaveTextContent(seriesPot.id);
+      });
     });
   });
 

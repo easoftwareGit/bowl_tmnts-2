@@ -1,4 +1,10 @@
 import AcctInfoForm from "./acctInfoForm";
+import type { Metadata } from "next";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Account Information"),
+};
 
 export default function AcctInfoPage() {
   return (

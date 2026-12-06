@@ -12,6 +12,7 @@ import {
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsRequestedTmntId,
   getOneTmntGameResultsTmntId,
+  getOneTmntGameResultsStale,
   selectOneTmntGameResults,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
@@ -27,6 +28,7 @@ import {
   getElimPfsLoadStatus,
   getElimPfsRequestedTmntId,
   getElimPfsTmntId,
+  getElimPfsStale,
   selectElimPfs,
 } from "@/redux/features/elimPfs/elimPfsSlice";
 import {
@@ -163,12 +165,14 @@ const ElimsPage = () => {
   const resultsError = useSelector(getOneTmntGameResultsError);
   const resultsTmntId = useSelector(getOneTmntGameResultsTmntId);
   const tmntResults = useSelector(selectOneTmntGameResults);
+  const resultsStale = useSelector(getOneTmntGameResultsStale);
 
   const requestedPrizesTmntId = useSelector(getElimPfsRequestedTmntId);
   const prizesTmntId = useSelector(getElimPfsTmntId);
   const prizesLoadStatus = useSelector(getElimPfsLoadStatus);
   const prizesError = useSelector(getElimPfsError);
   const elimPfs = useSelector(selectElimPfs);
+  const prizesStale = useSelector(getElimPfsStale);
 
   const [mounted, setMounted] = useState(false);
 
@@ -197,7 +201,8 @@ const ElimsPage = () => {
   useEffect(() => {
     if (!hasElims) return;
 
-    const needTmntGames = resultsTmntId !== tmntId;
+    // stale: scores were saved since the results were loaded
+    const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
     const failedForThisTmntGames =
       resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
@@ -205,7 +210,7 @@ const ElimsPage = () => {
     if (
       needTmntGames &&
       resultsLoadStatus !== "loading" &&
-      !failedForThisTmntGames
+      (!failedForThisTmntGames || resultsStale)
     ) {
       void dispatch(fetchOneTmntGameResults(tmntId));
     }
@@ -215,6 +220,7 @@ const ElimsPage = () => {
     resultsTmntId,
     resultsLoadStatus,
     requestedResultsTmntId,
+    resultsStale,
     dispatch,
   ]);
 
@@ -222,7 +228,8 @@ const ElimsPage = () => {
   useEffect(() => {
     if (!hasElims) return;
 
-    const needsElimPrizes = prizesTmntId !== tmntId;
+    // stale: elim prize funds were saved since they were loaded
+    const needsElimPrizes = prizesTmntId !== tmntId || prizesStale;
 
     const failedForThisTmntPrizes =
       prizesLoadStatus === "failed" && requestedPrizesTmntId === tmntId;
@@ -230,7 +237,7 @@ const ElimsPage = () => {
     if (
       needsElimPrizes &&
       prizesLoadStatus !== "loading" &&
-      !failedForThisTmntPrizes
+      (!failedForThisTmntPrizes || prizesStale)
     ) {
       void dispatch(fetchElimPfs(tmntId));
     }
@@ -240,6 +247,7 @@ const ElimsPage = () => {
     tmntId,
     requestedPrizesTmntId,
     prizesLoadStatus,
+    prizesStale,
     dispatch,
   ]);
 
@@ -309,6 +317,18 @@ const ElimsPage = () => {
   const failedForThisTmntPrizes =
     prizesLoadStatus === "failed" && requestedPrizesTmntId === tmntId;
 
+  // this tournament's data is loaded but out of date: either stale (the
+  // refetch is about to start) or the refetch for this tournament is running
+  const refreshingResults =
+    hasTmntGamesData &&
+    (resultsStale ||
+      (resultsLoadStatus === "loading" && requestedResultsTmntId === tmntId));
+
+  const refreshingPrizes =
+    hasPrizesData &&
+    (prizesStale ||
+      (prizesLoadStatus === "loading" && requestedPrizesTmntId === tmntId));
+
   if (!hasTmntData && failedForThisTmnt) {
     const errmsg = tmntError?.includes("missing required child")
       ? `Tournament with id: ${tmntId} is missing data.`
@@ -371,6 +391,11 @@ const ElimsPage = () => {
 
   if (!hasTmntGamesData) {
     return <WaitModal show={mounted} message="Loading..." />;
+  }
+
+  // show a message, not the out of date elims, until the new data arrives
+  if (refreshingResults || refreshingPrizes) {
+    return <WaitModal show={mounted} message="Refreshing..." />;
   }
 
   if (!hasPrizesData && failedForThisTmntPrizes) {

@@ -11,6 +11,7 @@ import {
   getOneTmntGameResultsLoadStatus,
   getOneTmntGameResultsRequestedTmntId,
   getOneTmntGameResultsTmntId,
+  getOneTmntGameResultsStale,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
@@ -35,6 +36,7 @@ const PlayerBrktProgressPage = () => {
   const resultsLoadStatus = useSelector(getOneTmntGameResultsLoadStatus);
   const resultsError = useSelector(getOneTmntGameResultsError);
   const resultsTmntId = useSelector(getOneTmntGameResultsTmntId);
+  const resultsStale = useSelector(getOneTmntGameResultsStale);
 
   const brktListRecords = useSelector(getBrktListRecordsWithResults);
 
@@ -59,7 +61,8 @@ const PlayerBrktProgressPage = () => {
 
   // get tmnt results
   useEffect(() => {
-    const needTmntGames = resultsTmntId !== tmntId;
+    // stale: scores were saved since the results were loaded
+    const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
     const failedForThisTmntGames =
       resultsLoadStatus === "failed" && requestedResultsTmntId === tmntId;
@@ -67,7 +70,7 @@ const PlayerBrktProgressPage = () => {
     if (
       needTmntGames &&
       resultsLoadStatus !== "loading" &&
-      !failedForThisTmntGames
+      (!failedForThisTmntGames || resultsStale)
     ) {
       void dispatch(fetchOneTmntGameResults(tmntId));
     }
@@ -76,6 +79,7 @@ const PlayerBrktProgressPage = () => {
     resultsTmntId,
     resultsLoadStatus,
     requestedResultsTmntId,
+    resultsStale,
     dispatch
   ]);
 

@@ -1,6 +1,12 @@
 import { auth } from "@/auth";
 import { User } from "@/components/users/userFromClient";
 import { LoginButton, LogoutButton } from "@/components/auth";
+import type { Metadata } from "next";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Hello"),
+};
 
 export default async function Hello() {
   const session = await auth();

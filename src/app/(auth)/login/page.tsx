@@ -1,5 +1,11 @@
 import { Suspense } from "react";
 import { LoginForm } from "./loginForm";
+import type { Metadata } from "next";
+import { pageTitle } from "@/lib/pageTitle";
+
+export const metadata: Metadata = {
+  title: pageTitle("Login"), 
+};
 
 export default function LoginPage() {
   return (

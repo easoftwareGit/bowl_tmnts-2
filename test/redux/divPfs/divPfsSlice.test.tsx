@@ -1,13 +1,17 @@
+// test/redux/divPfs/divPfsSlice.test.tsx
+// tests for src/redux/features/divPfs/divPfsSlice.tsx
 import reducer, {
   divPfsState,
   fetchDivPfs,
   saveDivPfs,
+  markDivPfsStale,
   selectDivPfs,
   getDivPfsRequestedTmntId,
   getDivPfsTmntId,
   getDivPfsLoadStatus,
   getDivPfsSaveStatus,
   getDivPfsError,
+  getDivPfsStale,
 } from "@/redux/features/divPfs/divPfsSlice";
 import { RootState } from "@/redux/store";
 import { ioStatusType } from "@/redux/statusTypes";
@@ -43,6 +47,7 @@ describe("divPfsSlice reducer + thunk", () => {
     loadStatus: "idle",
     saveStatus: "idle",
     error: "",
+    stale: false,
   };
 
   // state after a successful load of tmntId
@@ -54,6 +59,12 @@ describe("divPfsSlice reducer + thunk", () => {
     loadStatus: "succeeded",
   };
 
+  // state after a successful load of tmntId, then marked stale
+  const staleState: divPfsState = {
+    ...loadedState,
+    stale: true,
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -61,6 +72,32 @@ describe("divPfsSlice reducer + thunk", () => {
   describe("reducer unit tests", () => {
     it("should return the initial state", () => {
       expect(reducer(undefined, { type: undefined as any })).toEqual(initialState);
+    });
+
+    describe("markDivPfsStale", () => {
+      it("sets stale to true", () => {
+        const state = reducer(loadedState, markDivPfsStale());
+
+        expect(state.stale).toBe(true);
+      });
+
+      it("does not change the loaded data or statuses", () => {
+        const state = reducer(loadedState, markDivPfsStale());
+
+        expect(state).toEqual({ ...loadedState, stale: true });
+      });
+
+      it("keeps stale true when already stale", () => {
+        const state = reducer(staleState, markDivPfsStale());
+
+        expect(state.stale).toBe(true);
+      });
+
+      it("works before anything is loaded", () => {
+        const state = reducer(initialState, markDivPfsStale());
+
+        expect(state).toEqual({ ...initialState, stale: true });
+      });
     });
 
     describe("fetchDivPfs", () => {
@@ -76,6 +113,7 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.tmntId).toBe("");
         expect(state.error).toBe("");
         expect(state.divPfs).toEqual([]);
+        expect(state.stale).toBe(false);
       });
 
       it("fetchDivPfs.pending does not change tmntId or divPfs from a previous load", () => {
@@ -99,6 +137,18 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.error).toBe("");
       });
 
+      it("fetchDivPfs.pending clears stale", () => {
+        const state = reducer(staleState, {
+          type: fetchDivPfs.pending.type,
+          meta: { arg: tmntId },
+        });
+
+        expect(state.stale).toBe(false);
+        // the old data stays until the new data arrives
+        expect(state.tmntId).toBe(tmntId);
+        expect(state.divPfs).toEqual(mockDivPfs);
+      });
+
       it("should handle fetchDivPfs.fulfilled", () => {
         const pendingState = reducer(initialState, {
           type: fetchDivPfs.pending.type,
@@ -117,6 +167,7 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.tmntId).toBe(tmntId);
         expect(state.error).toBe("");
         expect(state.divPfs).toEqual(mockDivPfs);
+        expect(state.stale).toBe(false);
       });
 
       it("fetchDivPfs.fulfilled sets tmntId for the current request", () => {
@@ -131,6 +182,22 @@ describe("divPfsSlice reducer + thunk", () => {
 
         expect(state.tmntId).toBe(otherTmntId);
         expect(state.divPfs).toEqual([]);
+      });
+
+      it("fetchDivPfs.fulfilled does not clear stale set during the fetch", () => {
+        // a save finished while this fetch was running, so the data this
+        // fetch returns may be from before the save
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchDivPfs.fulfilled.type,
+            payload: mockDivPfs,
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("succeeded");
+        expect(state.stale).toBe(true);
       });
 
       it("should handle fetchDivPfs.rejected", () => {
@@ -153,6 +220,7 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.tmntId).toBe("");
         expect(state.error).toBe(errorMessage);
         expect(state.divPfs).toEqual([]);
+        expect(state.stale).toBe(false);
       });
 
       it("fetchDivPfs.rejected keeps tmntId and divPfs from a previous load", () => {
@@ -170,6 +238,20 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.requestedTmntId).toBe(otherTmntId);
         expect(state.tmntId).toBe(tmntId);
         expect(state.divPfs).toEqual(mockDivPfs);
+      });
+
+      it("fetchDivPfs.rejected does not change stale", () => {
+        const state = reducer(
+          { ...loadedState, loadStatus: "loading", stale: true },
+          {
+            type: fetchDivPfs.rejected.type,
+            error: { message: "DB error" },
+            meta: { arg: tmntId },
+          },
+        );
+
+        expect(state.loadStatus).toBe("failed");
+        expect(state.stale).toBe(true);
       });
 
       it("ignores a stale fetchDivPfs.fulfilled for an older request", () => {
@@ -203,6 +285,7 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.saveStatus).toBe("saving");
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe("");
+        expect(state.stale).toBe(false);
       });
 
       it("saveDivPfs.pending clears a previous error", () => {
@@ -215,6 +298,12 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.error).toBe("");
       });
 
+      it("saveDivPfs.pending does not change stale", () => {
+        const state = reducer(staleState, { type: saveDivPfs.pending.type });
+
+        expect(state.stale).toBe(true);
+      });
+
       it("should handle saveDivPfs.fulfilled", () => {
         const state = reducer(initialState, {
           type: saveDivPfs.fulfilled.type,
@@ -225,6 +314,16 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe("");
         expect(state.divPfs).toEqual(mockDivPfs);
+        expect(state.stale).toBe(true);
+      });
+
+      it("saveDivPfs.fulfilled marks the loaded data stale", () => {
+        const state = reducer(loadedState, {
+          type: saveDivPfs.fulfilled.type,
+          payload: mockDivPfs,
+        });
+
+        expect(state.stale).toBe(true);
       });
 
       it("saveDivPfs.fulfilled does not change tmntId or requestedTmntId", () => {
@@ -254,6 +353,7 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.loadStatus).toBe("idle");
         expect(state.error).toBe(errorMessage);
         expect(state.divPfs).toEqual([]);
+        expect(state.stale).toBe(false);
       });
 
       it("saveDivPfs.rejected keeps the loaded divPfs and tmntId", () => {
@@ -265,6 +365,16 @@ describe("divPfsSlice reducer + thunk", () => {
         expect(state.saveStatus).toBe("failed");
         expect(state.tmntId).toBe(tmntId);
         expect(state.divPfs).toEqual(mockDivPfs);
+        expect(state.stale).toBe(false);
+      });
+
+      it("saveDivPfs.rejected does not clear stale", () => {
+        const state = reducer(staleState, {
+          type: saveDivPfs.rejected.type,
+          error: { message: "Save failed" },
+        });
+
+        expect(state.stale).toBe(true);
       });
     });
   });
@@ -278,6 +388,7 @@ describe("divPfsSlice reducer + thunk", () => {
         loadStatus: "succeeded" as ioStatusType,
         saveStatus: "failed" as ioStatusType,
         error: "test error",
+        stale: true,
       },
     } as RootState;
 
@@ -304,6 +415,10 @@ describe("divPfsSlice reducer + thunk", () => {
     it("getDivPfsError returns the error", () => {
       expect(getDivPfsError(selectorState)).toBe("test error");
     });
+
+    it("getDivPfsStale returns the stale flag", () => {
+      expect(getDivPfsStale(selectorState)).toBe(true);
+    });
   });
 
   describe("Thunk tests fetchDivPfs", () => {
@@ -325,6 +440,7 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("idle");
       expect(state.error).toBe("");
       expect(state.divPfs).toEqual(mockDivPfs);
+      expect(state.stale).toBe(false);
     });
 
     it("dispatches rejected when getAllDivPfsForTmnt rejects", async () => {
@@ -425,6 +541,56 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.tmntId).toBe(otherTmntId);
       expect(state.divPfs).toEqual(secondDivPfs);
     });
+
+    it("refetching after markDivPfsStale clears stale and loads new data", async () => {
+      const updatedDivPfs = cloneDeep(mockDivPfs);
+      updatedDivPfs[0].amount = 450;
+
+      mockedGetAllDivPfsForTmnt
+        .mockResolvedValueOnce(mockDivPfs)
+        .mockResolvedValueOnce(updatedDivPfs);
+      const store = makeStore();
+
+      await store.dispatch(fetchDivPfs(tmntId) as any);
+      store.dispatch(markDivPfsStale());
+      expect(store.getState().divPfs.stale).toBe(true);
+
+      await store.dispatch(fetchDivPfs(tmntId) as any);
+
+      const state = store.getState().divPfs;
+
+      expect(mockedGetAllDivPfsForTmnt).toHaveBeenCalledTimes(2);
+      expect(state.stale).toBe(false);
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.tmntId).toBe(tmntId);
+      expect(state.divPfs).toEqual(updatedDivPfs);
+    });
+
+    it("stays stale when marked stale while a fetch is running", async () => {
+      let resolveFetch!: (value: typeof mockDivPfs) => void;
+      const fetchResponse = new Promise<typeof mockDivPfs>((resolve) => {
+        resolveFetch = resolve;
+      });
+
+      mockedGetAllDivPfsForTmnt.mockReturnValueOnce(fetchResponse);
+      const store = makeStore();
+
+      // the fetch starts (pending clears stale) ...
+      const fetchDispatch = store.dispatch(fetchDivPfs(tmntId) as any);
+      expect(store.getState().divPfs.stale).toBe(false);
+
+      // ... the data changes before the fetch finishes ...
+      store.dispatch(markDivPfsStale());
+
+      // ... so the fetched data may be old, and stale must stay true
+      resolveFetch(mockDivPfs);
+      await fetchDispatch;
+
+      const state = store.getState().divPfs;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.stale).toBe(true);
+    });
   });
 
   describe("Thunk tests saveDivPfs", () => {
@@ -454,9 +620,10 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("succeeded");
       expect(state.error).toBe("");
       expect(state.divPfs).toEqual(updatedDivPfs);
+      expect(state.stale).toBe(true);
     });
 
-    it("save after load keeps tmntId and replaces divPfs", async () => {
+    it("save after load keeps tmntId, replaces divPfs and marks stale", async () => {
       const updatedDivPfs = cloneDeep(mockDivPfs);
       updatedDivPfs[0].amount = 450;
 
@@ -465,6 +632,8 @@ describe("divPfsSlice reducer + thunk", () => {
       const store = makeStore();
 
       await store.dispatch(fetchDivPfs(tmntId) as any);
+      expect(store.getState().divPfs.stale).toBe(false);
+
       await store.dispatch(saveDivPfs(toSave) as any);
 
       const state = store.getState().divPfs;
@@ -473,6 +642,53 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.loadStatus).toBe("succeeded");
       expect(state.saveStatus).toBe("succeeded");
       expect(state.divPfs).toEqual(updatedDivPfs);
+      expect(state.stale).toBe(true);
+    });
+
+    it("a fetch after a save clears stale", async () => {
+      const updatedDivPfs = cloneDeep(mockDivPfs);
+      updatedDivPfs[0].amount = 450;
+
+      mockedUpdateAllDivPfsForTmnt.mockResolvedValueOnce(updatedDivPfs);
+      mockedGetAllDivPfsForTmnt.mockResolvedValueOnce(updatedDivPfs);
+      const store = makeStore();
+
+      await store.dispatch(saveDivPfs(toSave) as any);
+      expect(store.getState().divPfs.stale).toBe(true);
+
+      await store.dispatch(fetchDivPfs(tmntId) as any);
+
+      const state = store.getState().divPfs;
+
+      expect(state.stale).toBe(false);
+      expect(state.tmntId).toBe(tmntId);
+      expect(state.divPfs).toEqual(updatedDivPfs);
+    });
+
+    it("a save that finishes while a fetch is running leaves the data stale", async () => {
+      let resolveFetch!: (value: typeof mockDivPfs) => void;
+      const fetchResponse = new Promise<typeof mockDivPfs>((resolve) => {
+        resolveFetch = resolve;
+      });
+      const updatedDivPfs = cloneDeep(mockDivPfs);
+      updatedDivPfs[0].amount = 450;
+
+      mockedGetAllDivPfsForTmnt.mockReturnValueOnce(fetchResponse);
+      mockedUpdateAllDivPfsForTmnt.mockResolvedValueOnce(updatedDivPfs);
+      const store = makeStore();
+
+      const fetchDispatch = store.dispatch(fetchDivPfs(tmntId) as any);
+      await store.dispatch(saveDivPfs(toSave) as any);
+
+      // the fetch returns data from before the save
+      resolveFetch(mockDivPfs);
+      await fetchDispatch;
+
+      const state = store.getState().divPfs;
+
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.divPfs).toEqual(mockDivPfs);
+      expect(state.stale).toBe(true);
     });
 
     it("dispatches rejected when updateAllDivPfsForTmnt resolves undefined", async () => {
@@ -489,6 +705,7 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("failed");
       expect(state.error).toBe("Error updating divPfs");
       expect(state.divPfs).toEqual([]);
+      expect(state.stale).toBe(false);
     });
 
     it("dispatches rejected when updateAllDivPfsForTmnt rejects", async () => {
@@ -505,6 +722,22 @@ describe("divPfsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("failed");
       expect(state.error).toBe("Save failed");
       expect(state.divPfs).toEqual([]);
+      expect(state.stale).toBe(false);
+    });
+
+    it("a failed save after a load does not mark stale", async () => {
+      mockedGetAllDivPfsForTmnt.mockResolvedValueOnce(mockDivPfs);
+      mockedUpdateAllDivPfsForTmnt.mockRejectedValueOnce(new Error("Save failed"));
+      const store = makeStore();
+
+      await store.dispatch(fetchDivPfs(tmntId) as any);
+      await store.dispatch(saveDivPfs(toSave) as any);
+
+      const state = store.getState().divPfs;
+
+      expect(state.saveStatus).toBe("failed");
+      expect(state.divPfs).toEqual(mockDivPfs);
+      expect(state.stale).toBe(false);
     });
   });
 });
