@@ -55,11 +55,11 @@ export const getPotShortName = (pot: potType, divs: divType[]): string => {
 /**
  * gets the name of a bracket or eliminator
  * 
- * @param {brktType | elimType} feature - bracket or eliminator
+ * @param {brktType | elimType | undefined} feature - bracket or eliminator
  * @param {divType[]} divs - array of divs
  * @returns {string} - name of bracket/eliminator or empty string 
  */
-export const getBrktOrElimName = (feature: brktType | elimType, divs: divType[]): string => {
+export const getBrktOrElimName = (feature: brktType | elimType | undefined, divs: divType[]): string => {
   if (!feature || !feature.div_id || !divs) return '';
   const foundDiv: divType | undefined = findDiv(feature.div_id, divs)  
   return (foundDiv)

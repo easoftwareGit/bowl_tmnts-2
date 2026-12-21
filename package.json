@@ -11,6 +11,7 @@
     "test:integration": "jest --config jest.integration.config.ts --runInBand",
     "test:watch": "jest --watch",
     "brktseed": "ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" prisma/brktseed.ts",
+    "allFtGames": "ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" prisma/allFtGames.ts",
     "game1aseed": "ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" prisma/game1aseed.ts",
     "game1bseed": "ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" prisma/game1bseed.ts",
     "game2aseed": "ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" prisma/game2aseed.ts",

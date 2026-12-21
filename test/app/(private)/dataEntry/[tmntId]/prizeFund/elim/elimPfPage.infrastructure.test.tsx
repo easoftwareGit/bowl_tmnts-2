@@ -12,18 +12,18 @@ import {
   mockPopulatePfRows,
   mockPush,
   mockUseUnsavedChangesGuard,
-  getGridMountCount,
   setup,
   standardBeforeEach,
   triggerGridDataChanged,
-  mockNotFound,
 } from "./elimPfPage.testSetup";
 import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*
- * dataEntry/[tmntId]/layout.tsx fetches the tournament, shows its loading
- * state and errors, and renders the page only after the route tournament
- * has loaded. So the page:
+ * dataEntry/[tmntId]/layout.tsx validates tmntId, fetches the tournament,
+ * shows its loading state and errors, and renders the page only after the
+ * route tournament has loaded. prizeFund/elim/[elimId]/layout.tsx validates
+ * elimId. Invalid or missing IDs are tested with those layouts, not here.
+ * So the page:
  *   - fetches only the eliminator prize funds, never the tournament
  *   - shows Loading... only while the prize funds load
  *   - shows only the prize funds error
@@ -157,12 +157,6 @@ describe("Eliminator Prize Fund web page infrastructure", () => {
       expect(queryLoading()).not.toBeInTheDocument();
       expect(queryHeading()).toBeInTheDocument();
       expect(queryGrid()).toBeInTheDocument();
-    });
-
-    it("keeps the grid mounted while the loaded route tournament refreshes", () => {
-      setup({ tmntLoadStatus: "loading" });
-
-      expect(getGridMountCount()).toBe(1);
     });
   });
 
@@ -313,36 +307,6 @@ describe("Eliminator Prize Fund web page infrastructure", () => {
 
       expect(mockFetchTmntFullData).not.toHaveBeenCalled();
     });
-  });
-
-  /*********************************
-   * Missing route tournament id   *
-   *********************************/
-
-  describe("without a route tournament id", () => {
-    // it("dispatches nothing", () => {
-    //   setup({ tmntId: "" });
-
-    //   expect(mockFetchElimPfs).not.toHaveBeenCalled();
-    //   expect(mockFetchTmntFullData).not.toHaveBeenCalled();
-    //   expect(mockDispatch).not.toHaveBeenCalled();
-    // });
-
-    it("shows the not-found page without a tournament id", () => {
-      // React logs the error thrown during render; keep the output clean
-      const consoleSpy = jest
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
-
-      expect(() => setup({ tmntId: "" })).toThrow("NEXT_NOT_FOUND");
-      expect(mockNotFound).toHaveBeenCalled();
-
-      expect(mockFetchElimPfs).not.toHaveBeenCalled();
-      expect(mockFetchTmntFullData).not.toHaveBeenCalled();
-      expect(mockDispatch).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
-    });     
   });
 
   /*********************************

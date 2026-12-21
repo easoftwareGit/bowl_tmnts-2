@@ -16,6 +16,7 @@ import {
   selectOneTmntGameResults,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import TmntHomeHeader, {
   tmntPageBtnType,
 } from "@/app/results/tmntHeader/tmntHomeHeader";
@@ -197,9 +198,17 @@ const ElimsPage = () => {
 
   const hasElims = hasTmntData && tmntFullData.elims.length > 0;
 
-  // get tmnt results
+  // the tmnt data is loaded, and it is for this route's tmnt
+  const tmntDataReady = hasTmntData && tmntFullData.tmnt.id === tmntId;
+  // only read when tmntDataReady; before that tmntFullData is a blank tmnt
+  const maxScore300 = tmntFullData.tmnt.max_score_300;
+
+  // get tmnt results. Needs this tmnt's data for its max_score_300 setting.
+  // Once results are loaded for tmntId they are not refetched (unless
+  // stale), so fetching with another tmnt's setting would keep the wrong
+  // handicap scores.
   useEffect(() => {
-    if (!hasElims) return;
+    if (!hasElims || !tmntDataReady) return;
 
     // stale: scores were saved since the results were loaded
     const needTmntGames = resultsTmntId !== tmntId || resultsStale;
@@ -212,10 +221,12 @@ const ElimsPage = () => {
       resultsLoadStatus !== "loading" &&
       (!failedForThisTmntGames || resultsStale)
     ) {
-      void dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
     }
   }, [
     hasElims,
+    tmntDataReady,
+    maxScore300,
     tmntId,
     resultsTmntId,
     resultsLoadStatus,
@@ -381,7 +392,10 @@ const ElimsPage = () => {
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => void dispatch(fetchOneTmntGameResults(tmntId))}
+          onClick={() => {
+            if (!tmntDataReady) return;
+            void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
+          }}
         >
           Retry
         </button>
@@ -461,81 +475,84 @@ const ElimsPage = () => {
             />
 
             <div className="d-flex justify-content-center">
-              <div className="tmnt_table overflow-x-auto">
-                <table className="table table-sm table-striped table-hover w-auto fs-6">
-                  <thead>
-                    <tr>
-                      <th
-                        className="text-start align-middle"
-                        style={{ width: positionWidth }}
-                      >
-                        &nbsp;
-                      </th>
-                      <th
-                        className="text-start align-middle"
-                        style={{ width: playerNameWidth }}
-                      >
-                        Name
-                      </th>
-                      {gameNums.map((gameNum) => (
+              {/* scrolls both ways when the table does not fit the window */}
+              <FitWindowScroll testId="elims-scroll">
+                <div className="tmnt_table">
+                  <table className="table table-sm table-striped table-hover w-auto fs-6">
+                    <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
+                      <tr>
                         <th
-                          key={gameNum}
-                          className="text-center align-middle"
-                          style={{ width: gameWidth }}
+                          className="text-start align-middle"
+                          style={{ width: positionWidth }}
                         >
-                          <ElimGameHeader
-                            gameNum={gameNum}
-                            advScore={advancingScores.get(gameNum)}
-                          />
+                          &nbsp;
                         </th>
-                      ))}
-                      <th
-                        className="text-end align-middle"
-                        style={{ width: prizeWidth }}
-                      >
-                        Prize
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="table-group-divider small">
-                    {elimResultsRows.map((row, index) => (
-                      <tr
-                        key={row.player_id}
-                        className={index === lastCashIndex ? "cut-row" : ""}
-                      >
-                        <td className="text-center align-middle">
-                          {row.position}
-                        </td>
-                        <td className="text-start align-middle">
-                          <Link
-                            href={`/results/tmnt/${tmntId}/standings/div/${elimDiv.id}/player/${row.player_id}`}
-                            className="p-0"
-                          >
-                            {row.full_name}
-                          </Link>
-                        </td>
+                        <th
+                          className="text-start align-middle"
+                          style={{ width: playerNameWidth }}
+                        >
+                          Name
+                        </th>
                         {gameNums.map((gameNum) => (
-                          <td key={gameNum} className="align-middle">
-                            <ElimGame
-                              row={row}
-                              elimDiv={elimDiv}
+                          <th
+                            key={gameNum}
+                            className="text-center align-middle"
+                            style={{ width: gameWidth }}
+                          >
+                            <ElimGameHeader
                               gameNum={gameNum}
+                              advScore={advancingScores.get(gameNum)}
+                            />
+                          </th>
+                        ))}
+                        <th
+                          className="text-end align-middle"
+                          style={{ width: prizeWidth }}
+                        >
+                          Prize
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="table-group-divider small">
+                      {elimResultsRows.map((row, index) => (
+                        <tr
+                          key={row.player_id}
+                          className={index === lastCashIndex ? "cut-row" : ""}
+                        >
+                          <td className="text-center align-middle">
+                            {row.position}
+                          </td>
+                          <td className="text-start align-middle">
+                            <Link
+                              href={`/results/tmnt/${tmntId}/standings/div/${elimDiv.id}/player/${row.player_id}`}
+                              className="p-0"
+                            >
+                              {row.full_name}
+                            </Link>
+                          </td>
+                          {gameNums.map((gameNum) => (
+                            <td key={gameNum} className="align-middle">
+                              <ElimGame
+                                row={row}
+                                elimDiv={elimDiv}
+                                gameNum={gameNum}
+                              />
+                            </td>
+                          ))}
+                          <td className="text-end align-middle">
+                            <ElimsPrize
+                              resultsFinal={resultsFinal}
+                              row={row}
+                              justElimPfs={justElimPfs}
+                              index={index}
                             />
                           </td>
-                        ))}
-                        <td className="text-end align-middle">
-                          <ElimsPrize
-                            resultsFinal={resultsFinal}
-                            row={row}
-                            justElimPfs={justElimPfs}
-                            index={index}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </FitWindowScroll>
             </div>
           </>
         )}

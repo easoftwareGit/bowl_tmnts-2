@@ -166,37 +166,37 @@ describe("BracketList.updateBracketMatches", () => {
         brktList.gameScoreMap?.get(
           `${playerId1}_1`,
         ),
-      ).toBe(210);
+      ).toBe(220);
 
       expect(
         brktList.gameScoreMap?.get(
           `${playerId1}_2`,
         ),
-      ).toBe(215);
+      ).toBe(225);
 
       expect(
         brktList.gameScoreMap?.get(
           `${playerId1}_3`,
         ),
-      ).toBe(220);
+      ).toBe(230);
 
       expect(
         brktList.gameScoreMap?.get(
           `${playerId2}_1`,
         ),
-      ).toBe(190);
+      ).toBe(205);
 
       expect(
         brktList.gameScoreMap?.get(
           `${playerId2}_2`,
         ),
-      ).toBe(200);
+      ).toBe(215);
 
       expect(
         brktList.gameScoreMap?.get(
           `${playerId2}_3`,
         ),
-      ).toBe(210);
+      ).toBe(225);
     });
 
     it("brackets get the number of games from the parent BracketList", () => {

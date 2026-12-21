@@ -9,7 +9,6 @@ import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { cloneDeep } from "lodash";
 import { SquadStage } from "@prisma/client";
-
 import tmntFullDataReducer, {
   fetchTmntFullData,
 } from "@/redux/features/tmntFullData/tmntFullDataSlice";
@@ -20,12 +19,18 @@ import {
   mockTmntFullData,
   brktId1,
   brktId2,
+  brktId3,
+  brktId4,
   divId1,
   divId2,
   elimId1,
   elimId2,
+  elimId3,
+  elimId4,
   potId1,
   potId2,
+  potId3,
+  potId4,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import {
   playerEntryRow,
@@ -154,6 +159,11 @@ const mockFetch = fetchTmntFullData as unknown as jest.Mock;
 const tmntId = mockTmntFullData.tmnt.id;
 const otherTmntId = "tmt_00000000000000000000000000000000";
 const mockGuard = useUnsavedChangesGuard as jest.Mock;
+
+// 1 and 2 are in the scratch division, 3 and 4 in the handicap division
+const potIds = [potId1, potId2, potId3, potId4];
+const brktIds = [brktId1, brktId2, brktId3, brktId4];
+const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
 const makeStore = (opts: {
   tmntFullData?: tmntFullType | null;
@@ -428,21 +438,34 @@ describe("EditPlayersPage", () => {
     it("counts division, pot and eliminator entries", async () => {
       await renderLoadedPage();
 
-      // mock data: all 8 players in div1, none in div2,
-      // players 1-4 in both pots, all 8 in both eliminators
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
-      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("0");
-      expect(screen.getByTestId(`inputPotEntryCount${potId1}`)).toHaveValue("4");
-      expect(screen.getByTestId(`inputPotEntryCount${potId2}`)).toHaveValue("4");
-      expect(screen.getByTestId(`inputElimEntryCount${elimId1}`)).toHaveValue("8");
-      expect(screen.getByTestId(`inputElimEntryCount${elimId2}`)).toHaveValue("8");
+      // mock data: players 1-8 in both divisions, player 9 in div1 only,
+      // player 10 in div2 only -> 9 entries in each division;
+      // players 1-6 in all 4 pots, players 1-8 in all 4 eliminators
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("9");
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("9");
+      potIds.forEach((potId) => {
+        expect(screen.getByTestId(`inputPotEntryCount${potId}`)).toHaveValue("6");
+      });
+      elimIds.forEach((elimId) => {
+        expect(screen.getByTestId(`inputElimEntryCount${elimId}`)).toHaveValue("8");
+      });
+    });
+
+    it("shows one count for each division, pot, bracket and eliminator", async () => {
+      await renderLoadedPage();
+
+      expect(screen.getAllByTestId(/^inputDivEntryCount/)).toHaveLength(2);
+      expect(screen.getAllByTestId(/^inputPotEntryCount/)).toHaveLength(potIds.length);
+      expect(screen.getAllByTestId(/^inputPlayersCount/)).toHaveLength(brktIds.length);
+      expect(screen.getAllByTestId(/^inputElimEntryCount/)).toHaveLength(elimIds.length);
     });
 
     // league night: a $0 division entry is still an entry
     it("counts $0 division entries on league night", async () => {
       await renderLoadedPage({ tmntFullData: withZeroDivFees(leagueNightTmnt()) });
 
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("9");
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("9");
     });
 
     it.each<[string, () => tmntFullType]>([
@@ -452,6 +475,7 @@ describe("EditPlayersPage", () => {
       await renderLoadedPage({ tmntFullData: withZeroDivFees(makeTmnt()) });
 
       expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("0");
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("0");
     });
 
     it("stops counting a division entry when the form changes its fee to $0", async () => {
@@ -461,7 +485,9 @@ describe("EditPlayersPage", () => {
 
       act(() => formProps().setRows(rows));
 
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("7");
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
+      // the other division is not changed
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("9");
     });
 
     it("keeps counting a division entry changed to $0 on league night", async () => {
@@ -471,7 +497,7 @@ describe("EditPlayersPage", () => {
 
       act(() => formProps().setRows(rows));
 
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("9");
     });
 
     it.each<[string, unknown]>([
@@ -485,32 +511,52 @@ describe("EditPlayersPage", () => {
 
       act(() => formProps().setRows(rows));
 
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("7");
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
     });
 
     it("counts a formatted division fee", async () => {
       await renderLoadedPage();
       const col = entryFeeColName(divId2);
-      const rows = formProps().rows.map((row, i) =>
-        i === 0 ? { ...row, [col]: "$1,085.00" } : row,
-      );
+      // clear every div2 fee, then give only the first row a formatted fee
+      const rows = formProps().rows.map((row, i) => ({
+        ...row,
+        [col]: i === 0 ? "$1,085.00" : "",
+      }));
 
       act(() => formProps().setRows(rows));
 
       expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("1");
     });
 
+    it("counts each division's entries separately", async () => {
+      await renderLoadedPage();
+      const col = entryFeeColName(divId1);
+      const rows = formProps().rows.map((row) => ({ ...row, [col]: "" }));
+
+      act(() => formProps().setRows(rows));
+
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("0");
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("9");
+    });
+
     it("updates the counts when the form changes the rows", async () => {
       await renderLoadedPage();
       const rows = formProps().rows;
 
-      // remove player 1 (in div1, both pots, both brackets, both elims)
+      // remove player 1 (in both divisions, and in every pot, bracket and elim)
       act(() => formProps().setRows(rows.slice(1)));
 
-      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("7");
-      expect(screen.getByTestId(`inputPotEntryCount${potId1}`)).toHaveValue("3");
-      expect(screen.getByTestId(`inputElimEntryCount${elimId1}`)).toHaveValue("7");
-      expect(screen.getByTestId(`inputPlayersCount${brktId1}`)).toHaveValue("7");
+      expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("8");
+      expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("8");
+      potIds.forEach((potId) => {
+        expect(screen.getByTestId(`inputPotEntryCount${potId}`)).toHaveValue("5");
+      });
+      elimIds.forEach((elimId) => {
+        expect(screen.getByTestId(`inputElimEntryCount${elimId}`)).toHaveValue("7");
+      });
+      brktIds.forEach((brktId) => {
+        expect(screen.getByTestId(`inputPlayersCount${brktId}`)).toHaveValue("7");
+      });
     });
 
     it("does not count pot or eliminator fees of 0", async () => {
@@ -525,6 +571,9 @@ describe("EditPlayersPage", () => {
 
       expect(screen.getByTestId(`inputPotEntryCount${potId1}`)).toHaveValue("0");
       expect(screen.getByTestId(`inputElimEntryCount${elimId1}`)).toHaveValue("0");
+      // the other pots and eliminators are not changed
+      expect(screen.getByTestId(`inputPotEntryCount${potId2}`)).toHaveValue("6");
+      expect(screen.getByTestId(`inputElimEntryCount${elimId2}`)).toHaveValue("8");
     });
 
     // pots and eliminators: 0 is never an entry, even on league night
@@ -546,7 +595,7 @@ describe("EditPlayersPage", () => {
       await renderLoadedPage();
       const rows = formProps().rows;
 
-      [brktId1, brktId2].forEach((brktId) => {
+      brktIds.forEach((brktId) => {
         const col = entryNumBrktsColName(brktId);
         const players = rows.filter((r) => Number(r[col]) > 0).length;
         const total = rows.reduce((sum, r) => sum + (Number(r[col]) || 0), 0);

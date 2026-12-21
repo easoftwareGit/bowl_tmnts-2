@@ -143,25 +143,80 @@ describe("Tmnts - API: /api/tmnts/tmnt/:id/director", () => {
       expect(prismaMock.tmnt.findUnique).not.toHaveBeenCalled();
     });
 
-    it("should return 500 when the database throws", async () => {
-      prismaMock.tmnt.findUnique.mockRejectedValue(new Error("connection failed"));
+    describe("database errors", () => {
+      let consoleErrorSpy: jest.SpyInstance;
 
-      const response = await GET(getRequest(tmntId), ctx(tmntId));
-      const body = await response.json();
+      beforeEach(() => {
+        // the route logs errors; keep the test output clean
+        consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      });
 
-      expect(response.status).toBe(500);
-      expect(body).toEqual({
-        message: "Error getting tournament director - connection failed",
+      afterEach(() => {
+        consoleErrorSpy.mockRestore();
+      });
+
+      it("should return 500 with a generic message when the database throws", async () => {
+        prismaMock.tmnt.findUnique.mockRejectedValue(new Error("connection failed"));
+
+        const response = await GET(getRequest(tmntId), ctx(tmntId));
+        const body = await response.json();
+
+        expect(response.status).toBe(500);
+        expect(body).toEqual({ error: "server error" });
+      });
+
+      it("should not send database error details to the caller", async () => {
+        const dbError = new Error(
+          'Invalid `prisma.tmnt.findUnique()` invocation: Can\'t reach database server at `db.internal:5432`',
+        );
+        prismaMock.tmnt.findUnique.mockRejectedValue(dbError);
+
+        const response = await GET(getRequest(tmntId), ctx(tmntId));
+        const text = await response.text();
+
+        expect(text).not.toContain("prisma");
+        expect(text).not.toContain("db.internal");
+        expect(text).not.toContain("5432");
+      });
+
+      it("should log the database error on the server", async () => {
+        const dbError = new Error("connection failed");
+        prismaMock.tmnt.findUnique.mockRejectedValue(dbError);
+
+        await GET(getRequest(tmntId), ctx(tmntId));
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          "Error getting tournament director",
+          dbError,
+        );
+      });
+
+      it("should return 500 for a Prisma error with a code", async () => {
+        // a Prisma-style error object; still generic, no code in the body
+        prismaMock.tmnt.findUnique.mockRejectedValue({ code: "P2025" });
+
+        const response = await GET(getRequest(tmntId), ctx(tmntId));
+        const body = await response.json();
+
+        expect(response.status).toBe(500);
+        expect(body).toEqual({ error: "server error" });
       });
     });
 
-    it("should return 404 for a Prisma 'record not found' error", async () => {
-      // standardCatchReturn only checks err.code, so a plain object works
-      prismaMock.tmnt.findUnique.mockRejectedValue({ code: "P2025" });
+    it.each([
+      { desc: "invalid id", id: "test", mock: undefined },
+      { desc: "tmnt not found", id: notFoundId, mock: null },
+      { desc: "tmnt has no director", id: tmntId, mock: { users: null } },
+    ])("should use the { error } shape for $desc", async ({ id, mock }) => {
+      if (mock !== undefined) {
+        prismaMock.tmnt.findUnique.mockResolvedValue(mock as never);
+      }
 
-      const response = await GET(getRequest(tmntId), ctx(tmntId));
+      const response = await GET(getRequest(id), ctx(id));
+      const body = await response.json();
 
-      expect(response.status).toBe(404);
+      expect(Object.keys(body)).toEqual(["error"]);
+      expect(typeof body.error).toBe("string");
     });
   });
 });

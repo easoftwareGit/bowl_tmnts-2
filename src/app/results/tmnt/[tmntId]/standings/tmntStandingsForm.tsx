@@ -5,6 +5,7 @@ import { tmntGameResult, tmntStandingsTableRow } from "@/lib/types/resultsTypes"
 import { divDataType, divPfType } from "@/lib/types/types";
 import { populateStandingsRows } from "./populateStandingsRows";
 import { getGameNums } from "@/components/tmnts/games";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import Link from "next/link";
 import "./tmntStandings.css";
 
@@ -148,123 +149,126 @@ const TmntStandingsForm: React.FC<ChildProps> = ({
   return (
     <>
       <div className="d-flex justify-content-center">
-        <div className="tmnt-table overflow-x-auto">
-          <table className="table table-sm table-striped table-hover w-auto fs-6 tmnt-table">
-            <thead>
-              <tr>
-                <th
-                  className="text-start align-middle"
-                  style={{ width: positionWidth }}
-                >
-                  &nbsp;
-                </th>
-                <th
-                  className="text-start align-middle"
-                  style={{ width: playerNameWidth }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-link p-0 text-decoration-none fw-semibold"
-                    onClick={() => { setResultSort("player"); }}
-                  >
-                    Player
-                  </button>                  
-                </th>
-                {gameNums.map((gameNum) => (
+        {/* scrolls both ways when the table does not fit the window */}
+        <FitWindowScroll testId="standings-scroll">
+          <div className="tmnt-table">
+            <table className="table table-sm table-striped table-hover w-auto fs-6 tmnt-table">
+              <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
+                <tr>
                   <th
-                    key={gameNum}
-                    className="text-end align-middle game-header-align"
-                    style={{ width: gameWidth }}                    
+                    className="text-start align-middle"
+                    style={{ width: positionWidth }}
                   >
-                    {gameNum}
+                    &nbsp;
                   </th>
-                ))}
-                {gotHdcp && (
                   <th
-                    className="text-end align-middle"
-                    style={{ width: scratchWidth }}
+                    className="text-start align-middle"
+                    style={{ width: playerNameWidth }}
                   >
                     <button
                       type="button"
                       className="btn btn-link p-0 text-decoration-none fw-semibold"
-                      onClick={() => { setResultSort("scratch"); }}
+                      onClick={() => { setResultSort("player"); }}
                     >
-                      Scratch
-                    </button>                    
+                      Player
+                    </button>                  
                   </th>
-                )}
-                <th
-                  className="text-end align-middle"
-                  style={{ width: totalWidth }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-link p-0 text-decoration-none fw-semibold"
-                    onClick={() => { setResultSort("total"); }}
-                  >
-                    Total
-                  </button>                  
-                </th>
-                {!gotHdcp && (
+                  {gameNums.map((gameNum) => (
+                    <th
+                      key={gameNum}
+                      className="text-end align-middle game-header-align"
+                      style={{ width: gameWidth }}                    
+                    >
+                      {gameNum}
+                    </th>
+                  ))}
+                  {gotHdcp && (
+                    <th
+                      className="text-end align-middle"
+                      style={{ width: scratchWidth }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-link p-0 text-decoration-none fw-semibold"
+                        onClick={() => { setResultSort("scratch"); }}
+                      >
+                        Scratch
+                      </button>                    
+                    </th>
+                  )}
                   <th
                     className="text-end align-middle"
-                    style={{ width: plusMinusWidth }}
+                    style={{ width: totalWidth }}
                   >
-                    +/-
-                  </th>
-                )}                
-                <th
-                  className="text-end align-middle"
-                  style={{ width: prizeWidth }}
-                >
-                  Prize
-                </th>
-              </tr>
-            </thead>
-            <tbody className="table-group-divider small">
-              {standingsRows.map((row, index) => (
-                <tr
-                  key={row.player_id}
-                  className={
-                    resultSort === "total" && index === lastCashIndex
-                      ? "cut-row"
-                      : ""
-                  }
-                >
-                  <td className="text-center align-middle">{row.position}</td>
-                  <td className="text-start align-middle">{row.full_name}</td>
-
-                  {gameNums.map((gameNum) => (
-                    <td key={gameNum} className="text-end align-middle">
-                      {row[`Game ${gameNum}`]}
-                    </td>
-                  ))}
-
-                  {gotHdcp && (
-                    <td className="text-end align-middle">{row.total}</td>
-                  )}
-
-                  <td className="text-end align-middle">
-                    <Link
-                      href={`/results/tmnt/${tmntId}/standings/div/${div.id}/player/${row.player_id}`}
-                      className="p-0"
+                    <button
+                      type="button"
+                      className="btn btn-link p-0 text-decoration-none fw-semibold"
+                      onClick={() => { setResultSort("total"); }}
                     >
-                      {/* ok to use total_plus_total_hdcp, 
-                          for scratch, will be same as total */}
-                      {row.total_plus_total_hdcp}
-                    </Link>                    
-                  </td>
-
+                      Total
+                    </button>                  
+                  </th>
                   {!gotHdcp && (
-                    <td className="text-end align-middle">{row.plus_minus}</td>
-                  )}
-
-                  <td className="text-end align-middle">{row.prize}</td>
+                    <th
+                      className="text-end align-middle"
+                      style={{ width: plusMinusWidth }}
+                    >
+                      +/-
+                    </th>
+                  )}                
+                  <th
+                    className="text-end align-middle"
+                    style={{ width: prizeWidth }}
+                  >
+                    Prize
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="table-group-divider small">
+                {standingsRows.map((row, index) => (
+                  <tr
+                    key={row.player_id}
+                    className={
+                      resultSort === "total" && index === lastCashIndex
+                        ? "cut-row"
+                        : ""
+                    }
+                  >
+                    <td className="text-center align-middle">{row.position}</td>
+                    <td className="text-start align-middle">{row.full_name}</td>
+
+                    {gameNums.map((gameNum) => (
+                      <td key={gameNum} className="text-end align-middle">
+                        {row[`Game ${gameNum}`]}
+                      </td>
+                    ))}
+
+                    {gotHdcp && (
+                      <td className="text-end align-middle">{row.total}</td>
+                    )}
+
+                    <td className="text-end align-middle">
+                      <Link
+                        href={`/results/tmnt/${tmntId}/standings/div/${div.id}/player/${row.player_id}`}
+                        className="p-0"
+                      >
+                        {/* ok to use total_plus_total_hdcp, 
+                            for scratch, will be same as total */}
+                        {row.total_plus_total_hdcp}
+                      </Link>                    
+                    </td>
+
+                    {!gotHdcp && (
+                      <td className="text-end align-middle">{row.plus_minus}</td>
+                    )}
+
+                    <td className="text-end align-middle">{row.prize}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </FitWindowScroll>
       </div>
     </>
   );

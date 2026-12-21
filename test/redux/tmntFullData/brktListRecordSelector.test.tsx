@@ -1,3 +1,5 @@
+// test/redux/tmntFullData/brktListRecordSelector.test.tsx
+// tests for src/redux/features/tmntFullData/brktListRecordsSelector.ts
 import {
   getBrktList,
   getBrktListRecords,
@@ -196,24 +198,31 @@ describe("brktListRecordsSelector", () => {
       { player_id: "ply_2", div_id: "div_1" },
     ] as unknown as tmntGameResult[];
 
+    // mock tmnt has max_score_300: true
+    const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
     // The results slice's state, built by the slice's own reducer, so the field
     // names always match what the selectors read. An empty tournament id means
     // no results have been loaded.
     const sliceStateFor = (
       resultsTmntId: string,
       tmntResults: tmntGameResult[],
+      maxScore300: boolean = MAX_SCORE_300,
     ) => {
       const initial = oneTmntGameResultsReducer(undefined, { type: "@@INIT" });
       if (resultsTmntId === "") return initial;
 
+      // the thunk takes one object argument, so meta.arg is that object
+      const arg = { tmntId: resultsTmntId, maxScore300 };
+
       // the same two actions the thunk dispatches at runtime, in the same order
       const pending = oneTmntGameResultsReducer(
         initial,
-        fetchOneTmntGameResults.pending("req-1", resultsTmntId),
+        fetchOneTmntGameResults.pending("req-1", arg),
       );
       return oneTmntGameResultsReducer(
         pending,
-        fetchOneTmntGameResults.fulfilled(tmntResults, "req-1", resultsTmntId),
+        fetchOneTmntGameResults.fulfilled(tmntResults, "req-1", arg),
       );
     };
 
@@ -233,10 +242,15 @@ describe("brktListRecordsSelector", () => {
       base: RootState,
       resultsTmntId: string,
       tmntResults: tmntGameResult[] = results,
+      maxScore300: boolean = MAX_SCORE_300,
     ): RootState =>
       ({
         ...base,
-        [resultsKey(store.getState())]: sliceStateFor(resultsTmntId, tmntResults),
+        [resultsKey(store.getState())]: sliceStateFor(
+          resultsTmntId,
+          tmntResults,
+          maxScore300,
+        ),
       }) as unknown as RootState;
 
     it("the mock tournament's id is the id the results are matched against", () => {
@@ -255,6 +269,13 @@ describe("brktListRecordsSelector", () => {
         const withResults = stateWithResults(state, tmntId);
 
         expect(selectOneTmntGameResults(withResults)).toBe(results);
+      });
+
+      it("stores the tournament id as a string, not the thunk's args object", () => {
+        const withResults = stateWithResults(state, tmntId, results, false);
+
+        expect(typeof getOneTmntGameResultsTmntId(withResults)).toBe("string");
+        expect(getOneTmntGameResultsTmntId(withResults)).toBe(tmntId);
       });
     });
 
@@ -312,6 +333,31 @@ describe("brktListRecordsSelector", () => {
         getBrktListRecordsWithResults(stateWithResults(state, tmntId));
 
         expect(order).toEqual(["build", "update"]);
+      });
+
+      it.each([
+        ["true", true],
+        ["false", false],
+      ])(
+        "applies the results the same way when they were fetched with maxScore300 %s",
+        (_label, maxScore300) => {
+          // the 300 cap is applied when the results are fetched; the selector
+          // only matches on the tournament id
+          const result = getBrktListRecordsWithResults(
+            stateWithResults(state, tmntId, results, maxScore300),
+          );
+
+          expect(mockUpdateAllBracketMatches).toHaveBeenCalledTimes(1);
+          expect(mockUpdateAllBracketMatches).toHaveBeenCalledWith(result, results);
+        },
+      );
+
+      it("does not apply another tournament's results, whatever maxScore300 they were fetched with", () => {
+        getBrktListRecordsWithResults(
+          stateWithResults(state, OTHER_TMNT_ID, results, false),
+        );
+
+        expect(mockUpdateAllBracketMatches).not.toHaveBeenCalled();
       });
 
       it("applies an empty results array too, once it is for this tournament", () => {

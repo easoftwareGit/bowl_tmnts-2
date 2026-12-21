@@ -3,8 +3,7 @@ import { publicApi, privateApi } from "@/lib/api/axios";
 import { baseTmntsApi } from "@/lib/api/apiPaths";
 import { testBaseTmntsApi } from "../../../testApi";
 import {
-  deleteTmnt,
-  getTmnt,
+  deleteTmnt,  
   getTmnts,
   getTmntYears,
   getUserTmnts,
@@ -75,65 +74,6 @@ describe("non standard throw cases", () => {
     mockPrivateDelete.mockReset();
   });
 
-  describe("getTmnt - non standard throw cases", () => {
-    it("should throw an error when response.data.tmnt is missing", async () => {
-      mockPublicGet.mockResolvedValue({
-        data: {},
-      });
-
-      await expect(getTmnt(tmntId)).rejects.toThrow(
-        "getTmnt failed: Missing tmnt data"
-      );
-
-      expect(mockPublicGet).toHaveBeenCalledTimes(1);
-      expect(mockPublicGet).toHaveBeenCalledWith(tmntUrl + tmntId);
-    });
-
-    it("should throw an error when response.data is null", async () => {
-      mockPublicGet.mockResolvedValue({
-        data: null,
-      });
-
-      await expect(getTmnt(tmntId)).rejects.toThrow(
-        "getTmnt failed: Missing tmnt data"
-      );
-    });
-
-    it("should throw an error when response.data.tmnt has no bowl", async () => {
-      mockPublicGet.mockResolvedValue({
-        data: {
-          tmnt: {
-            id: tmntId,
-            user_id: userId,
-            tmnt_name: "Gold Pin",
-            start_date: "2022-10-23T00:00:00.000Z",
-            end_date: "2022-10-23T00:00:00.000Z",
-          },
-        },
-      });
-
-      await expect(getTmnt(tmntId)).rejects.toThrow(/^getTmnt failed: .*bowl_name/);
-    });
-
-    it("should throw with custom message if publicApi.get rejects", async () => {
-      mockPublicGet.mockRejectedValueOnce(new Error("Network Error"));
-
-      await expect(getTmnt(tmntId)).rejects.toThrow(
-        "getTmnt failed: Network Error"
-      );
-
-      expect(mockPublicGet).toHaveBeenCalledTimes(1);
-    });
-
-    it("should throw an error when publicApi.get rejects with non-error", async () => {
-      mockPublicGet.mockRejectedValueOnce("testing 123");
-
-      await expect(getTmnt(tmntId)).rejects.toThrow(
-        "getTmnt failed: testing 123"
-      );
-    });
-  });
-
   describe("getUserTmnts - non standard throw cases", () => {
     it("should throw an error when response.data.tmnts is missing", async () => {
       mockPublicGet.mockResolvedValue({
@@ -198,7 +138,7 @@ describe("non standard throw cases", () => {
       );
 
       expect(mockPublicGet).toHaveBeenCalledTimes(1);
-      expect(mockPublicGet).toHaveBeenCalledWith(yearsUrl + todayYearStr);
+      expect(mockPublicGet).toHaveBeenCalledWith(yearsUrl + todayYearStr());
     });
 
     it("should throw an error when response.data is null", async () => {

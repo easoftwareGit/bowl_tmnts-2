@@ -61,8 +61,18 @@ const TmntPlayerScoresPage = () => {
     retry: retryTmnt,
   } = useTmntFullData(tmntId);
 
-  // get tmnt results
+  // the tmnt data is loaded, and it is for this route's tmnt
+  const tmntDataReady = hasTmntData && tmntFullData.tmnt.id === tmntId;
+  // only read when tmntDataReady; before that tmntFullData is a blank tmnt
+  const maxScore300 = tmntFullData.tmnt.max_score_300;
+
+  // get tmnt results. Waits for this tmnt's data, because the results need
+  // its max_score_300 setting. Once results are loaded for tmntId they are
+  // not refetched, so fetching with a blank tmnt's setting would keep the
+  // wrong handicap scores.
   useEffect(() => {
+    if (!tmntDataReady) return;
+
     const needTmntGames = resultsTmntId !== tmntId;
 
     const failedForThisTmntGames =
@@ -73,9 +83,11 @@ const TmntPlayerScoresPage = () => {
       resultsLoadStatus !== "loading" &&
       !failedForThisTmntGames
     ) {
-      void dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
     }
   }, [
+    tmntDataReady,
+    maxScore300,
     tmntId,
     resultsTmntId,
     resultsLoadStatus,
@@ -141,7 +153,8 @@ const TmntPlayerScoresPage = () => {
           type="button"
           className="btn btn-primary"
           onClick={() => {
-            void dispatch(fetchOneTmntGameResults(tmntId));
+            if (!tmntDataReady) return;
+            void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
           }}
         >
           Retry

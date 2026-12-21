@@ -8,6 +8,7 @@ import {
   enterRatio,
   getCalcCashersInput,
   getCashersInput,
+  getDivNumPlayers,
   getGridCancelButton,
   getLatestGridProps,
   getLatestRows,
@@ -51,7 +52,7 @@ const setupWithRows = () => {
   return {
     ...result,
     initialCashers: result.populatedRows.length,
-    numPlayers: result.tmntData.players.length,
+    numPlayers: getDivNumPlayers(result.tmntData, result.divId),
   };
 };
 
@@ -183,6 +184,7 @@ describe("Division Prize Fund web page grid callbacks", () => {
       await enterCashers(user, "999"); // clamped, with an error
       await enterRatio(user, "0", "enter"); // clamped, with an error
       expect(screen.getByTestId("dangerCashers")).not.toHaveTextContent("");
+      expect(screen.getByTestId("dangerRatio")).not.toHaveTextContent("");
 
       triggerGridDataReset();
       triggerGridCancel();
@@ -193,20 +195,42 @@ describe("Division Prize Fund web page grid callbacks", () => {
       expect(mockUseUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
     });
 
-    it("resets the applied values so later edits start from the saved state", async () => {
+    /*
+     * The page ignores a value that is the same as the last applied one. If
+     * Cancel did not reset the last applied values, entering the cancelled
+     * value again would change the input but not the grid.
+     */
+    it("applies the cancelled casher count when it is entered again", async () => {
       const { user, initialCashers, numPlayers } = setupWithRows();
-      expect(numPlayers).toBeGreaterThanOrEqual(initialCashers + 2);
+      const newCashers = initialCashers + 2;
+      expect(numPlayers).toBeGreaterThanOrEqual(newCashers);
 
-      await enterCashers(user, String(initialCashers + 2));
+      await enterCashers(user, String(newCashers));
       triggerGridCancel();
+      expect(getLatestRows()).toHaveLength(initialCashers);
 
-      // Adding one from the restored count adds exactly one row.
       mockBtDbUuid.mockClear();
-      await enterCashers(user, String(initialCashers + 1));
+      await enterCashers(user, String(newCashers));
 
-      expect(getLatestRows()).toHaveLength(initialCashers + 1);
-      expect(mockBtDbUuid).toHaveBeenCalledTimes(1);
+      expect(getLatestRows()).toHaveLength(newCashers);
+      expect(mockBtDbUuid).toHaveBeenCalledTimes(2);
       expect(queryConfirmModal()).not.toBeInTheDocument();
+    });
+
+    it("applies the cancelled ratio when it is entered again", async () => {
+      const { user, initialCashers, numPlayers } = setupWithRows();
+      expect(numPlayers).toBeGreaterThan(initialCashers);
+
+      // ratio 1 means one casher per player
+      await enterRatio(user, "1");
+      expect(getLatestRows()).toHaveLength(numPlayers);
+      triggerGridCancel();
+      expect(getLatestRows()).toHaveLength(initialCashers);
+
+      await enterRatio(user, "1");
+
+      expect(getLatestRows()).toHaveLength(numPlayers);
+      expect(getCashersInput()).toHaveValue(numPlayers);
     });
   });
 

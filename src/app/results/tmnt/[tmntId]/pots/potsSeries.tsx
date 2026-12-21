@@ -8,6 +8,7 @@ import { getLocaleConfig } from "@/lib/currency/components/utils";
 import { tgrGameKey, tmntGameResult } from "@/lib/types/resultsTypes";
 import { getGameNums } from "@/components/tmnts/games";
 import { calcPrizes } from "@/lib/results/calcResults";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import { hasAmount } from "./potGames";
 import { FIGURE_SPACE } from "@/lib/validation/constants";
 import "./pots.css";
@@ -92,8 +93,8 @@ const PotSeries = ({
 
   return (
     <div className="d-flex justify-content-center">
-      {/* scrolls sideways when the pot columns do not fit the page */}
-      <div className="overflow-x-auto" data-testid="pots-columns-scroll">
+      {/* scrolls both ways when the pot columns do not fit the window */}
+      <FitWindowScroll testId="pots-columns-scroll">
         <div
           className="d-flex flex-nowrap align-items-start gap-2 pb-2"
           data-testid="pot-columns-row"
@@ -103,7 +104,7 @@ const PotSeries = ({
             className="table table-sm table-striped table-hover w-auto flex-shrink-0"
             data-testid="pot-players"
           >
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th className="text-start align-middle" style={{ width: nameWidth }}>
                   Name
@@ -133,7 +134,7 @@ const PotSeries = ({
             className="table table-sm table-striped table-hover w-auto flex-shrink-0 pots-table"
             data-testid="pot-series-games"
           >
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 {gameNums.map((gameNum) => (
                   <th
@@ -164,7 +165,7 @@ const PotSeries = ({
             className="table table-sm table-striped table-hover w-auto flex-shrink-0"
             data-testid="pot-series-totals"
           >
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th className="text-center align-middle" style={{ width: totalWidth }}>
                   Total
@@ -182,12 +183,13 @@ const PotSeries = ({
             </tbody>
           </table>
 
-          {/* prizes table */}
+          {/* prizes table. d-block + align-self-stretch: makes this table as tall as the other
+              tables, so its sticky header stays in view after the last prize */}
           <table
-            className="table table-sm table-striped table-hover w-auto flex-shrink-0"
+            className="table table-sm table-striped table-hover w-auto flex-shrink-0 d-block align-self-stretch"
             data-testid="pot-payouts"
           >
-            <thead>
+            <thead style={{ display: "block", position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th
                   className="text-end align-middle pe-3"
@@ -200,7 +202,10 @@ const PotSeries = ({
             <tbody className="table-group-divider small">
               {paidPrizes.map((prize, index) => (
                 <tr key={`payout-${String(index)}`}>
-                  <td className="text-end align-middle text-success pe-3">
+                  <td
+                    className="text-end align-middle text-success pe-3"
+                    style={{ width: payoutWidth }}
+                  >
                     {formatValueSymbSep2Dec(prize.toString(), localConfig)}
                   </td>
                 </tr>
@@ -208,7 +213,7 @@ const PotSeries = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </FitWindowScroll>
     </div>
   );
 };

@@ -8,7 +8,7 @@ import { tmntGameResult } from "@/lib/types/resultsTypes";
  */
 export const calcNumGames = (tmntResults: tmntGameResult[]): number => {
   if (!tmntResults || tmntResults.length === 0) return 0;
-
+  
   return Object.keys(tmntResults[0]).filter((key) => /^Game \d+$/.test(key))
     .length;
 };

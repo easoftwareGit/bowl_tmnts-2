@@ -22,6 +22,18 @@ import {
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { cloneDeep } from "lodash";
 
+// mockTmntFullData has 10 players, but only players 1-8 are entered in the
+// brackets. Players 9 and 10 have no bracket entries.
+const brktPlayerIds = new Set(
+  mockTmntFullData.brktEntries.map((entry) => entry.player_id),
+);
+const brktPlayers = mockTmntFullData.players.filter((player) =>
+  brktPlayerIds.has(player.id),
+);
+const nonBrktPlayers = mockTmntFullData.players.filter(
+  (player) => !brktPlayerIds.has(player.id),
+);
+
 describe("BracketList constructor", () => {
 
   describe("no different gameNumbers, no byePlayer, no initialData", () => {
@@ -81,6 +93,11 @@ describe("BracketList constructor", () => {
   });
 
   describe("passed different gameNumbers, byePlayer, passed initialData", () => {
+
+    it("mock tournament has 10 players, 8 of them in brackets", () => {
+      expect(mockTmntFullData.players).toHaveLength(10);
+      expect(brktPlayers).toHaveLength(8);
+    });
     
     it("should return the bracketList with byePlayer and a filled list of brackets", () => {
       const byePlayer = createByePlayer(squadId1);        
@@ -216,10 +233,11 @@ describe("BracketList constructor", () => {
 
       expect(brktList.playersMap).not.toBeNull();
 
-      // mock TmntFullData has 8 players in it, all in brackets
-      expect(brktList.playersMap?.size).toBe(mockTmntFullData.players.length);
+      // only the 8 players with bracket entries are in the players map
+      expect(brktList.playersMap?.size).toBe(brktPlayers.length);
+      expect(brktList.playersMap?.size).toBe(8);
 
-      mockTmntFullData.players.forEach((player) => {
+      brktPlayers.forEach((player) => {
         expect(brktList.playersMap?.has(player.id)).toBe(true);
         const playerInfo = brktList.playersMap?.get(player.id);
         expect(playerInfo?.first_name).toBe(player.first_name);
@@ -251,10 +269,11 @@ describe("BracketList constructor", () => {
 
       expect(brktList.playersMap).not.toBeNull();
 
-      // mock TmntFullData has 8 players in it, all in brackets
-      expect(brktList.playersMap?.size).toBe(mockTmntFullData.players.length);
+      // only the 8 players with bracket entries are in the players map
+      expect(brktList.playersMap?.size).toBe(brktPlayers.length);
+      expect(brktList.playersMap?.size).toBe(8);
 
-      mockTmntFullData.players.forEach((player) => {
+      brktPlayers.forEach((player) => {
         expect(brktList.playersMap?.has(player.id)).toBe(true);
         const playerInfo = brktList.playersMap?.get(player.id);
         expect(playerInfo?.first_name).toBe(player.first_name);
@@ -263,6 +282,27 @@ describe("BracketList constructor", () => {
         expect(playerInfo?.bracketIds).toHaveLength(8);
         expect(playerInfo?.bracketIds).toContain(oneBrktId9);
         expect(playerInfo?.bracketIds).toContain(oneBrktId16);
+      });
+    });
+
+    it("should not add players without bracket entries to the players map", () => {
+      const initData: brktListInitialDataType = {
+        tmntFullData: mockTmntFullData,
+        divId: divId1,
+      };
+      const brktList = new BracketList(
+        brktId1,
+        2,
+        3,
+        undefined,
+        undefined,
+        initData,
+      );
+
+      // players 9 and 10
+      expect(nonBrktPlayers).toHaveLength(2);
+      nonBrktPlayers.forEach((player) => {
+        expect(brktList.playersMap?.has(player.id)).toBe(false);
       });
     });
 
@@ -363,4 +403,60 @@ describe("BracketList constructor", () => {
       ).toThrow("Initial data - bracket not found.");
     });
   });  
+
+  describe("maxScore300 from initial data", () => {
+    it.each([true, false])(
+      "sets maxScore300 to %s when max_score_300 is %s",
+      (maxScore300) => {
+        const tmntFullData = cloneDeep(mockTmntFullData);
+        tmntFullData.tmnt.max_score_300 = maxScore300;
+
+        const brktList = new BracketList(
+          brktId1,
+          2,
+          3,
+          undefined,
+          undefined,
+          { tmntFullData, divId: divId1 },
+        );
+
+        expect(brktList.maxScore300).toBe(maxScore300);
+      },
+    );
+
+    it.each([true, false])(
+      "sets maxScore300 to %s even when there are no individual brackets",
+      (maxScore300) => {
+        const tmntFullData = cloneDeep(mockTmntFullData);
+        tmntFullData.tmnt.max_score_300 = maxScore300;
+        tmntFullData.oneBrkts = [];
+
+        const brktList = new BracketList(
+          brktId1,
+          2,
+          3,
+          undefined,
+          undefined,
+          { tmntFullData, divId: divId1 },
+        );
+
+        expect(brktList.maxScore300).toBe(maxScore300);
+        expect(brktList.brackets).toHaveLength(0);
+      },
+    );
+
+    it("leaves maxScore300 undefined when initialData is null", () => {
+      const brktList = new BracketList(
+        brktId1,
+        2,
+        3,
+        undefined,
+        undefined,
+        null,
+      );
+
+      expect(brktList.maxScore300).toBeUndefined();
+    });
+  });
+  
 });

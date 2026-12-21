@@ -14,6 +14,7 @@ import {
   getOneTmntGameResultsStale,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
 import { fullName, getBrktOrElimName } from "@/lib/getName";
 import { getBrktListRecordsWithResults } from "@/redux/features/tmntFullData/brktListRecordsSelector";
@@ -71,8 +72,18 @@ const OneBrktPage = () => {
     retry: retryTmnt,
   } = useTmntFullData(tmntId);
 
-  // get tmnt results 
+  // the tmnt data is loaded, and it is for this route's tmnt
+  const tmntDataReady = hasTmntData && tmntFullData.tmnt.id === tmntId;
+  // only read when tmntDataReady; before that tmntFullData is a blank tmnt
+  const maxScore300 = tmntFullData.tmnt.max_score_300;
+
+  // get tmnt results. Waits for this tmnt's data, because the results need
+  // its max_score_300 setting. Once results are loaded for tmntId they are
+  // not refetched (unless stale), so fetching with a blank tmnt's setting
+  // would keep the wrong handicap scores.
   useEffect(() => {
+    if (!tmntDataReady) return;
+
     // stale: scores were saved since the results were loaded
     const needTmntGames = resultsTmntId !== tmntId || resultsStale;
 
@@ -84,9 +95,11 @@ const OneBrktPage = () => {
       resultsLoadStatus !== "loading" &&
       (!failedForThisTmntGames || resultsStale)
     ) {
-      void dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
     }
   }, [
+    tmntDataReady,
+    maxScore300,
     tmntId,
     resultsTmntId,
     resultsLoadStatus,
@@ -152,7 +165,8 @@ const OneBrktPage = () => {
           type="button"
           className="btn btn-primary"
           onClick={() => {
-            void dispatch(fetchOneTmntGameResults(tmntId));
+            if (!tmntDataReady) return;
+            void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
           }}
         >
           Retry
@@ -765,45 +779,49 @@ const OneBrktPage = () => {
               </Link>
             </div>
 
-            {/* the bracket */}
-            <div className="row gx-0">
+            {/* the bracket. Its text and border lines cannot wrap, so it scrolls
+                both ways when it does not fit the window. flex-nowrap: a
+                Bootstrap row would otherwise wrap the columns onto new lines */}
+            <FitWindowScroll testId="brkt-scroll">
+              <div className="row gx-0 flex-nowrap">
 
-              {/* game 1 matches */}
-              <div
-                data-testid="brkt-column"
-                className="one-brkt-game-column"
-                style={{ width: brktMatchColWidth }}
-              >
-                {game1Matches()}
-              </div>
+                {/* game 1 matches */}
+                <div
+                  data-testid="brkt-column"
+                  className="one-brkt-game-column"
+                  style={{ width: brktMatchColWidth }}
+                >
+                  {game1Matches()}
+                </div>
 
-              {/* game 2 matches */}
-              <div
-                data-testid="brkt-column"
-                className="one-brkt-game-column"
-                style={{ width: brktMatchColWidth }}
-              >
-                {game2Matches()}
-              </div>
+                {/* game 2 matches */}
+                <div
+                  data-testid="brkt-column"
+                  className="one-brkt-game-column"
+                  style={{ width: brktMatchColWidth }}
+                >
+                  {game2Matches()}
+                </div>
 
-              {/* game 3 match */}
-              <div
-                data-testid="brkt-column"
-                className="one-brkt-game-column"
-                style={{ width: brktMatchColWidth }}
-              >
-                {game3Match()}
-              </div>
+                {/* game 3 match */}
+                <div
+                  data-testid="brkt-column"
+                  className="one-brkt-game-column"
+                  style={{ width: brktMatchColWidth }}
+                >
+                  {game3Match()}
+                </div>
 
-              {/* winner */}
-              <div
-                data-testid="brkt-column"
-                className="one-brkt-game-column"
-                style={{ width: brktMatchColWidth }}
-              >
-                {winner()}
+                {/* winner */}
+                <div
+                  data-testid="brkt-column"
+                  className="one-brkt-game-column"
+                  style={{ width: brktMatchColWidth }}
+                >
+                  {winner()}
+                </div>
               </div>
-            </div>
+            </FitWindowScroll>
           </div>
         </div>
       </div>

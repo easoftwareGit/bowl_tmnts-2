@@ -1,6 +1,6 @@
-// src/app/results/tmnt/[tmntId]/pots/layout.tsx
+// src/app/results/layout.tsx
 //
-// Sets the browser tab and history title for the pots page:
+// Sets the browser tab and history title for the tournament results page:
 // "Bowl Tmnts DB | Select tournament for results".
 // Must stay a server component (no "use client"): metadata only works there.
 import type { Metadata } from "next";

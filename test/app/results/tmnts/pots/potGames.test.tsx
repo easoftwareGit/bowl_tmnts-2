@@ -4,7 +4,7 @@ import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { cloneDeep } from "lodash";
-import PotGames from "@/app/results/tmnt/[tmntId]/pots/potGames";
+import PotGames, { hasAmount } from "@/app/results/tmnt/[tmntId]/pots/potGames";
 import PlayerNameWithScore from "@/app/results/tmnt/[tmntId]/pots/playerNameWithScore";
 import { missingDataError } from "@/app/results/tmnt/[tmntId]/brackets/player/[playerId]/playerBrktData";
 import { potGameResults, potResultsRowType } from "@/lib/results/pots/potResults";
@@ -64,16 +64,23 @@ describe("PotGames", () => {
   const makeRow = (
     player_id: string,
     score: number,
-    hdcp: number
+    hdcp: number,
+    gameNum = 1
   ): potResultsRowType =>
     ({
       player_id,
+      div_id: pot.div_id,
+      gameNum,
       score,
       hdcp,
       scoreWithHdcp: score + hdcp,
     } as potResultsRowType);
 
-  const makePotPf = (id: string, pot_id: string, amount: number): potPfType =>
+  const makePotPf = (
+    id: string,
+    pot_id: string,
+    amount: number | null
+  ): potPfType =>
     ({ id, pot_id, amount } as potPfType);
 
   // sets hdcp_per on the div used by the pot
@@ -120,8 +127,8 @@ describe("PotGames", () => {
 
     gameResults = [
       { gameNum: 1, rows: [makeRow(p1, 220, 15), makeRow(p2, 200, 20)] },
-      { gameNum: 2, rows: [makeRow(p2, 210, 20)] },
-      { gameNum: 3, rows: [makeRow(p1, 230, 15), makeRow(p2, 180, 20)] },
+      { gameNum: 2, rows: [makeRow(p2, 210, 20, 2)] },
+      { gameNum: 3, rows: [makeRow(p1, 230, 15, 3), makeRow(p2, 180, 20, 3)] },
     ] as gameResultsType;
 
     mockPotGameResults.mockReturnValue(gameResults);
@@ -191,14 +198,47 @@ describe("PotGames", () => {
       });
       expectError("No pot prize fund");
     });
+
+    it("returns an error when a prize fund for the pot has no amount", () => {
+      renderPotGames({
+        potPfs: [...potPfs, makePotPf("ppf_test_null", pot.id, null)],
+      });
+      expectError("Pot prize fund has no amount");
+    });
+
+    it("ignores a prize fund with no amount for another pot", () => {
+      renderPotGames({
+        potPfs: [...potPfs, makePotPf("ppf_test_null", otherPot.id, null)],
+      });
+      expect(mockMissingDataError).not.toHaveBeenCalled();
+      expect(screen.getByTestId("pot-payouts")).toBeInTheDocument();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("hasAmount", () => {
+    it("returns true when the prize fund has an amount", () => {
+      expect(hasAmount(makePotPf("ppf_test", pot.id, 100))).toBe(true);
+    });
+
+    it("returns true when the amount is 0", () => {
+      expect(hasAmount(makePotPf("ppf_test", pot.id, 0))).toBe(true);
+    });
+
+    it("returns false when the amount is null", () => {
+      expect(hasAmount(makePotPf("ppf_test", pot.id, null))).toBe(false);
+    });
   });
 
   // -------------------------------------------------------------------------
   describe("render layout", () => {
-    it("renders the scroll container and the columns row", () => {
+    it("renders the columns row inside a box that scrolls both ways", () => {
       renderPotGames();
-      expect(screen.getByTestId("pots-columns-scroll")).toHaveClass("overflow-x-auto");
-      expect(screen.getByTestId("pot-columns-row")).toHaveClass(
+      const scrollBox = screen.getByTestId("pots-columns-scroll");
+      const columnsRow = screen.getByTestId("pot-columns-row");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(columnsRow);
+      expect(columnsRow).toHaveClass(
         "d-flex",
         "flex-nowrap",
         "align-items-start"
@@ -221,11 +261,54 @@ describe("PotGames", () => {
   });
 
   // -------------------------------------------------------------------------
-  describe("render payout table", () => {
-    // the payout table is always the first table
-    const getPayoutTable = () => screen.getAllByRole("table")[0];
+  // jsdom does no layout, so these check the styles that make the headers
+  // stick, not the scrolling itself
+  describe("sticky headers", () => {
+    // the thead is the first rowgroup in a table
+    const getThead = (tableTestId: string) =>
+      within(screen.getByTestId(tableTestId)).getAllByRole("rowgroup")[0];
 
-    it("renders the 'Game $' header with an 90px width", () => {
+    it("makes the 'Game $' header sticky", () => {
+      renderPotGames();
+      expect(getThead("pot-payouts")).toHaveStyle({
+        position: "sticky",
+        top: "0px",
+        zIndex: "1",
+      });
+    });
+
+    it("makes the header of every game table sticky", () => {
+      renderPotGames();
+      gameResults.forEach(({ gameNum }) => {
+        expect(getThead(`pot-game-${gameNum}`)).toHaveStyle({
+          position: "sticky",
+          top: "0px",
+          zIndex: "1",
+        });
+      });
+    });
+
+    // all three are needed to keep 'Game $' in view after the last prize
+    it("makes the payout table as tall as the game tables", () => {
+      renderPotGames();
+      expect(screen.getByTestId("pot-payouts")).toHaveClass(
+        "d-block",
+        "align-self-stretch"
+      );
+      expect(getThead("pot-payouts")).toHaveStyle({ display: "block" });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("render payout table", () => {
+    const getPayoutTable = () => screen.getByTestId("pot-payouts");
+
+    it("is the first table", () => {
+      renderPotGames();
+      expect(screen.getAllByRole("table")[0]).toBe(getPayoutTable());
+    });
+
+    it("renders the 'Game $' header with a 90px width", () => {
       renderPotGames();
       const header = screen.getByRole("columnheader", { name: "Game $" });
       expect(header).toHaveStyle({ width: "90px" });
@@ -240,6 +323,16 @@ describe("PotGames", () => {
       expect(cells[1]).toHaveTextContent("$500.00");
       expect(cells[2]).toHaveTextContent("$250.00");
       expect(within(getPayoutTable()).queryByText("$777.00")).not.toBeInTheDocument();
+    });
+
+    // the header and body do not size their columns together (d-block),
+    // so the cells need the same width as the header
+    it("renders the payout cells with the same width as the header", () => {
+      renderPotGames();
+      const cells = within(getPayoutTable()).getAllByRole("cell");
+      cells.forEach((cell) => {
+        expect(cell).toHaveStyle({ width: "90px" });
+      });
     });
 
     it("styles the payout amounts as success text", () => {
@@ -317,20 +410,28 @@ describe("PotGames", () => {
       });
     });
 
-    it("uses 240px wide game cells when the div has a handicap", () => {
+    it("uses 240px wide game headers and cells when the div has a handicap", () => {
       setPotDivHdcp(0.9);
       renderPotGames();
-      const cells = within(screen.getByTestId("pot-game-1")).getAllByRole("cell");
+      const table = screen.getByTestId("pot-game-1");
+      expect(
+        within(table).getByRole("columnheader", { name: "Game 1" })
+      ).toHaveStyle({ width: "240px" });
+      const cells = within(table).getAllByRole("cell");
       cells.forEach((cell) => {
         expect(cell).toHaveStyle({ width: "240px" });
         expect(cell).toHaveClass("align-middle");
       });
     });
 
-    it("uses 180px wide game cells when the div is scratch", () => {
+    it("uses 180px wide game headers and cells when the div is scratch", () => {
       setPotDivHdcp(0);
       renderPotGames();
-      const cells = within(screen.getByTestId("pot-game-1")).getAllByRole("cell");
+      const table = screen.getByTestId("pot-game-1");
+      expect(
+        within(table).getByRole("columnheader", { name: "Game 1" })
+      ).toHaveStyle({ width: "180px" });
+      const cells = within(table).getAllByRole("cell");
       cells.forEach((cell) => {
         expect(cell).toHaveStyle({ width: "180px" });
       });
@@ -345,3 +446,4 @@ describe("PotGames", () => {
     });
   });
 });
+

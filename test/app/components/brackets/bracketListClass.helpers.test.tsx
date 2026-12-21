@@ -25,8 +25,7 @@ import {
   oneBrktId8,
   playerId1,
   playerId2,
-  playerId3,
-  playerId5,
+  playerId3,  
   playerId8,
   squadId1,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";

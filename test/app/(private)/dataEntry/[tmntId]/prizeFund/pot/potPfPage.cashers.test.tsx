@@ -23,6 +23,7 @@ import type { prizeFundEntryRow } from "@/lib/types/types";
 import {
   mockTmntFullData,
   potId1,
+  potId2,
 } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 const queryConfirmModal = () =>
@@ -31,10 +32,25 @@ const queryConfirmModal = () =>
 const findConfirmModal = () =>
   screen.findByRole("dialog", { name: "confirm-modal" });
 
-const getPotPlayerCount = (): number =>
+/** Number of players entered in a pot. */
+const getPotPlayerCount = (potId: string): number =>
   mockTmntFullData.potEntries.filter(
-    (entry) => entry.pot_id === potId1,
+    (entry) => entry.pot_id === potId,
   ).length;
+
+/**
+ * The mock tournament with only numPlayers players entered in potId2.
+ * The other pots keep their players, which must not change the limit.
+ */
+const tmntDataWithPot2Players = (numPlayers: number) => ({
+  ...mockTmntFullData,
+  potEntries: [
+    ...mockTmntFullData.potEntries
+      .filter((entry) => entry.pot_id === potId2)
+      .slice(0, numPlayers),
+    ...mockTmntFullData.potEntries.filter((entry) => entry.pot_id !== potId2),
+  ],
+});
 
 /** The error shown when the entered casher count is out of range. */
 const cashersRangeError = (numPlayers: number): string =>
@@ -107,7 +123,7 @@ describe("Pot Prize Fund web page cashers input", () => {
       const { user } = setupEmpty();
 
       // Precondition: enough players for 3 cashers.
-      expect(getPotPlayerCount()).toBeGreaterThanOrEqual(3);
+      expect(getPotPlayerCount(potId1)).toBeGreaterThanOrEqual(3);
 
       await user.clear(getCashersInput());
       await user.type(getCashersInput(), "3");
@@ -124,17 +140,23 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
   });
 
+  /*
+   * These tests use pot 2, which has more than one saved prize fund in the
+   * mock data. Pot 1 has only one, so its cashers cannot be reduced.
+   */
   describe("when there are existing prize fund rows", () => {
+    const setupWithRows = () => setup({ potId: potId2 });
+
     /*************
      * Rendering *
      *************/
 
     it("limits the input's max attribute to the number of pot players", () => {
-      setup();
+      setupWithRows();
 
       expect(getCashersInput()).toHaveAttribute(
         "max",
-        String(getPotPlayerCount()),
+        String(getPotPlayerCount(potId2)),
       );
     });
 
@@ -143,7 +165,7 @@ describe("Pot Prize Fund web page cashers input", () => {
      **********/
 
     it("updates the cashers input when its value changes", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const cashersInput = getCashersInput();
@@ -162,7 +184,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("ignores invalid non-digit input", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const cashersInput = getCashersInput();
@@ -184,7 +206,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("arms the unsaved changes guard when the cashers input changes", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const cashersInput = getCashersInput();
@@ -202,7 +224,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("does nothing when the entered value equals the current casher count", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const cashersInput = getCashersInput();
@@ -224,11 +246,11 @@ describe("Pot Prize Fund web page cashers input", () => {
      *****************/
 
     it("adds rows on blur when the cashers value increases", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const newCashers = initialCashers + 2;
-      expect(getPotPlayerCount()).toBeGreaterThanOrEqual(newCashers);
+      expect(getPotPlayerCount(potId2)).toBeGreaterThanOrEqual(newCashers);
 
       const cashersInput = getCashersInput();
 
@@ -255,14 +277,14 @@ describe("Pot Prize Fund web page cashers input", () => {
       expect(addedRows).toEqual([
         expect.objectContaining({
           id: expect.stringMatching(/^ppf_/),
-          parent_id: potId1,
+          parent_id: potId2,
           position: initialCashers + 1,
           amount: 0,
           percentage: 0,
         }),
         expect.objectContaining({
           id: expect.stringMatching(/^ppf_/),
-          parent_id: potId1,
+          parent_id: potId2,
           position: initialCashers + 2,
           amount: 0,
           percentage: 0,
@@ -274,11 +296,11 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("adds rows when Enter is pressed and the cashers value increases", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const newCashers = initialCashers + 2;
-      expect(getPotPlayerCount()).toBeGreaterThanOrEqual(newCashers);
+      expect(getPotPlayerCount(potId2)).toBeGreaterThanOrEqual(newCashers);
 
       const cashersInput = getCashersInput();
 
@@ -300,7 +322,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("preserves unsaved grid edits when adding cashers", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialRows = getLatestRows();
 
@@ -343,7 +365,7 @@ describe("Pot Prize Fund web page cashers input", () => {
        */
       expect(getLatestRows().at(-1)).toEqual(
         expect.objectContaining({
-          parent_id: potId1,
+          parent_id: potId2,
           position: editedRows.length + 1,
           amount: 0,
           percentage: 0,
@@ -352,11 +374,11 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("applies the typed value when focus moves to a grid button other than Cancel", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const newCashers = initialCashers + 1;
-      expect(getPotPlayerCount()).toBeGreaterThanOrEqual(newCashers);
+      expect(getPotPlayerCount(potId2)).toBeGreaterThanOrEqual(newCashers);
 
       await user.clear(getCashersInput());
       await user.type(getCashersInput(), String(newCashers));
@@ -371,7 +393,7 @@ describe("Pot Prize Fund web page cashers input", () => {
      *******************/
 
     it("opens a confirmation dialog on blur when the cashers value decreases", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -406,7 +428,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("opens a confirmation dialog when Enter decreases the cashers value", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -428,7 +450,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("arms the unsaved changes guard when a removal is confirmed", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       expect(getLatestRows().length).toBeGreaterThan(1);
 
@@ -441,7 +463,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("removes rows when the confirmation Yes button is clicked", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -469,14 +491,35 @@ describe("Pot Prize Fund web page cashers input", () => {
 
       expect(getLatestRows()).toEqual([
         expect.objectContaining({
-          parent_id: potId1,
+          parent_id: potId2,
           position: 1,
         }),
       ]);
     });
 
+    it("adds the rows back when the original count is entered after a removal", async () => {
+      const { user } = setupWithRows();
+
+      const initialCashers = getLatestRows().length;
+      expect(initialCashers).toBeGreaterThan(1);
+
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), "1");
+      await user.tab();
+      await confirmRemoveCashers(user);
+      expect(getLatestRows()).toHaveLength(1);
+
+      // If Yes did not save the confirmed count, the page would treat the
+      // original count as already applied and leave one row in the grid.
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), String(initialCashers));
+      await user.tab();
+
+      expect(getLatestRows()).toHaveLength(initialCashers);
+    });
+
     it("preserves unsaved grid edits before removing cashers", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       expect(getLatestRows().length).toBeGreaterThan(1);
 
@@ -503,7 +546,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("keeps the existing rows and restores the input when the confirmation No button is clicked", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -535,7 +578,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("can try the same reduction again after clicking No", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -563,7 +606,7 @@ describe("Pot Prize Fund web page cashers input", () => {
      *******************************/
 
     it("changes values below the minimum to 1 when Enter is pressed", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -591,7 +634,7 @@ describe("Pot Prize Fund web page cashers input", () => {
       ).toBeInTheDocument();
 
       expect(getCashersError()).toHaveTextContent(
-        cashersRangeError(getPotPlayerCount()),
+        cashersRangeError(getPotPlayerCount(potId2)),
       );
 
       /*
@@ -610,7 +653,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("changes values below the minimum to 1 on blur after removal is confirmed", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -650,7 +693,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("clears the range error when No is clicked", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -660,7 +703,7 @@ describe("Pot Prize Fund web page cashers input", () => {
       await user.tab();
 
       expect(getCashersError()).toHaveTextContent(
-        cashersRangeError(getPotPlayerCount()),
+        cashersRangeError(getPotPlayerCount(potId2)),
       );
 
       await cancelRemoveCashers(user);
@@ -670,7 +713,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("applies the minimum when the input is cleared and left blank", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -693,10 +736,10 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("changes values above the maximum to the number of pot players when Enter is pressed", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
-      const expectedCashers = getPotPlayerCount();
+      const expectedCashers = getPotPlayerCount(potId2);
       const cashersInput = getCashersInput();
 
       await user.clear(cashersInput);
@@ -725,10 +768,10 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("changes values above the maximum to the number of pot players on blur", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
-      const maxCashers = getPotPlayerCount();
+      const maxCashers = getPotPlayerCount(potId2);
       const cashersInput = getCashersInput();
 
       await waitFor(() => {
@@ -752,7 +795,7 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("clears the range error when the user types again", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       await user.clear(getCashersInput());
       await user.type(getCashersInput(), "999");
@@ -765,56 +808,61 @@ describe("Pot Prize Fund web page cashers input", () => {
       expect(getCashersError()).toBeEmptyDOMElement();
     });
 
-    it("does not add more cashers than the number of entries for the current pot", async () => {
-      const { user } = setup();
-
-      const maxCashers = getPotPlayerCount();
-      const cashersInput = getCashersInput();
-
-      await user.clear(cashersInput);
-      await user.type(cashersInput, (maxCashers + 10).toString());
-      await user.tab();
-
-      await waitFor(() => {
-        expect(cashersInput).toHaveValue(maxCashers);
+    it("uses only entries belonging to the current pot when determining the maximum cashers", async () => {
+      // every pot in the mock data has the same number of players, so give
+      // this pot one less to tell it apart from the others
+      const numPlayers = getPotPlayerCount(potId2) - 1;
+      const { user } = setup({
+        potId: potId2,
+        tmntData: tmntDataWithPot2Players(numPlayers),
       });
 
-      expect(getLatestRows()).toHaveLength(maxCashers);
-    });
+      expect(getPotPlayerCount(potId1)).not.toBe(numPlayers);
+      expect(getCashersInput()).toHaveAttribute("max", String(numPlayers));
 
-    it("uses only entries belonging to the current pot when determining the maximum cashers", async () => {
-      const { user } = setup();
-
-      const currentPotEntries = mockTmntFullData.potEntries.filter(
-        (entry) => entry.pot_id === potId1,
-      );
-
-      const otherPotEntries = mockTmntFullData.potEntries.filter(
-        (entry) => entry.pot_id !== potId1,
-      );
-
-      // the mock data must include entries for other pots for this test to mean anything
-      expect(otherPotEntries.length).toBeGreaterThan(0);
-
-      const cashersInput = getCashersInput();
-
-      await user.clear(cashersInput);
-      await user.type(cashersInput, "999");
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), "999");
       await user.keyboard("{Enter}");
 
-      await waitFor(() => {
-        expect(cashersInput).toHaveValue(currentPotEntries.length);
-      });
-
-      expect(getLatestRows()).toHaveLength(currentPotEntries.length);
+      expect(getCashersInput()).toHaveValue(numPlayers);
+      expect(getLatestRows()).toHaveLength(numPlayers);
+      expect(getCashersError()).toHaveTextContent(
+        cashersRangeError(numPlayers),
+      );
     });
+
+    it.each([0, 1])(
+      "limits cashers to 1 when the pot has %p players",
+      async (numPlayers) => {
+        const { user } = setup({
+          potId: potId2,
+          tmntData: tmntDataWithPot2Players(numPlayers),
+        });
+        const initialCashers = getLatestRows().length;
+        expect(initialCashers).toBeGreaterThan(1); // mock data precondition
+
+        expect(getCashersInput()).toHaveAttribute("max", "1");
+
+        await user.clear(getCashersInput());
+        await user.type(getCashersInput(), "5");
+        await user.tab();
+
+        expect(getCashersError()).toHaveTextContent(cashersRangeError(1));
+        expect(
+          screen.getByText(
+            `Do you want to remove ${initialCashers - 1} cashers? ` +
+              `Going from ${initialCashers} cashers to 1 cashers.`,
+          ),
+        ).toBeInTheDocument();
+      },
+    );
 
     /***********************
      * Grid Cancel button *
      ***********************/
 
     it("discards a typed reduction when the grid's Cancel button is clicked", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);
@@ -832,11 +880,11 @@ describe("Pot Prize Fund web page cashers input", () => {
     });
 
     it("removes added cashers when the grid's Cancel button is clicked", async () => {
-      const { user } = setup();
+      const { user } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       const newCashers = initialCashers + 1;
-      expect(getPotPlayerCount()).toBeGreaterThanOrEqual(newCashers);
+      expect(getPotPlayerCount(potId2)).toBeGreaterThanOrEqual(newCashers);
 
       await user.clear(getCashersInput());
       await user.type(getCashersInput(), String(newCashers));
@@ -849,8 +897,29 @@ describe("Pot Prize Fund web page cashers input", () => {
       expect(getCashersInput()).toHaveValue(initialCashers);
     });
 
+    it("applies the cancelled count when it is entered again", async () => {
+      const { user } = setupWithRows();
+
+      const newCashers = getLatestRows().length + 1;
+      expect(getPotPlayerCount(potId2)).toBeGreaterThanOrEqual(newCashers);
+
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), String(newCashers));
+      await user.keyboard("{Enter}");
+      await user.click(getGridCancelButton());
+      expect(getLatestRows()).toHaveLength(newCashers - 1);
+
+      // If Cancel did not reset the last applied count, the page would treat
+      // this count as already applied and not add the row.
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), String(newCashers));
+      await user.keyboard("{Enter}");
+
+      expect(getLatestRows()).toHaveLength(newCashers);
+    });
+
     it("restores removed cashers when the grid's Cancel button is clicked", async () => {
-      const { user, populatedRows } = setup();
+      const { user, populatedRows } = setupWithRows();
 
       const initialCashers = getLatestRows().length;
       expect(initialCashers).toBeGreaterThan(1);

@@ -9,6 +9,7 @@ import {
   getCalcCashersInput,
   getCashersError,
   getCashersInput,
+  getDivNumPlayers,
   getDivPrizeFund,
   getLatestGridProps,
   getLatestRows,
@@ -22,6 +23,8 @@ import {
   standardBeforeEach,
 } from "./divPfPage.testSetup";
 import {
+  divId1,
+  divId2,
   mockDivPfs,
   mockTmntFullData,
 } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -32,6 +35,9 @@ import {
  *   route tournament AND the route division is one of its divisions.
  * It converts the route division's prize funds, populates the grid rows,
  * and sets cashers / ratio / calculated cashers.
+ *
+ * The player count is the number of players entered in the route division,
+ * not the number of players in the tournament.
  *
  * dataEntry/[tmntId]/layout.tsx loads the tournament and renders the page
  * only after it has loaded, so in the app tmntData is always the route
@@ -67,21 +73,37 @@ const otherTmntData = () => ({
 });
 
 /**
- * The route tournament with a second division, otherDivId, added.
- * The page shows "Division not found" for a divId that is not one of the
- * tournament's divisions, so routing to otherDivId needs this.
+ * The route tournament, with one less player and a smaller prize fund in
+ * divId2.
+ *
+ * In mockTmntFullData both divisions have the same number of players and the
+ * same prize fund, so a page that used the wrong division would still show
+ * the correct values. Here the two divisions differ.
  */
-const tmntDataWithOtherDiv = () => ({
-  ...mockTmntFullData,
-  divs: [
-    ...mockTmntFullData.divs,
-    {
-      ...mockTmntFullData.divs[0],
-      id: otherDivId,
-      div_name: "Other Division",
-    },
-  ],
-});
+const tmntDataWithUnevenDivs = () => {
+  const removedEntry = mockTmntFullData.divEntries.find(
+    (entry) => entry.div_id === divId2,
+  );
+
+  return {
+    ...mockTmntFullData,
+    divEntries: mockTmntFullData.divEntries.filter(
+      (entry) => entry !== removedEntry,
+    ),
+    moneys: mockTmntFullData.moneys.map((money) =>
+      money.div_id === divId2 &&
+      money.category === "PRIZEFUND" &&
+      money.pot_id === null &&
+      money.brkt_id === null &&
+      money.elim_id === null
+        ? { ...money, amount: (money.amount ?? 0) - 57 }
+        : money,
+    ),
+  };
+};
+
+/** The route tournament before any players are entered in a division. */
+const tmntDataWithoutEntries = () => ({ ...mockTmntFullData, divEntries: [] });
 
 const ratioValue = (numPlayers: number, cashers: number): number =>
   Number((numPlayers / cashers).toFixed(2));
@@ -113,11 +135,12 @@ describe("Division Prize Fund web page initialization", () => {
     });
 
     it("uses only the route division's prize funds", () => {
-      const allDivPfs = [...mockDivPfs, ...otherDivPfs];
+      const { currentDivPfs, divId } = setup();
 
-      const { currentDivPfs, divId } = setup({ divPfs: allDivPfs });
+      // mock data preconditions: prize funds for this division and another one
+      expect(currentDivPfs.length).toBeGreaterThan(0);
+      expect(mockDivPfs.length).toBeGreaterThan(currentDivPfs.length);
 
-      expect(currentDivPfs.length).toBeGreaterThan(0); // mock data precondition
       expect(mockDivPfsToPrizeFunds).toHaveBeenCalledWith(currentDivPfs);
       expect(
         mockDivPfsToPrizeFunds.mock.calls[0][0].every(
@@ -128,20 +151,21 @@ describe("Division Prize Fund web page initialization", () => {
     });
 
     it("uses the division in the route", () => {
-      const { tmntData } = setup({
-        divId: otherDivId,
-        tmntData: tmntDataWithOtherDiv(),
-        divPfs: [...mockDivPfs, ...otherDivPfs],
+      const { tmntData, currentDivPfs, prizeFunds, populatedRows } = setup({
+        divId: divId2,
+        tmntData: tmntDataWithUnevenDivs(),
       });
 
-      expect(screen.getByText("Other Division")).toBeInTheDocument();
-      expect(mockDivPfsToPrizeFunds).toHaveBeenCalledWith(otherDivPfs);
+      expect(currentDivPfs.length).toBeGreaterThan(0); // mock data precondition
+      expect(screen.getByText("Handicap")).toBeInTheDocument();
+      expect(mockDivPfsToPrizeFunds).toHaveBeenCalledWith(currentDivPfs);
       expect(mockPopulatePfRows).toHaveBeenCalledWith(
-        expect.any(Array),
-        otherDivId,
-        getDivPrizeFund(tmntData, otherDivId),
-        otherDivPfs.length,
+        prizeFunds,
+        divId2,
+        getDivPrizeFund(tmntData, divId2),
+        currentDivPfs.length,
       );
+      expect(getLatestRows()).toEqual(populatedRows);
     });
   });
 
@@ -151,9 +175,9 @@ describe("Division Prize Fund web page initialization", () => {
 
   describe("initial input values", () => {
     it("sets cashers, calculated cashers and ratio from the number of prize funds", () => {
-      const { currentDivPfs, tmntData } = setup();
+      const { currentDivPfs, tmntData, divId } = setup();
       const numCashers = currentDivPfs.length;
-      const numPlayers = tmntData.players.length;
+      const numPlayers = getDivNumPlayers(tmntData, divId);
       expect(numCashers).toBeGreaterThan(0); // mock data precondition
 
       expect(getCashersInput()).toHaveValue(numCashers);
@@ -161,13 +185,47 @@ describe("Division Prize Fund web page initialization", () => {
       expect(getRatioInput()).toHaveValue(ratioValue(numPlayers, numCashers));
     });
 
-    it("shows the tournament player count and the division prize fund", () => {
-      const { tmntData, divPrizeFund } = setup();
+    it.each([
+      ["first", divId1],
+      ["second", divId2],
+    ])(
+      "shows the player count, ratio and prize fund of the %s division",
+      (_description, divId) => {
+        const { tmntData, divPrizeFund, currentDivPfs } = setup({
+          divId,
+          tmntData: tmntDataWithUnevenDivs(),
+        });
+        const numPlayers = getDivNumPlayers(tmntData, divId);
 
-      expect(getPlayersInput()).toHaveValue(tmntData.players.length);
-      expect(screen.getByLabelText("Prize Fund")).toHaveValue(
-        divPrizeFund.toString(),
-      );
+        expect(getPlayersInput()).toHaveValue(numPlayers);
+        expect(getRatioInput()).toHaveValue(
+          ratioValue(numPlayers, currentDivPfs.length),
+        );
+        expect(screen.getByLabelText("Prize Fund")).toHaveValue(
+          divPrizeFund.toString(),
+        );
+      },
+    );
+
+    it("counts only the division's players, not every player in the tournament", () => {
+      const { tmntData, divId } = setup();
+      const numPlayers = getDivNumPlayers(tmntData, divId);
+
+      // mock data precondition: some players are not in this division
+      expect(tmntData.players.length).toBeGreaterThan(numPlayers);
+
+      expect(getPlayersInput()).toHaveValue(numPlayers);
+    });
+
+    it("shows zero players and a zero ratio when the division has no entries", () => {
+      const { currentDivPfs } = setup({ tmntData: tmntDataWithoutEntries() });
+
+      expect(getPlayersInput()).toHaveValue(0);
+      expect(getRatioInput()).toHaveValue(0);
+
+      // cashers come from the saved prize funds, not from the player count
+      expect(getCashersInput()).toHaveValue(currentDivPfs.length);
+      expect(getCalcCashersInput()).toHaveValue(currentDivPfs.length);
     });
 
     it("starts with no errors and no confirmation dialog", () => {
@@ -299,10 +357,17 @@ describe("Division Prize Fund web page initialization", () => {
 
   describe("runs only once", () => {
     it("keeps the user's edits when the Redux prize funds change later", async () => {
-      const { user, rerenderWithState, divPfs, tmntData, populatedRows } =
-        setup();
+      const {
+        user,
+        rerenderWithState,
+        divPfs,
+        divId,
+        tmntData,
+        populatedRows,
+      } = setup();
       const initialCashers = populatedRows.length;
-      expect(tmntData.players.length).toBeGreaterThan(initialCashers);
+      // mock data precondition: room to add a casher
+      expect(getDivNumPlayers(tmntData, divId)).toBeGreaterThan(initialCashers);
 
       await enterCashers(user, String(initialCashers + 1));
       expect(getLatestRows()).toHaveLength(initialCashers + 1);

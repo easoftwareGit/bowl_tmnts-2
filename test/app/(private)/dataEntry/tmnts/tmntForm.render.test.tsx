@@ -1,7 +1,8 @@
 // test/app/(private)/dataEntry/tmnts/tmntForm.render.test.tsx
-// Tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx: what the form
+// render tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx: what the form
 // shows when it first opens, for each mode (NEW / EDIT / RUN and stage).
-// Typing, saving and cancelling are in tmntForm.interactions.test.tsx;
+// Typing, saving, cancelling, the date blur handlers and clicking the
+// max 300 checkbox are in tmntForm.interactions.test.tsx;
 // the real modals are in tmntForm.modals.test.tsx.
 import React from "react";
 import { render, screen } from "@testing-library/react";
@@ -15,6 +16,7 @@ import bowlsReducer from "@/redux/features/bowls/bowlsSlice";
 import TmntDataForm from "@/app/(private)/dataEntry/tmntForm/tmntForm";
 import type { bowlType, tmntFormDataType } from "@/lib/types/types";
 import { tmntFormParent } from "@/lib/enums/enums";
+import { getBlankTmntFullData } from "@/app/(private)/dataEntry/tmntForm/tmntTools";
 import {
   mockBowl,
   mockTmntFullData,
@@ -211,10 +213,19 @@ const renderForm = (
     </Provider>,
   );
 
+// tournament data with a known max_score_300 value
+const max300TmntData = (max300: boolean) => {
+  const data = cloneDeep(mockTmntFullData);
+  data.tmnt.max_score_300 = max300;
+  return data;
+};
+
 const nameInput = () => screen.getByLabelText(/tournament name/i);
 const bowlSelect = () => screen.getByTestId("inputBowlName") as HTMLSelectElement;
 const startDate = () => screen.getByLabelText(/start date/i);
 const endDate = () => screen.getByLabelText(/end date/i);
+const max300Box = () =>
+  screen.getByLabelText(/maximum score with handicap 300/i) as HTMLInputElement;
 const queryCantEdit = () =>
   screen.queryByText("Tournament has entries. Cannot be edited.");
 
@@ -255,6 +266,18 @@ describe("tmntDataForm - render", () => {
       expect(bowlSelect()).toHaveValue(mockTmntFullData.tmnt.bowl_id);
     });
 
+    // the dates are only put in order when the user leaves a date input
+    it("shows dates as loaded, even when the end date is before the start date", () => {
+      const data = cloneDeep(mockTmntFullData);
+      data.tmnt.start_date_str = "2025-01-10";
+      data.tmnt.end_date_str = "2025-01-01";
+      renderForm({ tmntFullData: data });
+
+      expect(startDate()).toHaveValue("2025-01-10");
+      expect(endDate()).toHaveValue("2025-01-01");
+      expect(screen.getByTestId("dangerEndDate")).toBeEmptyDOMElement();
+    });
+
     it("starts with no field errors", () => {
       renderForm();
 
@@ -268,6 +291,8 @@ describe("tmntDataForm - render", () => {
       }
       expect(nameInput()).not.toHaveClass("is-invalid");
       expect(bowlSelect()).not.toHaveClass("is-invalid");
+      expect(startDate()).not.toHaveClass("is-invalid");
+      expect(endDate()).not.toHaveClass("is-invalid");
     });
 
     it("renders a bowl option for each bowl in the store, after a disabled 'Choose...'", () => {
@@ -309,6 +334,44 @@ describe("tmntDataForm - render", () => {
       renderForm({}, makeStore([]));
 
       expect(screen.getAllByRole("option")).toHaveLength(1);
+    });
+  });
+
+  describe("max 300 checkbox", () => {
+    // getByLabelText only finds the checkbox if the label's htmlFor
+    // matches the checkbox id, so this also checks they are linked
+    it("renders a checkbox linked to its label", () => {
+      renderForm();
+
+      expect(max300Box()).toHaveAttribute("type", "checkbox");
+      expect(max300Box()).toHaveAttribute("id", "max300CheckBox");
+    });
+
+    it("uses Bootstrap's checkbox classes", () => {
+      renderForm();
+
+      expect(max300Box()).toHaveClass("form-check-input");
+      expect(
+        screen.getByText(/maximum score with handicap 300/i),
+      ).toHaveClass("form-check-label");
+    });
+
+    it("is checked when max_score_300 is true", () => {
+      renderForm({ tmntFullData: max300TmntData(true) });
+
+      expect(max300Box()).toBeChecked();
+    });
+
+    it("is unchecked when max_score_300 is false", () => {
+      renderForm({ tmntFullData: max300TmntData(false) });
+
+      expect(max300Box()).not.toBeChecked();
+    });
+
+    it("is unchecked for a new blank tournament", () => {
+      renderForm({ tmntFullData: getBlankTmntFullData() });
+
+      expect(max300Box()).not.toBeChecked();
     });
   });
 
@@ -371,7 +434,7 @@ describe("tmntDataForm - render", () => {
   });
 
   // Every combination of parent form and stage the form handles.
-  //   editable: inputs, Save and the child sections are enabled
+  //   editable: inputs, the max 300 checkbox, Save and the child sections are enabled
   //   buttons:  Save and Cancel are shown
   //   warning:  "Tournament has entries. Cannot be edited." is shown
   describe.each([
@@ -384,7 +447,13 @@ describe("tmntDataForm - render", () => {
     ["RUN, stage ENTRIES",      tmntFormParent.RUN,  SquadStage.ENTRIES, false, false, false],
   ])("mode: %s", (_label, parentForm, stage, editable, buttons, warning) => {
     const renderMode = () => renderForm({ parentForm, stage });
-    const inputs = () => [nameInput(), bowlSelect(), startDate(), endDate()];
+    const inputs = () => [
+      nameInput(),
+      bowlSelect(),
+      startDate(),
+      endDate(),
+      max300Box(),
+    ];
 
     // the `if`s below choose WHICH tests exist for this mode;
     // no test has an `if` around its expects

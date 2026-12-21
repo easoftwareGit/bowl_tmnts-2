@@ -58,10 +58,12 @@ jest.mock("@/redux/store", () => ({}));
 jest.mock(
   "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice",
   () => ({
-    fetchOneTmntGameResults: jest.fn((id: string) => ({
-      type: "results/fetch",
-      payload: id,
-    })),
+    fetchOneTmntGameResults: jest.fn(
+      (args: { tmntId: string; maxScore300: boolean }) => ({
+        type: "results/fetch",
+        payload: args,
+      })
+    ),
     getOneTmntGameResultsError: (s: MockState) => s.results.error,
     getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
     getOneTmntGameResultsRequestedTmntId: (s: MockState) =>
@@ -159,7 +161,22 @@ const NO_BRACKETS_MESSAGE = "No brackets are available for this tournament.";
 const TMNT_ERROR_HEADING = "Unable to load tournament";
 const RESULTS_ERROR_HEADING = "Unable to load tournament game results";
 
-// player number (1-8) -> player from the mock
+// mock tmnt has max_score_300: true
+const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
+// the args the page passes to fetchOneTmntGameResults
+const resultsArgs = (id: string = tmntId, maxScore300: boolean = MAX_SCORE_300) => ({
+  tmntId: id,
+  maxScore300,
+});
+
+// tmnt data for another tmnt id and max_score_300 setting
+const tmntDataFor = (id: string, maxScore300: boolean): tmntFullType => ({
+  ...mockTmntFullData,
+  tmnt: { ...mockTmntFullData.tmnt, id, max_score_300: maxScore300 },
+});
+
+// player number (1-10) -> player from the mock
 const player = (n: number) => getAt(players, n - 1);
 const pid = (n: number) => player(n).id;
 const nameOf = (n: number) => {
@@ -337,11 +354,11 @@ describe("PlayerBrktsPage (brackets)", () => {
       setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
     });
 
@@ -349,7 +366,7 @@ describe("PlayerBrktsPage (brackets)", () => {
       setResultsState({ loadedTmntId: OTHER_TMNT_ID, results: [] });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
     });
 
     it("does not fetch the results while a request is already loading", () => {
@@ -375,28 +392,103 @@ describe("PlayerBrktsPage (brackets)", () => {
       });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
     });
 
-    it("requests the results even while the tournament is still loading", () => {
+    it("does not request the results while the tournament is still loading", () => {
       setHook({ data: blankTmntData(), hasData: false });
       setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
-      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
-    it("requests the new tournament's data and results when the route changes", () => {
+    it("does not request the results when the hook returns no data at all", () => {
+      setHookWithNoData(false, undefined);
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      renderPage();
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+    });
+
+    it("does not request the results when the tournament failed to load", () => {
+      setHook({
+        data: blankTmntData(),
+        hasData: false,
+        failed: true,
+        error: "Network error",
+      });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      renderPage();
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+    });
+
+    it("fetches the results once the tournament finishes loading", () => {
+      setHook({ data: blankTmntData(), hasData: false });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      const { rerender } = renderPage();
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+
+      setHook();
+      rerender(<PlayerBrktsPage />);
+
+      expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
+    });
+
+    it("does not fetch the results while the tournament data is for a different tournament", () => {
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      renderPage();
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+    });
+
+    it("passes the tournament's max_score_300 setting (true) to the results fetch", () => {
+      expect(MAX_SCORE_300).toBe(true);
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: true,
+      });
+    });
+
+    it("passes max_score_300 false when the tournament has it turned off", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: false,
+      });
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: "results/fetch",
+        payload: { tmntId, maxScore300: false },
+      });
+    });
+
+    it("requests the new tournament's data, then its results once that data loads, when the route changes", () => {
       const { rerender } = renderPage();
       expect(mockDispatch).not.toHaveBeenCalled();
 
+      // route changed, but the hook still has the old tournament
       mockedUseParams.mockReturnValue({ tmntId: OTHER_TMNT_ID });
       rerender(<PlayerBrktsPage />);
 
       expect(mockedUseTmntFullData).toHaveBeenLastCalledWith(OTHER_TMNT_ID);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+
+      // the new tournament's data arrives
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, false) });
+      rerender(<PlayerBrktsPage />);
+
       expect(mockedFetchResults).toHaveBeenCalledTimes(1);
-      expect(mockedFetchResults).toHaveBeenCalledWith(OTHER_TMNT_ID);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(OTHER_TMNT_ID, false));
     });
   });
 
@@ -405,12 +497,20 @@ describe("PlayerBrktsPage (brackets)", () => {
       setResultsState({ stale: true });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
+    });
+
+    it("refetches stale results with the tournament's max_score_300 setting", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsState({ stale: true });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
     });
 
     it("does not refetch stale results while a request is already loading", () => {
@@ -429,7 +529,7 @@ describe("PlayerBrktsPage (brackets)", () => {
       });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
@@ -466,7 +566,7 @@ describe("PlayerBrktsPage (brackets)", () => {
       setResultsState({ stale: true });
       rerender(<PlayerBrktsPage />);
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
@@ -688,14 +788,14 @@ describe("PlayerBrktsPage (brackets)", () => {
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
-    it("stops fetching the results once the tournament loads with no brackets", () => {
+    it("never fetches the results when the tournament loads with no brackets", () => {
       setHook({ data: blankTmntData(), hasData: false });
       setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
       const { rerender } = renderPage();
-      expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+      // waits for the tournament data before fetching
+      expect(mockedFetchResults).not.toHaveBeenCalled();
 
-      // the first request failed for another tournament id, which would
-      // normally trigger a new request on the next render
+      // a failure for another tournament id would normally trigger a request
       setResultsState({
         loadedTmntId: "",
         loadStatus: "failed",
@@ -705,7 +805,7 @@ describe("PlayerBrktsPage (brackets)", () => {
       setHook({ data: noBracketsData() });
       rerender(<PlayerBrktsPage />);
 
-      expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
       expect(screen.getByText(NO_BRACKETS_MESSAGE)).toBeInTheDocument();
     });
 
@@ -793,13 +893,35 @@ describe("PlayerBrktsPage (brackets)", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
       expect(retryMock).not.toHaveBeenCalled();
+    });
+
+    it("Retry passes the tournament's max_score_300 setting", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Retry does not fetch while the tournament data is for a different tournament", () => {
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
     it("shows the wait modal, not the error, when the failure was for a different tournament", () => {
@@ -879,6 +1001,35 @@ describe("PlayerBrktsPage (brackets)", () => {
 
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
       expect(screen.queryByText(/Unable to load/)).not.toBeInTheDocument();
+    });
+  });
+
+  // jsdom does no layout, so these check the classes and styles that make the
+  // table scroll and the headers stick, not the scrolling itself
+  describe("scroll box and sticky headers", () => {
+    it("renders the table inside a box that scrolls both ways", () => {
+      renderPage();
+
+      const scrollBox = screen.getByTestId("brackets-scroll");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(screen.getByRole("table"));
+    });
+
+    it("makes the column headers sticky", () => {
+      renderPage();
+
+      // the thead is the first rowgroup in the table
+      const thead = getAt(screen.getAllByRole("rowgroup"), 0);
+      expect(thead).toContainElement(screen.getByRole("columnheader", { name: "In" }));
+      expect(thead).toHaveStyle({ position: "sticky", top: "0px", zIndex: "1" });
+    });
+
+    it("keeps the bracket header outside the scroll box", () => {
+      renderPage();
+
+      expect(screen.getByTestId("brackets-scroll")).not.toContainElement(
+        screen.getByTestId("bracket-header")
+      );
     });
   });
 

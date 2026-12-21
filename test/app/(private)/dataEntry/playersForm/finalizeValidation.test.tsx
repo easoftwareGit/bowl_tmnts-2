@@ -28,12 +28,18 @@ const cloneRows = (): playerEntryRow[] =>
   cloneDeep(mockPlayerRows.filter((row) => row.feeTotal > 0)) as playerEntryRow[];
 
 // div1 = scratch, div2 = handicap, set explicitly so the tests don't depend
-// on the mock's hdcp_per values
+// on the mock's hdcp_per values or division names
 const cloneTmntData = (): tmntFullType => {
   const tmntData = cloneDeep(mockTmntFullData) as tmntFullType;
   tmntData.divs = tmntData.divs.map((div) => {
     if (div.id === divId1) return { ...div, hdcp_per: 0 };
-    if (div.id === divId2) return { ...div, hdcp_per: div.hdcp_per > 0 ? div.hdcp_per : 1 };
+    if (div.id === divId2) {
+      return {
+        ...div,
+        div_name: "HDCP", // used in the error messages
+        hdcp_per: div.hdcp_per > 0 ? div.hdcp_per : 1,
+      };
+    }
     return div;
   });
   return tmntData;
@@ -77,6 +83,26 @@ const amyScratchOnly = (rows: playerEntryRow[]): playerEntryRow => ({
   [div2Fee]: "",
 });
 
+type OptionalKey = "pots" | "brkts" | "elims";
+
+// blanks every entry in the given pots, brackets or eliminators, for all rows
+const blankEntries = (
+  rows: playerEntryRow[],
+  tmntData: tmntFullType,
+  keys: OptionalKey[],
+  blank: "" | undefined,
+): playerEntryRow[] =>
+  rows.map((row) => {
+    const copy = { ...row };
+    keys.forEach((key) => {
+      tmntData[key].forEach(({ id }) => {
+        copy[entryFeeColName(id)] = blank;
+        if (key === "brkts") copy[entryNumBrktsColName(id)] = blank;
+      });
+    });
+    return copy;
+  });
+
 const nameOf = (row: playerEntryRow) => `${row.first_name} ${row.last_name}`;
 
 // ---------------------------------------------------------------------------
@@ -118,6 +144,41 @@ describe("validateFinalizeRows", () => {
       const result = validateFinalizeRows({ rows: cloneRows(), tmntData });
 
       expect(result).toBeNull();
+    });
+  });
+
+  // Validate & Save must work when pots, brackets or eliminators are not used
+  describe("optional pots, brackets and eliminators", () => {
+
+    const optionalKeys: [string, OptionalKey[]][] = [
+      ["pots", ["pots"]],
+      ["brackets", ["brkts"]],
+      ["eliminators", ["elims"]],
+      ["pots, brackets or eliminators", ["pots", "brkts", "elims"]],
+    ];
+
+    it.each(optionalKeys)("returns null when the tournament has no %s", (_label, keys) => {
+      const tmntData = cloneTmntData();
+      const rows = blankEntries(cloneRows(), tmntData, keys, undefined);
+      keys.forEach((key) => {
+        tmntData[key] = [];
+      });
+
+      expect(validateFinalizeRows({ rows, tmntData })).toBeNull();
+    });
+
+    // the grid's rows use undefined for a blank cell after a row is committed
+    describe.each<[string, "" | undefined]>([
+      ["undefined", undefined],
+      ["an empty string", ""],
+    ])("blank cells are %s", (_blankLabel, blank) => {
+
+      it.each(optionalKeys)("returns null when no player entered any %s", (_label, keys) => {
+        const tmntData = cloneTmntData();
+        const rows = blankEntries(cloneRows(), tmntData, keys, blank);
+
+        expect(validateFinalizeRows({ rows, tmntData })).toBeNull();
+      });
     });
   });
 
@@ -492,12 +553,14 @@ describe("validateFinalizeRows", () => {
       const result = validateFinalizeRows({ rows, tmntData });
 
       expect(result?.column).toBe(entryFeeColName(potId2));
-      expect(result?.msg).toContain("must be entered in division (not found) to enter pot");
+      expect(result?.msg).toContain("Can't finalize. Player Amy Davis must be entered in division  to enter pot .");
     });
 
-    it.each<[string, string | number]>([
+    it.each<[string, string | number | null | undefined]>([
       ["0", 0],
       ["blank", ""],
+      ["null", null],
+      ["undefined", undefined],
     ])("ignores a pot fee of %s", (_label, value) => {
       const tmntData = cloneTmntData();
       tmntData.pots = moveToDiv2(tmntData.pots, potId2);
@@ -567,9 +630,11 @@ describe("validateFinalizeRows", () => {
       });
     });
 
-    it.each<[string, string | number]>([
+    it.each<[string, string | number | null | undefined]>([
       ["0", 0],
       ["blank", ""],
+      ["null", null],
+      ["undefined", undefined],
     ])("ignores a bracket count of %s", (_label, value) => {
       const tmntData = cloneTmntData();
       tmntData.brkts = moveToDiv2(tmntData.brkts, brktId1);
@@ -639,9 +704,11 @@ describe("validateFinalizeRows", () => {
       });
     });
 
-    it.each<[string, string | number]>([
+    it.each<[string, string | number | null | undefined]>([
       ["0", 0],
       ["blank", ""],
+      ["null", null],
+      ["undefined", undefined],
     ])("ignores an eliminator fee of %s", (_label, value) => {
       const tmntData = cloneTmntData();
       tmntData.elims = moveToDiv2(tmntData.elims, elimId1);

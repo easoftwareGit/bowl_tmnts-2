@@ -1,7 +1,7 @@
 import type { playerEntryRow } from "./populatePlayerRows";
 import type { tmntFullType, errInfoType } from "@/lib/types/types";
 import { entryFeeColName, entryNumBrktsColName } from "./sfCreatePlayerColumns";
-import { getBrktOrElimName, getPotShortName } from "@/lib/getName";
+import { getBrktOrElimName, getPotShortName, getDivName } from "@/lib/getName";
 import { isDivEntered, isZeroDivFeeAllowed } from "@/lib/validation/divEntryFee";
 
 type ValidateFinalizeArgs = {
@@ -47,17 +47,6 @@ export const validateFinalizeRows = ({
       column: "",
       msg: "Can't finalize. No player entry rows to validate.",
     };
-  }
-
-  /**
-   * gets the division name
-   *
-   * @param {string} divId
-   * @return {*}  {string}
-   */
-  const getDivName = (divId: string): string => {
-    const div = tmntData.divs.find((div) => div.id === divId)
-    return (div) ? div.div_name : "(not found)"
   }
 
   // $0 division fee only allowed for one event with a $0 entry fee
@@ -142,7 +131,7 @@ export const validateFinalizeRows = ({
     for (const pot of tmntData.pots) {
       if (hasPositiveNumber(row[entryFeeColName(pot.id)])) {
         if (!(playerDivMap.has(pot.div_id))) {
-          const divName = getDivName(pot.div_id);
+          const divName = getDivName(pot.div_id, tmntData.divs);
           return {
             id: row.id,
             column: entryFeeColName(pot.id),
@@ -158,7 +147,7 @@ export const validateFinalizeRows = ({
     for (const brkt of tmntData.brkts) {
       if (hasPositiveNumber(row[entryNumBrktsColName(brkt.id)])) {
         if (!(playerDivMap.has(brkt.div_id))) {
-          const divName = getDivName(brkt.div_id);
+          const divName = getDivName(brkt.div_id, tmntData.divs);
           return {
             id: row.id,
             column: entryNumBrktsColName(brkt.id),
@@ -174,7 +163,7 @@ export const validateFinalizeRows = ({
     for (const elim of tmntData.elims) {
       if (hasPositiveNumber(row[entryFeeColName(elim.id)])) {
         if (!(playerDivMap.has(elim.div_id))) {
-          const divName = getDivName(elim.div_id);
+          const divName = getDivName(elim.div_id, tmntData.divs);
           return {
             id: row.id,
             column: entryFeeColName(elim.id),

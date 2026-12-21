@@ -15,6 +15,7 @@ import {
   selectOneTmntGameResults,
 } from "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice";
 import WaitModal from "@/components/modal/waitModal";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
 import { brktGamesTableRow } from "@/lib/types/resultsTypes";
 import { getBrktListRecords } from "@/redux/features/tmntFullData/brktListRecordsSelector";
@@ -61,15 +62,22 @@ const PlayerBrktsPage = () => {
     retry: retryTmnt,
   } = useTmntFullData(tmntId);
 
-  // get tmnt results
-
   // a tournament with no brackets has nothing to show, so its results are not
-  // needed. While the tournament is still loading the results are fetched
-  // anyway, so the two requests run side by side.
-  const tmntHasNoBrackets = hasTmntData && tmntFullData.brkts.length === 0;  
+  // needed
+  const tmntHasNoBrackets = hasTmntData && tmntFullData.brkts.length === 0;
 
+  // the tmnt data is loaded, and it is for this route's tmnt. hasTmntData is
+  // checked first: the hook can return no data at all while loading.
+  const tmntDataReady = hasTmntData && tmntFullData.tmnt.id === tmntId;
+  // only read once tmntDataReady; false until then (never used before then)
+  const maxScore300 = tmntDataReady && tmntFullData.tmnt.max_score_300;
+
+  // get tmnt results. Waits for this tmnt's data, because the results need
+  // its max_score_300 setting. Once results are loaded for tmntId they are
+  // not refetched (unless stale), so fetching with a blank tmnt's setting
+  // would keep the wrong handicap scores.
   useEffect(() => {
-    if (tmntHasNoBrackets) return;
+    if (!tmntDataReady || tmntHasNoBrackets) return;
 
     // stale: scores were saved since the results were loaded
     const needTmntGames = resultsTmntId !== tmntId || resultsStale;
@@ -82,10 +90,12 @@ const PlayerBrktsPage = () => {
       resultsLoadStatus !== "loading" &&
       (!failedForThisTmntGames || resultsStale)
     ) {
-      void dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
     }
   }, [
+    tmntDataReady,
     tmntHasNoBrackets,
+    maxScore300,
     tmntId,
     resultsTmntId,
     resultsLoadStatus,
@@ -178,7 +188,8 @@ const PlayerBrktsPage = () => {
           type="button"
           className="btn btn-primary"
           onClick={() => {
-            void dispatch(fetchOneTmntGameResults(tmntId));
+            if (!tmntDataReady) return;
+            void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
           }}
         >
           Retry
@@ -211,75 +222,78 @@ const PlayerBrktsPage = () => {
         <BracketHeader tmntFullData={tmntFullData} selectedBrktPageBtn={selectedBrktPageBtn} />
         
         <div className="d-flex justify-content-center">
-          <div className="brkt_table overflow-x-auto">
-            <table className="table table-sm table-striped table-hover w-auto">
-              <thead>
-                <tr>
-                  <th
-                    className="text-center align-middle"
-                    style={{ width: laneWidth }}
-                  >
-                    Lane
-                  </th>
-                  <th
-                    className="text-start align-middle ps-2"
-                    style={{ width: nameWidth }}
-                  >
-                    Name
-                  </th>
-                  <th
-                    className="text-center align-middle"
-                    style={{ width: cashWidth }}
-                  >
-                    $
-                  </th>
-                  {gameNums.map((gameNum) => (
+          {/* scrolls both ways when the table does not fit the window */}
+          <FitWindowScroll testId="brackets-scroll">
+            <div className="brkt_table">
+              <table className="table table-sm table-striped table-hover w-auto">
+                <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
+                  <tr>
                     <th
-                      key={gameNum}
-                      className="text-end align-middle game-header-align"
-                      style={{ width: gameWidth }}                    
+                      className="text-center align-middle"
+                      style={{ width: laneWidth }}
                     >
-                      {gameNum}
+                      Lane
                     </th>
-                  ))}
-                  <th
-                    className="text-end align-middle"
-                    style={{ width: inWidth }}
-                  >
-                    In
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="table-group-divider small">
-                {playerBrktRows.map((playerBrktRow) => (
-                  <tr key={playerBrktRow.id}>
-                    <td className="text-center align-middle">
-                      {playerBrktRow.lane}
-                    </td>
-                    <td className="text-start align-middle ps-2">
-                      <Link
-                        href={`/results/tmnt/${tmntId}/brackets/player/${playerBrktRow.id}`}
-                        className="p-0"
-                      >
-                        {playerBrktRow.last_first}
-                      </Link>
-                    </td>
-                    <td className="text-center align-middle text-success">
-                      {playerBrktRow.cash}
-                    </td>
+                    <th
+                      className="text-start align-middle ps-2"
+                      style={{ width: nameWidth }}
+                    >
+                      Name
+                    </th>
+                    <th
+                      className="text-center align-middle"
+                      style={{ width: cashWidth }}
+                    >
+                      $
+                    </th>
                     {gameNums.map((gameNum) => (
-                      <td key={gameNum} className="text-end align-middle">
-                        {playerBrktRow[`Game ${gameNum}`]}
-                      </td>
+                      <th
+                        key={gameNum}
+                        className="text-end align-middle game-header-align"
+                        style={{ width: gameWidth }}                    
+                      >
+                        {gameNum}
+                      </th>
                     ))}
-                    <td className="text-end align-middle">
-                      {playerBrktRow.in}
-                    </td>
+                    <th
+                      className="text-end align-middle"
+                      style={{ width: inWidth }}
+                    >
+                      In
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="table-group-divider small">
+                  {playerBrktRows.map((playerBrktRow) => (
+                    <tr key={playerBrktRow.id}>
+                      <td className="text-center align-middle">
+                        {playerBrktRow.lane}
+                      </td>
+                      <td className="text-start align-middle ps-2">
+                        <Link
+                          href={`/results/tmnt/${tmntId}/brackets/player/${playerBrktRow.id}`}
+                          className="p-0"
+                        >
+                          {playerBrktRow.last_first}
+                        </Link>
+                      </td>
+                      <td className="text-center align-middle text-success">
+                        {playerBrktRow.cash}
+                      </td>
+                      {gameNums.map((gameNum) => (
+                        <td key={gameNum} className="text-end align-middle">
+                          {playerBrktRow[`Game ${gameNum}`]}
+                        </td>
+                      ))}
+                      <td className="text-end align-middle">
+                        {playerBrktRow.in}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </FitWindowScroll>
         </div>
       </div>
     </>

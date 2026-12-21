@@ -2,9 +2,14 @@
 // setup for tests for src/app/(private)/dataEntry/[tmntId]/prizeFund/div/[divId]/page.tsx
 // (DivPrizeFundGrid is mocked here; divPrizeFundGrid.test.tsx tests the real wrapper)
 //
-// The page is rendered without dataEntry/[tmntId]/layout.tsx. In the app the
-// layout fetches the tournament and renders the page only after it loads;
-// here the mocked Redux state stands in for what the layout leaves behind.
+// The page is rendered without its layouts. In the app:
+// - dataEntry/[tmntId]/layout.tsx validates tmntId, fetches the tournament
+//   and renders the page only after it loads
+// - prizeFund/div/[divId]/layout.tsx validates divId
+// Invalid IDs never reach the page, so they are tested with the layouts:
+// see dataEntryLayout.test, prizeFundIdLayout.test and divPfLayout.test.
+//
+// Here the mocked Redux state stands in for what the layouts leave behind.
 // By default that is the route tournament with loadStatus "succeeded".
 
 import React from "react";
@@ -82,7 +87,8 @@ export type SetupOptions = {
 
   /**
    * Route division id. Defaults to divId1, a division in mockTmntFullData.
-   * A divId that is not in tmntData.divs shows "Division not found".
+   * A valid divId that is not in tmntData.divs shows "Division not found".
+   * The format of divId is checked by the layout, not the page.
    */
   divId?: string;
 
@@ -217,16 +223,10 @@ jest.mock("react-redux", () => ({
   useSelector: jest.fn(),
 }));
 
-export const mockNotFound = jest.fn();
-
 jest.mock("next/navigation", () => ({
   __esModule: true,
   useParams: jest.fn(),
   useRouter: jest.fn(),
-  notFound: (...args: unknown[]) => {
-    mockNotFound(...args);
-    throw new Error("NEXT_NOT_FOUND"); // the real notFound() throws too
-  },  
 }));
 
 jest.mock("@/redux/features/divPfs/divPfsSlice", () => ({
@@ -439,12 +439,22 @@ export const getDivPrizeFund = (
   tmntData.moneys.find(
     (money) =>
       money.div_id === divId &&
-      money.descrip === "PRIZEFUND" &&
+      money.category === "PRIZEFUND" &&
       money.flow === "OUT" &&
       money.pot_id === null &&
       money.brkt_id === null &&
       money.elim_id === null,
   )?.amount ?? 0;
+
+/**
+ * Mirrors the page's player count: the players entered in the division,
+ * not all of the players in the tournament.
+ */
+export const getDivNumPlayers = (
+  tmntData: tmntFullType,
+  divId: string,
+): number =>
+  tmntData.divEntries.filter((entry) => entry.div_id === divId).length;
 
 export const makePrizeFunds = (divPfs: divPfType[]): prizeFundType[] =>
   divPfs.map((divPf) => ({

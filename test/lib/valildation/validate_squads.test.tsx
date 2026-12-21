@@ -255,7 +255,7 @@ describe("tests for squad validation", () => {
 
   describe("validSquadDate function", () => {
     it("should return true when date is valid", () => {
-      expect(validSquadDate(todayStr)).toBe(true);
+      expect(validSquadDate(todayStr())).toBe(true);
     });
     it("should return false when date string is a date, not string date", () => {
       expect(validSquadDate(new Date() as any)).toBe(false);

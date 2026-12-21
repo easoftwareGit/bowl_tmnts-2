@@ -8,6 +8,7 @@ import { fetchTmntYears } from "@/redux/features/tmnts/yearsSlice";
 import type TmntsList from "@/components/tmnts/tmntsList";
 import type { RootState } from "@/redux/store";
 import type { YearObj, tmntsListType } from "@/lib/types/types";
+import { todayStr, todayYearStr } from "@/lib/dateTools";
 import {
   mockBowl,
   mockTmntFullData,
@@ -22,13 +23,21 @@ interface MockState {
   tmntYears: Pick<RootState["tmntYears"], "data" | "status">;
 }
 
-// jest.mock factories run before the consts below are set, so these
-// values are literals. They must match currentYear and changedYear.
+// jest.mock factories run before the consts below are set, so this
+// value is a literal. It must match currentYear.
+// Only todayYearStr is replaced; the rest of dateTools stays real.
+// todayYearStr is a function, so the mock is a jest.fn that returns the
+// year. A plain string would make the page throw "todayYearStr is not a
+// function". jest.clearAllMocks clears its calls but keeps the return value.
+// mockTmntFullData imports initVals, which calls todayStr() when it loads,
+// so a mock without the real todayStr fails before any test runs.
 jest.mock("@/lib/dateTools", () => ({
-  todayYearStr: "2025",
+  __esModule: true,
+  ...jest.requireActual<typeof import("@/lib/dateTools")>("@/lib/dateTools"),
+  todayYearStr: jest.fn(() => "2025"),
 }));
 
-const currentYear = "2025"; // todayYearStr, and the year of mockTmntFullData
+const currentYear = "2025"; // what the todayYearStr mock returns, and the year of mockTmntFullData
 const changedYear = "2024"; // the year the TmntsList mock picks
 
 // --- redux ---
@@ -145,9 +154,22 @@ const clickChangeYear = (): void => {
   fireEvent.click(screen.getByRole("button", { name: "Change Year" }));
 };
 
+describe("dateTools mock", () => {
+  it("keeps the real todayStr, so initVals can load", () => {
+    expect(typeof todayStr).toBe("function");
+    expect(todayStr()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("replaces todayYearStr with a function that returns the current year the tests use", () => {
+    expect(typeof todayYearStr).toBe("function");
+    expect(todayYearStr()).toBe(currentYear);
+  });
+});
+
 describe("TmntResultsPage", () => {
   beforeEach(() => {
-    // clears calls only; the mock action creators keep their return values
+    // clears calls only; the mock action creators and todayYearStr keep
+    // their return values
     jest.clearAllMocks();
     setLoadStatus("succeeded", "succeeded");
   });
@@ -282,6 +304,28 @@ describe("TmntResultsPage", () => {
       expect(screen.getByTestId("TmntsListMock")).toBeInTheDocument();
       expect(mockTmntsList).toHaveBeenLastCalledWith(
         expect.objectContaining({ tmnts: [] }),
+      );
+    });
+  });
+
+  describe("today's year", () => {
+    it("reads today's year once, when the page opens", () => {
+      const { rerender } = render(<TmntResultsPage />);
+      rerender(<TmntResultsPage />);
+      clickChangeYear();
+
+      expect(todayYearStr).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads and shows the year todayYearStr returns", () => {
+      // Once: the page reads the year only on its first render
+      jest.mocked(todayYearStr).mockReturnValueOnce(changedYear);
+      render(<TmntResultsPage />);
+
+      expect(fetchTmnts).toHaveBeenCalledTimes(1);
+      expect(fetchTmnts).toHaveBeenCalledWith(changedYear);
+      expect(mockTmntsList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tmntYear: changedYear }),
       );
     });
   });

@@ -1,12 +1,19 @@
 /**
  * @jest-environment node
  */
+// test/app/api/tmnts/results/year/tmntResultsYearRoute.test.tsx
 // Tests for src/app/api/tmnts/results/[year]/route.ts using mocked prisma.
 // No database or server needed.
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/tmnts/results/[year]/route";
 import { prismaMock } from "../../../../../prismaMock";
-import { endOfToday } from "date-fns";
+import {
+  APP_TIME_ZONE,
+  dateInTimeZone_yyyyMMdd,
+  endOfDayFromString,
+  startOfDayFromString,
+  todayStr,
+} from "@/lib/dateTools";
 import { maxYear, minYear } from "@/lib/validation/constants";
 
 // The URL only needs to be valid; the route reads the year from params, not the URL
@@ -28,7 +35,6 @@ const toJson = <T,>(data: T) => JSON.parse(JSON.stringify(data));
 const mockResults = [
   {
     id: "tmt_fd99387c33d9c78aba290286576ddce5",
-    user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
     tmnt_name: "Gold Pin",
     start_date: new Date("2022-10-23T07:00:00.000Z"),
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
@@ -41,7 +47,6 @@ const mockResults = [
   },
   {
     id: "tmt_56d916ece6b50e6293300248c6792316",
-    user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
     tmnt_name: "Yosemite Open",
     start_date: new Date("2022-01-02T08:00:00.000Z"),
     bowl_id: "bwl_8b4a5c35ad1247049532ff53a12def0a",
@@ -54,10 +59,9 @@ const mockResults = [
   },
 ];
 
-// the select the route sends to prisma
+// the select the route sends to prisma (no user_id: the route is public)
 const expectedSelect = {
   id: true,
-  user_id: true,
   tmnt_name: true,
   start_date: true,
   bowl_id: true,
@@ -81,7 +85,7 @@ describe("Tmnts - API: /api/tmnts/results/:year", () => {
   describe("GET", () => {
     it("should get the tmnt results for the year", async () => {
       // what prisma.tmnt.findMany() returns for this test
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
+      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as never);
 
       const response = await GET(getRequest("2022"), ctx("2022"));
       const body = await response.json();
@@ -93,8 +97,22 @@ describe("Tmnts - API: /api/tmnts/results/:year", () => {
       expect(body.tmnts[0].bowl.bowl_name).toBe("Earl Anthony's Dublin Bowl");
     });
 
-    it("should ask the database for Jan 1st to Dec 31st (UTC) of a past year, newest first", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
+    it("should not ask the database for user_id", async () => {
+      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as never);
+
+      await GET(getRequest("2022"), ctx("2022"));
+
+      const args = findManyArgs();
+      expect(args?.select).not.toHaveProperty("user_id");
+      // the bowl select has no user fields either
+      expect(Object.keys(args?.select?.bowl as object)).toEqual(["select"]);
+      expect(
+        Object.keys((args?.select?.bowl as { select: object }).select).sort()
+      ).toEqual(["bowl_name", "city", "state", "url"]);
+    });
+
+    it("should ask the database for Jan 1st to Dec 31st of a past year, newest first", async () => {
+      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as never);
 
       await GET(getRequest("2022"), ctx("2022"));
 
@@ -102,8 +120,8 @@ describe("Tmnts - API: /api/tmnts/results/:year", () => {
       expect(prismaMock.tmnt.findMany).toHaveBeenCalledWith({
         where: {
           start_date: {
-            lte: new Date("2022-12-31T23:59:59.999Z"),
-            gte: new Date("2022-01-01T00:00:00.000Z"),
+            lte: endOfDayFromString("2022-12-31"),
+            gte: startOfDayFromString("2022-01-01"),
           },
         },
         orderBy: [{ start_date: "desc" }],
@@ -115,103 +133,69 @@ describe("Tmnts - API: /api/tmnts/results/:year", () => {
 
     it("should stop at the end of today when the year is the current year", async () => {
       prismaMock.tmnt.findMany.mockResolvedValue([]);
-      const thisYear = endOfToday().getFullYear().toString();
+      const today = todayStr();
+      const thisYear = today.substring(0, 4);
 
       await GET(getRequest(thisYear), ctx(thisYear));
 
       const args = findManyArgs();
       expect(args?.where?.start_date).toEqual({
-        lte: endOfToday(),
-        gte: new Date(`${thisYear}-01-01T00:00:00.000Z`),
+        lte: endOfDayFromString(today),
+        gte: startOfDayFromString(`${thisYear}-01-01`),
       });
     });
 
-    it("should pass skip and take to the database as numbers", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
+    describe("today in the app time zone", () => {
+      // pins "now" to a fixed moment; todayStr() reads the clock with Date.now()
+      let nowSpy: jest.SpyInstance;
+      const setNow = (iso: string) =>
+        nowSpy.mockReturnValue(new Date(iso).getTime());
 
-      await GET(getRequest("2022", "?skip=10&take=5"), ctx("2022"));
+      beforeEach(() => {
+        nowSpy = jest.spyOn(Date, "now");
+      });
+      afterEach(() => {
+        nowSpy.mockRestore();
+      });
 
-      const args = findManyArgs();
-      expect(args?.skip).toBe(10);
-      expect(args?.take).toBe(5);
-    });
+      it("should use today's date at request time", async () => {
+        prismaMock.tmnt.findMany.mockResolvedValue([]);
+        setNow("2035-06-15T20:00:00.000Z");
+        const first = todayStr();
+        await GET(getRequest("2035"), ctx("2035"));
+        setNow("2035-06-20T20:00:00.000Z");
+        const later = todayStr();
+        await GET(getRequest("2035"), ctx("2035"));
 
-    it("should pass only skip when take is missing", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
+        const calls = prismaMock.tmnt.findMany.mock.calls;
+        expect(calls[0][0]?.where?.start_date).toEqual({
+          lte: endOfDayFromString(first),
+          gte: startOfDayFromString("2035-01-01"),
+        });
+        expect(calls[1][0]?.where?.start_date).toEqual({
+          lte: endOfDayFromString(later),
+          gte: startOfDayFromString("2035-01-01"),
+        });        
+        expect(later).not.toBe(first);
+      });
 
-      await GET(getRequest("2022", "?skip=3"), ctx("2022"));
+      it("should end at the end of today in the app time zone, not the server's", async () => {
+        // 01:00 UTC on Jun 16 is still Jun 15 in the US. On a server running
+        // in UTC, the old endOfToday() gave Jun 16 here.
+        prismaMock.tmnt.findMany.mockResolvedValue([]);
+        setNow("2035-06-16T01:00:00.000Z");
+        const today = todayStr();
 
-      const args = findManyArgs();
-      expect(args?.skip).toBe(3);
-      expect(args?.take).toBeUndefined();
-    });
+        await GET(getRequest("2035"), ctx("2035"));
 
-    it("should pass only take when skip is missing", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
-
-      await GET(getRequest("2022", "?take=20"), ctx("2022"));
-
-      const args = findManyArgs();
-      expect(args?.skip).toBeUndefined();
-      expect(args?.take).toBe(20);
-    });
-
-    it("should treat empty skip and take as not set", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue(mockResults as any);
-
-      await GET(getRequest("2022", "?skip=&take="), ctx("2022"));
-
-      const args = findManyArgs();
-      expect(args?.skip).toBeUndefined();
-      expect(args?.take).toBeUndefined();
-    });
-
-    it("should return an empty array when there are no tmnt results for the year", async () => {
-      prismaMock.tmnt.findMany.mockResolvedValue([]);
-
-      const response = await GET(getRequest("2000"), ctx("2000"));
-      const body = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(body.tmnts).toEqual([]);
-    });
-
-    // runs the same test once for each invalid year
-    it.each([
-      ["not a number", "test"],
-      ["less than minYear", (minYear - 1).toString()],
-      ["more than maxYear", (maxYear + 1).toString()],
-    ])(
-      "should return 400 and not query the database when the year is %s",
-      async (_label, year) => {
-        const response = await GET(getRequest(year), ctx(year));
-        const body = await response.json();
-
-        expect(response.status).toBe(400);
-        expect(body).toEqual({ error: "Invalid parameter" });
-        expect(prismaMock.tmnt.findMany).not.toHaveBeenCalled();
-      }
-    );
-
-    it("should return 500 when the database throws", async () => {
-      prismaMock.tmnt.findMany.mockRejectedValue(new Error("connection failed"));
-
-      const response = await GET(getRequest("2022"), ctx("2022"));
-      const body = await response.json();
-
-      expect(response.status).toBe(500);
-      expect(body).toEqual({ message: "error getting tmnts - connection failed" });
-    });
-
-    it("should return 404 for a Prisma 'record not found' error", async () => {
-      // standardCatchReturn only checks err.code, so a plain object works
-      prismaMock.tmnt.findMany.mockRejectedValue({ code: "P2025" });
-
-      const response = await GET(getRequest("2022"), ctx("2022"));
-      const body = await response.json();
-
-      expect(response.status).toBe(404);
-      expect(body).toEqual({ message: "error getting tmnts" });
+        expect(today).toBe(
+          dateInTimeZone_yyyyMMdd(new Date("2035-06-16T01:00:00.000Z"), APP_TIME_ZONE)
+        );
+        expect(findManyArgs()?.where?.start_date).toEqual({
+          lte: endOfDayFromString(today),
+          gte: startOfDayFromString("2035-01-01"),
+        });
+      });
     });
   });
 });

@@ -17,9 +17,9 @@ import {
 import {
   mockTmntFullData,
   playerId1,
+  playerId11,
   playerId2,
-  playerId5,
-  playerId9,
+  playerId5,  
   tmntId,
 } from "../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { initDivs } from "@/lib/db/initVals";
@@ -293,7 +293,7 @@ describe("getName functions", () => {
     describe('invalid input', () => {
       it('returns an empty string when the player id is not found', () => {
         // valid id format, but not in the 8 mock players
-        expect(getPlayerName(players, playerId9)).toBe('');
+        expect(getPlayerName(players, playerId11)).toBe('');
       });
       it('returns an empty string when the player id is blank', () => {
         expect(getPlayerName(players, '')).toBe('');

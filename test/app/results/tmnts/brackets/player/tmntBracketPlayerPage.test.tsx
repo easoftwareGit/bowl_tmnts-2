@@ -18,9 +18,15 @@ import {
   mockTmntFullData,
   brktId1,
   brktId2,
+  brktId3,
+  brktId4,
+  divId1,
+  divId2,
   tmntId,
   playerId1,
   playerId8,
+  playerId9,
+  playerId10,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /**************************/
@@ -55,10 +61,12 @@ jest.mock("@/lib/syncfusion-license", () => ({}));
 jest.mock(
   "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice",
   () => ({
-    fetchOneTmntGameResults: jest.fn((id: string) => ({
-      type: "results/fetch",
-      payload: id,
-    })),
+    fetchOneTmntGameResults: jest.fn(
+      (args: { tmntId: string; maxScore300: boolean }) => ({
+        type: "results/fetch",
+        payload: args,
+      })
+    ),
     getOneTmntGameResultsError: (s: MockState) => s.results.error,
     getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
     getOneTmntGameResultsRequestedTmntId: (s: MockState) =>
@@ -142,16 +150,42 @@ const getAt = <T,>(items: readonly T[], index: number): T => {
 /****************************************/
 /* fixtures built from mockTmntFullData */
 /****************************************/
-const { players, brkts } = mockTmntFullData;
+const { players, brkts, brktEntries } = mockTmntFullData;
+
+// every bracket, in sort order: scratch games 1-3 and 4-6, handicap games 1-3 and 4-6
+const allBrktIds = [brktId1, brktId2, brktId3, brktId4];
+const scratchBrktIds = [brktId1, brktId2];
+const hdcpBrktIds = [brktId3, brktId4];
+
 const OTHER_TMNT_ID = "tmt_differentid00000000000000000000";
 const UNKNOWN_PLAYER = "ply_unknown000000000000000000000000";
 
-const viewer = getAt(players, 7); // player 8, Terri Smith: in both brackets
+// mock tmnt has max_score_300: true
+const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
+// the args the page passes to fetchOneTmntGameResults
+const resultsArgs = (id: string = tmntId, maxScore300: boolean = MAX_SCORE_300) => ({
+  tmntId: id,
+  maxScore300,
+});
+
+// tmnt data for another tmnt id and max_score_300 setting
+const tmntDataFor = (id: string, maxScore300: boolean): tmntFullType => ({
+  ...mockTmntFullData,
+  tmnt: { ...mockTmntFullData.tmnt, id, max_score_300: maxScore300 },
+});
+
+const viewer = getAt(players, 7); // player 8, Terri Smith: in every bracket
 const viewerName = fullName(viewer.first_name, viewer.last_name);
 const refundPlayer = getAt(players, 0); // player 1
 const refundPlayerName = fullName(
   refundPlayer.first_name,
   refundPlayer.last_name
+);
+const noBrktsPlayer = getAt(players, 8); // player 9, Dave Johnson: in no brackets
+const noBrktsPlayerName = fullName(
+  noBrktsPlayer.first_name,
+  noBrktsPlayer.last_name
 );
 
 type Brkt = tmntFullType["brkts"][number];
@@ -163,10 +197,12 @@ type BrktEntry = tmntFullType["brktEntries"][number];
 // the page only passes the lists on, so a list needs nothing but an id
 const fakeList = (brktId: string) => ({ brktId }) as unknown as BracketList;
 
-const makeRecords = (): brktListRecord => ({
-  [brktId1]: fakeList(brktId1),
-  [brktId2]: fakeList(brktId2),
-});
+const makeRecords = (brktIds: string[] = allBrktIds): brktListRecord =>
+  Object.fromEntries(brktIds.map((id) => [id, fakeList(id)]));
+
+// the lists of every bracket but these
+const recordsWithout = (...missingIds: string[]): brktListRecord =>
+  makeRecords(allBrktIds.filter((id) => !missingIds.includes(id)));
 
 let brktListRecords: brktListRecord;
 
@@ -232,6 +268,27 @@ const withEntries = (keep: (entry: BrktEntry) => boolean): tmntFullType => ({
   brktEntries: mockTmntFullData.brktEntries.filter(keep),
 });
 
+// the tournament with player 8 entered in only these brackets
+const withViewerIn = (brktIds: string[]): tmntFullType =>
+  withEntries(
+    (e) => e.player_id !== playerId8 || brktIds.includes(e.brkt_id)
+  );
+
+// the tournament with the brackets' sort order turned around: 4, 3, 2, 1
+const withReversedSortOrder = (): tmntFullType => ({
+  ...mockTmntFullData,
+  brkts: brkts.map((b) => ({
+    ...b,
+    sort_order: brkts.length + 1 - b.sort_order,
+  })),
+});
+
+// the tournament with the brackets stored in reverse, but the same sort order
+const withReversedStorage = (): tmntFullType => ({
+  ...mockTmntFullData,
+  brkts: [...brkts].reverse(),
+});
+
 // the tournament with one bracket's settings changed
 const withBrkt = (
   brktId: string,
@@ -248,6 +305,12 @@ const playerDivCalls = () => {
   const shown = screen.queryAllByTestId("player-div-brkts").length;
   return all.slice(all.length - shown);
 };
+
+// the bracket lists shown, in the order they are shown
+const shownLists = () => playerDivCalls().map((props) => props.brktList);
+
+// the lists of these brackets, in this order
+const listsOf = (brktIds: string[]) => brktIds.map((id) => brktListRecords[id]);
 
 const lastSummaryProps = () => {
   const last = mockedSummary.mock.lastCall;
@@ -266,24 +329,34 @@ describe("PlayerBrktProgressPage", () => {
   });
 
   describe("fixture sanity check", () => {
-    it("the mock tournament has two brackets, in sort order 1 and 2", () => {
-      expect(brkts).toHaveLength(2);
-      expect(getAt(brkts, 0).id).toBe(brktId1);
-      expect(getAt(brkts, 0).sort_order).toBe(1);
-      expect(getAt(brkts, 1).id).toBe(brktId2);
-      expect(getAt(brkts, 1).sort_order).toBe(2);
+    it("the mock tournament has four brackets, in sort order 1 to 4", () => {
+      expect(brkts.map((b) => b.id)).toEqual(allBrktIds);
+      expect(brkts.map((b) => b.sort_order)).toEqual([1, 2, 3, 4]);
     });
 
-    it("player 8 and player 1 are each entered in both brackets", () => {
-      [playerId8, playerId1].forEach((pId) => {
-        [brktId1, brktId2].forEach((bId) => {
-          expect(
-            mockTmntFullData.brktEntries.some(
-              (e) => e.player_id === pId && e.brkt_id === bId
-            )
-          ).toBe(true);
-        });
-      });
+    it("brackets 1 and 2 are scratch, and brackets 3 and 4 are handicap", () => {
+      const idsInDiv = (divId: string) =>
+        brkts.filter((b) => b.div_id === divId).map((b) => b.id);
+      expect(idsInDiv(divId1)).toEqual(scratchBrktIds);
+      expect(idsInDiv(divId2)).toEqual(hdcpBrktIds);
+    });
+
+    it.each([
+      ["player 8", playerId8],
+      ["player 1", playerId1],
+    ])("%s is entered in all four brackets", (_label, pId) => {
+      const entered = brktEntries
+        .filter((e) => e.player_id === pId)
+        .map((e) => e.brkt_id);
+      expect(entered).toEqual(allBrktIds);
+    });
+
+    it.each([
+      ["player 9", playerId9],
+      ["player 10", playerId10],
+    ])("%s is in the tournament, but in no brackets", (_label, pId) => {
+      expect(players.some((p) => p.id === pId)).toBe(true);
+      expect(brktEntries.some((e) => e.player_id === pId)).toBe(false);
     });
 
     it("player 8 is Terri Smith and player 1 is a different player", () => {
@@ -291,6 +364,11 @@ describe("PlayerBrktProgressPage", () => {
       expect(viewerName.trim()).toBe("Terri Smith");
       expect(refundPlayer.id).toBe(playerId1);
       expect(refundPlayerName).not.toBe(viewerName);
+    });
+
+    it("player 9 is Dave Johnson", () => {
+      expect(noBrktsPlayer.id).toBe(playerId9);
+      expect(noBrktsPlayerName.trim()).toBe("Dave Johnson");
     });
   });
 
@@ -309,11 +387,11 @@ describe("PlayerBrktProgressPage", () => {
       setResultsState({ loadedTmntId: "", loadStatus: "idle" });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
     });
 
@@ -321,7 +399,7 @@ describe("PlayerBrktProgressPage", () => {
       setResultsState({ loadedTmntId: OTHER_TMNT_ID });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
     });
 
     it("does not fetch the results while a request is already loading", () => {
@@ -350,16 +428,76 @@ describe("PlayerBrktProgressPage", () => {
       });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
     });
 
-    it("requests the results even while the tournament is still loading", () => {
+    it("does not request the results while the tournament is still loading", () => {
       setHook({ data: blankTmntData(), hasData: false });
       setResultsState({ loadedTmntId: "", loadStatus: "idle" });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
-      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
+    });
+
+    it("does not request the results when the tournament failed to load", () => {
+      setHook({
+        data: blankTmntData(),
+        hasData: false,
+        failed: true,
+        error: "Network error",
+      });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle" });
+      renderPage();
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+    });
+
+    it("fetches the results once the tournament finishes loading", () => {
+      setHook({ data: blankTmntData(), hasData: false });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle" });
+      const { rerender } = renderPage();
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+
+      setHook();
+      rerender(<PlayerBrktProgressPage />);
+
+      expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
+    });
+
+    it("does not fetch the results while the tournament data is for a different tournament", () => {
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle" });
+      renderPage();
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+    });
+
+    it("passes the tournament's max_score_300 setting (true) to the results fetch", () => {
+      expect(MAX_SCORE_300).toBe(true);
+      setResultsState({ loadedTmntId: "", loadStatus: "idle" });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: true,
+      });
+    });
+
+    it("passes max_score_300 false when the tournament has it turned off", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsState({ loadedTmntId: "", loadStatus: "idle" });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: false,
+      });
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: "results/fetch",
+        payload: { tmntId, maxScore300: false },
+      });
     });
 
     it("fetches the results only once when the page re-renders with the same state", () => {
@@ -376,12 +514,20 @@ describe("PlayerBrktProgressPage", () => {
       setResultsState({ stale: true });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
+    });
+
+    it("refetches stale results with the tournament's max_score_300 setting", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsState({ stale: true });
+      renderPage();
+
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
     });
 
     it("does not refetch stale results while a request is already loading", () => {
@@ -400,7 +546,7 @@ describe("PlayerBrktProgressPage", () => {
       });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
@@ -437,7 +583,7 @@ describe("PlayerBrktProgressPage", () => {
       setResultsState({ stale: true });
       rerender(<PlayerBrktProgressPage />);
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
@@ -462,7 +608,9 @@ describe("PlayerBrktProgressPage", () => {
       renderPage();
 
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
       expect(screen.getByTestId("all-brkts-summary")).toBeInTheDocument();
     });
 
@@ -471,7 +619,9 @@ describe("PlayerBrktProgressPage", () => {
       renderPage();
 
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
       expect(screen.getByTestId("all-brkts-summary")).toBeInTheDocument();
     });
 
@@ -488,7 +638,8 @@ describe("PlayerBrktProgressPage", () => {
 
       expect(first).not.toBe(next);
       expect(lastSummaryProps().brktListRecords).toBe(next);
-      expect(getAt(playerDivCalls(), 0).brktList).toBe(next[brktId1]);
+      expect(shownLists()).toEqual(allBrktIds.map((id) => next[id]));
+      expect(getAt(shownLists(), 0)).toBe(next[brktId1]);
     });
   });
 
@@ -566,7 +717,9 @@ describe("PlayerBrktProgressPage", () => {
       renderPage();
 
       expect(screen.queryByText("Unable to load tournament")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
       expect(screen.getByTestId("all-brkts-summary")).toBeInTheDocument();
     });
   });
@@ -637,13 +790,35 @@ describe("PlayerBrktProgressPage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
       expect(retryMock).not.toHaveBeenCalled();
+    });
+
+    it("Retry passes the tournament's max_score_300 setting", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Retry does not fetch while the tournament data is for a different tournament", () => {
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
     it("shows the wait modal, not the error, when the failure was for a different tournament", () => {
@@ -664,7 +839,9 @@ describe("PlayerBrktProgressPage", () => {
       renderPage();
 
       expect(screen.queryByText("Games service down")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
@@ -805,21 +982,42 @@ describe("PlayerBrktProgressPage", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Bracket fee not found.");
     });
 
-    it("shows the problem of the first bracket in sort order when both brackets have one", () => {
+    it.each([
+      ["bracket 1 (scratch)", brktId1],
+      ["bracket 2 (scratch)", brktId2],
+      ["bracket 3 (handicap)", brktId3],
+      ["bracket 4 (handicap)", brktId4],
+    ])("shows a problem when only %s has one", (_label, brktId) => {
+      setHook({ data: withBrkt(brktId, { second: "abc" }) });
+      renderPage();
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Bracket second amount not found."
+      );
+      expect(mockedPlayerDivBrkts).not.toHaveBeenCalled();
+      expect(mockedSummary).not.toHaveBeenCalled();
+    });
+
+    it("shows the problem of the first bracket in sort order when more than one has one", () => {
       const data = withBrkt(
-        brktId2,
+        brktId4,
         { first: "abc" },
-        withBrkt(brktId1, { fee: "abc" })
+        withBrkt(brktId2, { fee: "abc" })
       );
       setHook({ data });
       renderPage();
 
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
       expect(screen.getByRole("alert")).toHaveTextContent("Bracket fee not found.");
     });
 
     it("follows the sort order, not the order the brackets are stored in", () => {
-      const swapped = withBrkt(brktId2, { sort_order: 1, first: "abc" });
-      const data = withBrkt(brktId1, { sort_order: 2, fee: "abc" }, swapped);
+      // sort order 4, 3, 2, 1: bracket 4 is now the first one
+      const data = withBrkt(
+        brktId4,
+        { first: "abc" },
+        withBrkt(brktId1, { fee: "abc" }, withReversedSortOrder())
+      );
       setHook({ data });
       renderPage();
 
@@ -829,16 +1027,29 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("ignores a problem in a bracket the player has no entry in", () => {
-      const data = withBrkt(
-        brktId2,
-        { fee: "abc" },
-        withEntries((e) => !(e.player_id === playerId8 && e.brkt_id === brktId2))
-      );
-      setHook({ data });
+      setHook({
+        data: withBrkt(brktId2, { fee: "abc" }, withViewerIn([brktId1, brktId3])),
+      });
       renderPage();
 
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(1);
+      expect(shownLists()).toEqual(listsOf([brktId1, brktId3]));
+    });
+
+    it("ignores every bracket's problems for a player in no brackets", () => {
+      setParams(playerId9);
+      setHook({
+        data: {
+          ...mockTmntFullData,
+          brkts: brkts.map((b) => ({ ...b, fee: "abc" })),
+        },
+      });
+      renderPage();
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(
+        screen.getByText(`${noBrktsPlayerName.trim()} is not entered in any brackets.`)
+      ).toBeInTheDocument();
     });
 
     it("shows the wait modal, not the problem, while the results are loading", () => {
@@ -861,9 +1072,11 @@ describe("PlayerBrktProgressPage", () => {
     const missingListMsg = "Can not find bracket definition";
 
     it.each([
-      ["the first bracket", { [brktId2]: fakeList(brktId2) }],
-      ["the second bracket", { [brktId1]: fakeList(brktId1) }],
-      ["each bracket", {}],
+      ["only bracket 1 (scratch)", recordsWithout(brktId1)],
+      ["only bracket 2 (scratch)", recordsWithout(brktId2)],
+      ["only bracket 3 (handicap)", recordsWithout(brktId3)],
+      ["only bracket 4 (handicap)", recordsWithout(brktId4)],
+      ["every bracket", {}],
     ])("shows the error, in a danger alert, when %s has no list", (_label, records) => {
       setRecords(records);
       renderPage();
@@ -874,7 +1087,7 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("shows the header and nothing else", () => {
-      setRecords({ [brktId1]: fakeList(brktId1) });
+      setRecords(recordsWithout(brktId2));
       renderPage();
 
       expect(screen.getByTestId("tmnt-header")).toHaveTextContent("Brackets");
@@ -885,22 +1098,19 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("ignores a missing list for a bracket the player has no entry in", () => {
-      setHook({
-        data: withEntries(
-          (e) => !(e.player_id === playerId8 && e.brkt_id === brktId2)
-        ),
-      });
-      setRecords({ [brktId1]: fakeList(brktId1) });
+      setHook({ data: withViewerIn(scratchBrktIds) });
+      setRecords(recordsWithout(...hdcpBrktIds));
       renderPage();
 
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(playerDivCalls()).toHaveLength(1);
-      expect(lastSummaryProps().brktIds).toEqual([brktId1]);
+      expect(shownLists()).toEqual(listsOf(scratchBrktIds));
+      expect(lastSummaryProps().brktIds).toEqual(scratchBrktIds);
     });
 
     it("shows a bracket data problem before the missing list", () => {
-      setHook({ data: withBrkt(brktId1, { fee: "abc" }) });
-      setRecords({ [brktId1]: fakeList(brktId1) });
+      // the problem is in the last bracket, and the missing list is the first one's
+      setHook({ data: withBrkt(brktId4, { fee: "abc" }) });
+      setRecords(recordsWithout(brktId1));
       renderPage();
 
       expect(screen.getByRole("alert")).toHaveTextContent("Bracket fee not found.");
@@ -916,13 +1126,13 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("shows the player's no brackets message, not the error, when the player is in no brackets", () => {
-      setHook({ data: withEntries((e) => e.player_id !== playerId8) });
+      setParams(playerId9);
       setRecords({});
       renderPage();
 
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(
-        screen.getByText(`${viewerName.trim()} is not entered in any brackets.`)
+        screen.getByText(`${noBrktsPlayerName.trim()} is not entered in any brackets.`)
       ).toBeInTheDocument();
     });
 
@@ -980,7 +1190,9 @@ describe("PlayerBrktProgressPage", () => {
       expect(outer).toHaveClass("player-brkt-progress-outer");
       expect(inner).toHaveClass("player-brkt-progress-inner");
       expect(within(outer).getByTestId("BrktProgressInnerWrapper")).toBe(inner);
-      expect(within(inner).getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(within(inner).getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
     });
   });
 
@@ -988,58 +1200,41 @@ describe("PlayerBrktProgressPage", () => {
     it("renders one PlayerDivBrkts for each bracket the player is entered in", () => {
       renderPage();
 
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(brkts.length);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
     });
 
     it("passes the player's id, the tournament and the bracket's own list to each", () => {
       renderPage();
 
       const calls = playerDivCalls();
-      expect(calls).toHaveLength(2);
-      calls.forEach((props) => {
+      expect(calls).toHaveLength(allBrktIds.length);
+      calls.forEach((props, i) => {
         expect(props.playerId).toBe(playerId8);
         expect(props.tmntFullData).toBe(mockTmntFullData);
+        expect(props.brktList).toBe(brktListRecords[getAt(allBrktIds, i)]);
       });
-      expect(getAt(calls, 0).brktList).toBe(brktListRecords[brktId1]);
-      expect(getAt(calls, 1).brktList).toBe(brktListRecords[brktId2]);
     });
 
     it("gives each bracket a different list", () => {
       renderPage();
 
-      const calls = playerDivCalls();
-      expect(getAt(calls, 0).brktList).not.toBe(getAt(calls, 1).brktList);
+      expect(new Set(shownLists()).size).toBe(allBrktIds.length);
     });
 
     it("renders the brackets in sort order, not in the order they are stored", () => {
-      setHook({
-        data: {
-          ...mockTmntFullData,
-          brkts: [...mockTmntFullData.brkts].reverse(),
-        },
-      });
+      setHook({ data: withReversedStorage() });
       renderPage();
 
-      const calls = playerDivCalls();
-      expect(getAt(calls, 0).brktList).toBe(brktListRecords[brktId1]);
-      expect(getAt(calls, 1).brktList).toBe(brktListRecords[brktId2]);
+      expect(shownLists()).toEqual(listsOf(allBrktIds));
     });
 
     it("follows a changed sort order", () => {
-      setHook({
-        data: {
-          ...mockTmntFullData,
-          brkts: mockTmntFullData.brkts.map((b) => ({
-            ...b,
-            sort_order: b.id === brktId1 ? 2 : 1,
-          })),
-        },
-      });
+      setHook({ data: withReversedSortOrder() });
       renderPage();
 
-      const calls = playerDivCalls();
-      expect(getAt(calls, 0).brktList).toBe(brktListRecords[brktId2]);
-      expect(getAt(calls, 1).brktList).toBe(brktListRecords[brktId1]);
+      expect(shownLists()).toEqual(listsOf([...allBrktIds].reverse()));
     });
 
     it("does not reorder the tournament's own brackets", () => {
@@ -1052,28 +1247,16 @@ describe("PlayerBrktProgressPage", () => {
       expect(reversed.map((b) => b.id)).toEqual(ids);
     });
 
-    it("renders only the brackets the player has an entry in", () => {
-      setHook({
-        data: withEntries(
-          (e) => !(e.player_id === playerId8 && e.brkt_id === brktId2)
-        ),
-      });
+    it.each([
+      ["one bracket", [brktId1]],
+      ["the scratch brackets", scratchBrktIds],
+      ["the handicap brackets", hdcpBrktIds],
+      ["brackets that are not next to each other", [brktId1, brktId4]],
+    ])("renders only the brackets the player has an entry in: %s", (_label, ids) => {
+      setHook({ data: withViewerIn(ids) });
       renderPage();
 
-      const calls = playerDivCalls();
-      expect(calls).toHaveLength(1);
-      expect(getAt(calls, 0).brktList).toBe(brktListRecords[brktId1]);
-    });
-
-    it("ignores other players' entries", () => {
-      setHook({
-        data: withEntries(
-          (e) => e.player_id !== playerId8 || e.brkt_id === brktId1
-        ),
-      });
-      renderPage();
-
-      expect(playerDivCalls()).toHaveLength(1);
+      expect(shownLists()).toEqual(listsOf(ids));
     });
 
     it("renders no brackets, but shows the title and a message, when the tournament has none", () => {
@@ -1090,14 +1273,17 @@ describe("PlayerBrktProgressPage", () => {
       ).toBeInTheDocument();
     });
 
-    it("shows a message, not an empty box, when the player is in no brackets", () => {
-      setHook({ data: withEntries((e) => e.player_id !== playerId8) });
+    it.each([
+      ["player 9", playerId9, "Dave Johnson"],
+      ["player 10", playerId10, "Dana Williams"],
+    ])("shows a message, not an empty box, for %s, who is in no brackets", (_label, pId, name) => {
+      setParams(pId);
       renderPage();
 
       expect(screen.queryByTestId("player-div-brkts")).not.toBeInTheDocument();
       expect(screen.queryByTestId("BrktProgressOuterWrapper")).not.toBeInTheDocument();
       expect(
-        screen.getByText(`${viewerName.trim()} is not entered in any brackets.`)
+        screen.getByText(`${name} is not entered in any brackets.`)
       ).toBeInTheDocument();
       expect(
         screen.queryByText("No brackets are available for this tournament.")
@@ -1105,13 +1291,13 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("keeps the title and the header when the player is in no brackets", () => {
-      setHook({ data: withEntries((e) => e.player_id !== playerId8) });
+      setParams(playerId9);
       renderPage();
 
       expect(screen.getByTestId("tmnt-header")).toHaveTextContent("Brackets");
       expect(
         screen.getByRole("heading", { level: 4, name: /Bracket Progress for/ })
-      ).toBeInTheDocument();
+      ).toHaveTextContent(`Bracket Progress for ${noBrktsPlayerName}`);
     });
 
     it("does not show a no brackets message when the player has brackets", () => {
@@ -1151,45 +1337,32 @@ describe("PlayerBrktProgressPage", () => {
     it("passes the ids of the brackets the player is in, in sort order", () => {
       renderPage();
 
-      expect(lastSummaryProps().brktIds).toEqual([brktId1, brktId2]);
+      expect(lastSummaryProps().brktIds).toEqual(allBrktIds);
     });
 
     it("passes the ids in sort order, not in the order the brackets are stored", () => {
-      setHook({
-        data: {
-          ...mockTmntFullData,
-          brkts: [...mockTmntFullData.brkts].reverse(),
-        },
-      });
+      setHook({ data: withReversedStorage() });
       renderPage();
 
-      expect(lastSummaryProps().brktIds).toEqual([brktId1, brktId2]);
+      expect(lastSummaryProps().brktIds).toEqual(allBrktIds);
     });
 
     it("follows a changed sort order", () => {
-      setHook({
-        data: {
-          ...mockTmntFullData,
-          brkts: mockTmntFullData.brkts.map((b) => ({
-            ...b,
-            sort_order: b.id === brktId1 ? 2 : 1,
-          })),
-        },
-      });
+      setHook({ data: withReversedSortOrder() });
       renderPage();
 
-      expect(lastSummaryProps().brktIds).toEqual([brktId2, brktId1]);
+      expect(lastSummaryProps().brktIds).toEqual([...allBrktIds].reverse());
     });
 
-    it("passes only the brackets the player has an entry in", () => {
-      setHook({
-        data: withEntries(
-          (e) => !(e.player_id === playerId8 && e.brkt_id === brktId2)
-        ),
-      });
+    it.each([
+      ["one bracket", [brktId1]],
+      ["the scratch brackets", scratchBrktIds],
+      ["the handicap brackets", hdcpBrktIds],
+    ])("passes only the brackets the player has an entry in: %s", (_label, ids) => {
+      setHook({ data: withViewerIn(ids) });
       renderPage();
 
-      expect(lastSummaryProps().brktIds).toEqual([brktId1]);
+      expect(lastSummaryProps().brktIds).toEqual(ids);
     });
 
     it("passes the details of a different player", () => {
@@ -1213,7 +1386,7 @@ describe("PlayerBrktProgressPage", () => {
     });
 
     it("does not render it when the player is in no brackets", () => {
-      setHook({ data: withEntries((e) => e.player_id !== playerId8) });
+      setParams(playerId9);
       renderPage();
 
       expect(mockedSummary).not.toHaveBeenCalled();
@@ -1239,7 +1412,9 @@ describe("PlayerBrktProgressPage", () => {
       rerender(<PlayerBrktProgressPage />);
 
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
       expect(screen.getByTestId("all-brkts-summary")).toBeInTheDocument();
     });
 
@@ -1252,7 +1427,9 @@ describe("PlayerBrktProgressPage", () => {
       rerender(<PlayerBrktProgressPage />);
 
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(2);
+      expect(screen.getAllByTestId("player-div-brkts")).toHaveLength(
+        allBrktIds.length
+      );
     });
 
     it("passes the new bracket lists to the summary when they change", () => {

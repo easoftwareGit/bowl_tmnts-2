@@ -3,6 +3,10 @@
 //
 // Loading the tournament, and the loading and error messages, belong to the
 // reports/[tmntId] layout and are tested in its tests.
+//
+// Fetching the pot and eliminator prize funds belongs to useTmntPrizeFunds and
+// is tested in test/hooks/useTmntPrizeFunds.test.tsx. Here we check that only
+// the balance sheet asks for them, waits for them and shows their error.
 
 import React from "react";
 import { render, screen } from "@testing-library/react";
@@ -10,6 +14,8 @@ import "@testing-library/jest-dom";
 import { cloneDeep } from "lodash";
 import type { tmntFullType } from "@/lib/types/types";
 import {
+  mockElimPfs,
+  mockPotPfs,
   mockTmntFullData,
   tmntId,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -32,6 +38,18 @@ jest.mock("@/redux/features/tmntFullData/tmntFullDataSlice", () => ({
   getTmntFullDataLoadStatus: (state: MockState) =>
     state.tmntFullData.loadStatus,
   getTmntFullDataError: (state: MockState) => state.tmntFullData.error,
+}));
+
+// useTmntPrizeFunds has its own tests; setPrizeFunds() sets what it returns
+jest.mock("@/hooks/useTmntPrizeFunds", () => ({
+  __esModule: true,
+  useTmntPrizeFunds: jest.fn(),
+}));
+
+jest.mock("@/components/modal/waitModal", () => ({
+  __esModule: true,
+  default: ({ show, message }: { show: boolean; message: string }) =>
+    show ? <div role="status">{message}</div> : null,
 }));
 
 // called once each time a ReportViewer mounts, with the report title
@@ -75,6 +93,7 @@ jest.mock("@/app/(private)/reports/[tmntId]/getReportDocument", () => {
 import ReportDataContainer from "@/app/(private)/reports/[tmntId]/components/ReportDataContainer";
 import ReportViewer from "@/app/(private)/reports/[tmntId]/components/ReportViewer";
 import { getReportDocument } from "@/app/(private)/reports/[tmntId]/getReportDocument";
+import { useTmntPrizeFunds } from "@/hooks/useTmntPrizeFunds";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchTmntFullData } from "@/redux/features/tmntFullData/tmntFullDataSlice";
 
@@ -83,6 +102,7 @@ const mockUseSelector = useSelector as unknown as jest.Mock;
 const mockFetchTmntFullData = fetchTmntFullData as unknown as jest.Mock;
 const mockGetReportDocument = getReportDocument as jest.Mock;
 const mockReportViewer = ReportViewer as unknown as jest.Mock;
+const mockUseTmntPrizeFunds = jest.mocked(useTmntPrizeFunds);
 
 /*************
  * Test data *
@@ -96,10 +116,32 @@ type MockState = {
   };
 };
 
+type PrizeFunds = ReturnType<typeof useTmntPrizeFunds>;
+
+/** a report that does not use the prize funds */
 const reportId = "scoreGrid";
+const balanceSheetId = "balanceSheet";
 const otherTmntId = "tmt_00000000000000000000000000000000";
 
 let mockState: MockState;
+
+/** what the hook returns before anything has been fetched */
+const notLoaded: PrizeFunds = {
+  potPfs: [],
+  elimPfs: [],
+  isReady: false,
+  error: null,
+};
+
+/** what the hook returns when both have loaded for this tournament */
+const loaded: PrizeFunds = {
+  potPfs: mockPotPfs,
+  elimPfs: mockElimPfs,
+  isReady: true,
+  error: null,
+};
+
+const PRIZE_FUNDS_ERROR = "pot prize funds failed";
 
 /** the tournament data with a different tournament id */
 const otherTmnt = (): tmntFullType => {
@@ -118,6 +160,10 @@ const setStore = (
   error: string | null = null,
 ) => {
   mockState.tmntFullData = { tmntFullData, loadStatus, error };
+};
+
+const setPrizeFunds = (prizeFunds: PrizeFunds) => {
+  mockUseTmntPrizeFunds.mockReturnValue(prizeFunds);
 };
 
 const renderContainer = (props = { tmntId, reportId }) =>
@@ -144,6 +190,8 @@ describe("ReportDataContainer", () => {
     mockUseSelector.mockImplementation(
       (selector: (state: MockState) => unknown) => selector(mockState),
     );
+    // most reports never load the prize funds
+    setPrizeFunds(notLoaded);
   });
 
   describe("when this tournament is loaded", () => {
@@ -157,6 +205,7 @@ describe("ReportDataContainer", () => {
       expect(mockGetReportDocument).toHaveBeenCalledWith(
         reportId,
         mockTmntFullData,
+        { potPfs: [], elimPfs: [] },
       );
     });
 
@@ -179,6 +228,7 @@ describe("ReportDataContainer", () => {
       expect(mockGetReportDocument).toHaveBeenCalledWith(
         "noSuchReport",
         mockTmntFullData,
+        { potPfs: [], elimPfs: [] },
       );
       expect(screen.getByTestId("report-viewer")).toHaveTextContent(
         "Title for noSuchReport",
@@ -246,10 +296,11 @@ describe("ReportDataContainer", () => {
   describe("a new viewer for each report", () => {
     it("mounts a new ReportViewer when the report id changes", () => {
       setStore(mockTmntFullData);
+      setPrizeFunds(loaded);
       const { rerender } = renderContainer();
       expect(mockOnViewerMount).toHaveBeenCalledTimes(1);
 
-      rerender(<ReportDataContainer tmntId={tmntId} reportId="balanceSheet" />);
+      rerender(<ReportDataContainer tmntId={tmntId} reportId={balanceSheetId} />);
       expect(mockOnViewerMount).toHaveBeenCalledTimes(2);
       expect(mockOnViewerMount).toHaveBeenLastCalledWith("Title for balanceSheet");
     });
@@ -289,13 +340,15 @@ describe("ReportDataContainer", () => {
 
     it("rebuilds the report when the report id changes", () => {
       setStore(mockTmntFullData);
+      setPrizeFunds(loaded);
       const { rerender } = renderContainer();
-      rerender(<ReportDataContainer tmntId={tmntId} reportId="balanceSheet" />);
+      rerender(<ReportDataContainer tmntId={tmntId} reportId={balanceSheetId} />);
 
       expect(mockGetReportDocument).toHaveBeenCalledTimes(2);
       expect(mockGetReportDocument).toHaveBeenLastCalledWith(
-        "balanceSheet",
+        balanceSheetId,
         mockTmntFullData,
+        { potPfs: mockPotPfs, elimPfs: mockElimPfs },
       );
     });
 
@@ -308,7 +361,129 @@ describe("ReportDataContainer", () => {
       rerender(<ReportDataContainer tmntId={tmntId} reportId={reportId} />);
 
       expect(mockGetReportDocument).toHaveBeenCalledTimes(2);
-      expect(mockGetReportDocument).toHaveBeenLastCalledWith(reportId, updated);
+      expect(mockGetReportDocument).toHaveBeenLastCalledWith(reportId, updated, {
+        potPfs: [],
+        elimPfs: [],
+      });
     });
   });
+
+  describe("balance sheet", () => {
+    const balanceSheet = (
+      <ReportDataContainer tmntId={tmntId} reportId={balanceSheetId} />
+    );
+
+    beforeEach(() => {
+      setStore(mockTmntFullData);
+      setPrizeFunds(loaded);
+    });
+
+    it("asks for this tournament's prize funds", () => {
+      render(balanceSheet);
+      expect(mockUseTmntPrizeFunds).toHaveBeenCalledWith(tmntId, true);
+    });
+
+    it("builds the report with the saved prize funds", () => {
+      render(balanceSheet);
+      expect(mockGetReportDocument).toHaveBeenCalledTimes(1);
+      expect(mockGetReportDocument).toHaveBeenCalledWith(
+        balanceSheetId,
+        mockTmntFullData,
+        { potPfs: mockPotPfs, elimPfs: mockElimPfs },
+      );
+      expect(screen.getByTestId("report-viewer")).toHaveTextContent(
+        "Title for balanceSheet",
+      );
+    });
+
+    // a report built too early would show old pot and eliminator amounts
+    it("shows Loading... and does not build the report until the prize funds load", () => {
+      setPrizeFunds(notLoaded);
+      const { rerender } = render(balanceSheet);
+
+      expect(screen.getByRole("status")).toHaveTextContent("Loading...");
+      expect(screen.queryByTestId("report-viewer")).not.toBeInTheDocument();
+      expect(mockGetReportDocument).not.toHaveBeenCalled();
+
+      setPrizeFunds(loaded);
+      rerender(React.cloneElement(balanceSheet));
+
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByTestId("report-viewer")).toBeInTheDocument();
+      expect(mockGetReportDocument).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the error instead of the report when the prize funds fail to load", () => {
+      setPrizeFunds({ ...notLoaded, error: PRIZE_FUNDS_ERROR });
+      render(balanceSheet);
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        `Error: ${PRIZE_FUNDS_ERROR}`,
+      );
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("report-viewer")).not.toBeInTheDocument();
+      expect(mockGetReportDocument).not.toHaveBeenCalled();
+    });
+
+    it("does not rebuild the report on an unrelated re-render", () => {
+      const { rerender } = render(balanceSheet);
+
+      // a new object with the same arrays, as the real hook returns
+      setPrizeFunds({ ...loaded });
+      rerender(React.cloneElement(balanceSheet));
+
+      expect(mockGetReportDocument).toHaveBeenCalledTimes(1);
+      expect(viewerProps(1).report).toBe(viewerProps(0).report);
+    });
+
+    it.each([
+      ["pot", { potPfs: mockPotPfs.slice(1) }],
+      ["eliminator", { elimPfs: mockElimPfs.slice(1) }],
+    ])("rebuilds the report when the %s prize funds change", (_, changes) => {
+      const { rerender } = render(balanceSheet);
+
+      setPrizeFunds({ ...loaded, ...changes });
+      rerender(React.cloneElement(balanceSheet));
+
+      expect(mockGetReportDocument).toHaveBeenCalledTimes(2);
+      expect(mockGetReportDocument).toHaveBeenLastCalledWith(
+        balanceSheetId,
+        mockTmntFullData,
+        { potPfs: mockPotPfs, elimPfs: mockElimPfs, ...changes },
+      );
+    });
+
+    it("shows 'No tournament data found.' when the store does not hold this tournament", () => {
+      setStore(otherTmnt());
+      render(balanceSheet);
+
+      expect(screen.getByText("No tournament data found.")).toBeInTheDocument();
+      expect(mockGetReportDocument).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each(["recapsPerPair", "recapsPerTeam", "scoreGrid", "noSuchReport"])(
+    "%s does not use the prize funds",
+    (otherReportId) => {
+      beforeEach(() => {
+        setStore(mockTmntFullData);
+      });
+
+      it("does not fetch or wait for them", () => {
+        renderContainer({ tmntId, reportId: otherReportId });
+
+        expect(mockUseTmntPrizeFunds).toHaveBeenCalledWith(tmntId, false);
+        expect(screen.getByTestId("report-viewer")).toBeInTheDocument();
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      });
+
+      it("ignores an error left over from the balance sheet", () => {
+        setPrizeFunds({ ...notLoaded, error: PRIZE_FUNDS_ERROR });
+        renderContainer({ tmntId, reportId: otherReportId });
+
+        expect(screen.getByTestId("report-viewer")).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      });
+    },
+  );
 });

@@ -642,7 +642,7 @@ describe("OneToNSquads - interactions", () => {
       });
 
       const updated = lastSquad(setSquads, squads[0].id);
-      expect(updated.squad_date_str).toBe(todayStr);
+      expect(updated.squad_date_str).toBe(todayStr());
       expect(updated.squad_date_err).toBe("");
     });
 

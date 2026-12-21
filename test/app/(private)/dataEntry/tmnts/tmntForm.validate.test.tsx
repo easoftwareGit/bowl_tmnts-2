@@ -1,25 +1,30 @@
 // test/app/(private)/dataEntry/tmnts/tmntForm.validate.test.tsx
-// Tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx: how a failing
-// section validator shows its error in that section's accordion header.
+// validation tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx:
+//   - how a failing section validator shows its error in that section's
+//     accordion header
+//   - what the form passes to the section validators (dates, games),
+//     including dates fixed by the date blur handlers
 //
 // The rest of validation (required fields, date order, a failing section
 // blocking the save, every section being validated) is tested in
 // tmntForm.interactions.test.tsx.
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { Provider } from "react-redux";
 import userEvent from "@testing-library/user-event";
 import { configureStore } from "@reduxjs/toolkit";
 import { SquadStage } from "@prisma/client";
+import { cloneDeep } from "lodash";
 import tmntFullDataReducer, {
   saveTmntFullData,
 } from "@/redux/features/tmntFullData/tmntFullDataSlice";
 import bowlsReducer from "@/redux/features/bowls/bowlsSlice";
 import TmntDataForm from "@/app/(private)/dataEntry/tmntForm/tmntForm";
 import { acdnErrClassName } from "@/app/(private)/dataEntry/tmntForm/errors";
-import type { tmntFormDataType } from "@/lib/types/types";
+import type { squadType, tmntFormDataType } from "@/lib/types/types";
 import { tmntFormParent } from "@/lib/enums/enums";
+import { startOfDayFromString } from "@/lib/dateTools";
 import { validateEvents } from "@/app/(private)/dataEntry/tmntForm/oneToNEvents";
 import { validateDivs } from "@/app/(private)/dataEntry/tmntForm/oneToNDivs";
 import { validateSquads } from "@/app/(private)/dataEntry/tmntForm/oneToNSquads";
@@ -181,20 +186,36 @@ const tmntProps: tmntFormDataType = {
   parentForm: tmntFormParent.NEW,
 };
 
-const renderForm = () => {
+const renderForm = (overrides: Partial<tmntFormDataType> = {}) => {
   const user = userEvent.setup();
   render(
     <Provider store={makeStore()}>
-      <TmntDataForm tmntProps={tmntProps} markPendingChanges={jest.fn()} />
+      <TmntDataForm
+        tmntProps={{ ...tmntProps, ...overrides }}
+        markPendingChanges={jest.fn()}
+      />
     </Provider>,
   );
   return { user };
 };
 
-// handleSave only runs when the Save button itself has focus
+// tournament data with known dates, and one squad with a known date
+const datedTmntData = (start: string, end: string, squadDate = start) => {
+  const data = cloneDeep(mockTmntFullData);
+  data.tmnt.start_date_str = start;
+  data.tmnt.end_date_str = end;
+  data.squads = [{ ...data.squads[0], squad_date_str: squadDate }];
+  return data;
+};
+
+// handleSave only runs when the Save button itself has focus.
+// Focusing the button blurs whatever had focus (like a date input),
+// which can update state, so the focus is wrapped in act.
 const clickSave = async (user: ReturnType<typeof userEvent.setup>) => {
   const saveBtn = screen.getByRole("button", { name: /save tournament/i });
-  saveBtn.focus();
+  act(() => {
+    saveBtn.focus();
+  });
   await user.click(saveBtn);
 };
 
@@ -279,10 +300,23 @@ const failWithAcdnErr = (row: SectionRow) => {
   });
 };
 
+// the arguments of the most recent validateSquads call
+const lastSquadsArgs = () => {
+  const calls = (validateSquads as jest.Mock).mock.calls;
+  return calls[calls.length - 1];
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   // every section passes unless a test says otherwise
   for (const row of sections) row.validator.mockReturnValue(true);
+  // keep a passing save from throwing; these tests only care that
+  // validation happened before it
+  mockSave.mockImplementation(() => () =>
+    Object.assign(Promise.resolve(undefined), {
+      unwrap: () => new Promise(() => {}),
+    }),
+  );
 });
 
 // ---- tests ----
@@ -353,5 +387,77 @@ describe("TmntDataForm - validate (accordion header errors)", () => {
     }
     expect(screen.getByTestId("divsAcdnHeader")).not.toHaveClass(acdnErrClassName);
     expect(mockSave).not.toHaveBeenCalled();
+  });
+});
+
+describe("TmntDataForm - validate (what the validators receive)", () => {
+  it("passes the tournament start and end dates to validateSquads", async () => {
+    const { user } = renderForm({
+      tmntFullData: datedTmntData("2025-01-01", "2025-01-10"),
+    });
+
+    await clickSave(user);
+
+    await waitFor(() => expect(validateSquads).toHaveBeenCalled());
+    const [, , , , minDate, maxDate] = lastSquadsArgs();
+    expect(minDate).toEqual(startOfDayFromString("2025-01-01"));
+    expect(maxDate).toEqual(startOfDayFromString("2025-01-10"));
+  });
+
+  // saving straight from the start date blurs it first, which moves the
+  // end date up and the squad date into the new range
+  it("passes the dates and squad dates fixed by the start date blur", async () => {
+    const { user } = renderForm({
+      tmntFullData: datedTmntData("2025-01-01", "2025-01-10", "2025-01-05"),
+    });
+    const startInput = screen.getByTestId("inputStartDate");
+
+    act(() => {
+      startInput.focus();
+    });
+    fireEvent.change(startInput, {
+      target: { name: "start_date", value: "2025-01-20" },
+    });
+    await clickSave(user);
+
+    await waitFor(() => expect(validateSquads).toHaveBeenCalled());
+    const [squads, , , , minDate, maxDate] = lastSquadsArgs();
+    expect(minDate).toEqual(startOfDayFromString("2025-01-20"));
+    expect(maxDate).toEqual(startOfDayFromString("2025-01-20"));
+    expect((squads as squadType[])[0].squad_date_str).toBe("2025-01-20");
+  });
+
+  it("passes the dates and squad dates fixed by the end date blur", async () => {
+    const { user } = renderForm({
+      tmntFullData: datedTmntData("2025-01-10", "2025-01-20", "2025-01-15"),
+    });
+    const endInput = screen.getByTestId("inputEndDate");
+
+    act(() => {
+      endInput.focus();
+    });
+    fireEvent.change(endInput, {
+      target: { name: "end_date", value: "2025-01-05" },
+    });
+    await clickSave(user);
+
+    await waitFor(() => expect(validateSquads).toHaveBeenCalled());
+    const [squads, , , , minDate, maxDate] = lastSquadsArgs();
+    expect(minDate).toEqual(startOfDayFromString("2025-01-05"));
+    expect(maxDate).toEqual(startOfDayFromString("2025-01-05"));
+    expect((squads as squadType[])[0].squad_date_str).toBe("2025-01-05");
+  });
+
+  // only 1 squad is allowed right now, so the first squad's games are used
+  it("passes the first squad's games to the brackets and eliminators validators", async () => {
+    const data = cloneDeep(mockTmntFullData);
+    data.squads = [{ ...data.squads[0], games: 5 }];
+    const { user } = renderForm({ tmntFullData: data });
+
+    await clickSave(user);
+
+    await waitFor(() => expect(validateBrkts).toHaveBeenCalled());
+    expect((validateBrkts as jest.Mock).mock.calls[0][3]).toBe(5);
+    expect((validateElims as jest.Mock).mock.calls[0][3]).toBe(5);
   });
 });

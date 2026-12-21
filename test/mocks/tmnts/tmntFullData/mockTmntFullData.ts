@@ -33,7 +33,7 @@ import type {
   oneBrktType,    
 } from "@/lib/types/types";
 import { ptGame, ptLastGame } from "@/lib/validation/constants";
-import { MoneyDescrip, MoneyFlow, SquadStage } from "@prisma/client";
+import { MoneyCategory, MoneyFlow, SquadStage } from "@prisma/client";
 
 export const brktEntryId1 = "ben_0123111c721147f7a2bf2702056947ca";
 export const brktEntryId2 = "ben_0123111c721147f7a2bf2702056947cb";
@@ -51,9 +51,28 @@ export const brktEntryId13 = "ben_0123111c721147f7a2bf2702056947d6";
 export const brktEntryId14 = "ben_0123111c721147f7a2bf2702056947d7";
 export const brktEntryId15 = "ben_0123111c721147f7a2bf2702056947d8";
 export const brktEntryId16 = "ben_0123111c721147f7a2bf2702056947d9";
+export const brktEntryId17 = "ben_0123111c721147f7a2bf2702056947da";
+export const brktEntryId18 = "ben_0123111c721147f7a2bf2702056947db";
+export const brktEntryId19 = "ben_0123111c721147f7a2bf2702056947dc";
+export const brktEntryId20 = "ben_0123111c721147f7a2bf2702056947dd";
+export const brktEntryId21 = "ben_0123111c721147f7a2bf2702056947de";
+export const brktEntryId22 = "ben_0123111c721147f7a2bf2702056947df";
+export const brktEntryId23 = "ben_0123111c721147f7a2bf2702056947e0";
+export const brktEntryId24 = "ben_0123111c721147f7a2bf2702056947e1";
+export const brktEntryId25 = "ben_0123111c721147f7a2bf2702056947e2";
+export const brktEntryId26 = "ben_0123111c721147f7a2bf2702056947e3";
+export const brktEntryId27 = "ben_0123111c721147f7a2bf2702056947e4";
+export const brktEntryId28 = "ben_0123111c721147f7a2bf2702056947e5";
+export const brktEntryId29 = "ben_0123111c721147f7a2bf2702056947e6";
+export const brktEntryId30 = "ben_0123111c721147f7a2bf2702056947e7";
+export const brktEntryId31 = "ben_0123111c721147f7a2bf2702056947e8";
+export const brktEntryId32 = "ben_0123111c721147f7a2bf2702056947e9";
 
 export const brktId1 = "brk_0123f51cc1ca4748ad5e8abab88277ea";
 export const brktId2 = "brk_0123f51cc1ca4748ad5e8abab88277eb";
+export const brktId3 = "brk_0123f51cc1ca4748ad5e8abab88277ec";
+export const brktId4 = "brk_0123f51cc1ca4748ad5e8abab88277ed";
+
 export const bowlId = "bwl_0123388a8fc4641a2e37233f1d6bebd1";
 export const byeId = "bye_0123388a8fc4641a2e37233f1d6beab1";
 
@@ -65,6 +84,16 @@ export const divEntryId5 = "den_0123111c721147f7a2bf2702056947ce";
 export const divEntryId6 = "den_0123111c721147f7a2bf2702056947cf";
 export const divEntryId7 = "den_0123111c721147f7a2bf2702056947d0";
 export const divEntryId8 = "den_0123111c721147f7a2bf2702056947d1";
+export const divEntryId9 = "den_0123111c721147f7a2bf2702056947d2";
+export const divEntryId10 = "den_0123111c721147f7a2bf2702056947d3";
+export const divEntryId11 = "den_0123111c721147f7a2bf2702056947d4";
+export const divEntryId12 = "den_0123111c721147f7a2bf2702056947d5";
+export const divEntryId13 = "den_0123111c721147f7a2bf2702056947d6";
+export const divEntryId14 = "den_0123111c721147f7a2bf2702056947d7";
+export const divEntryId15 = "den_0123111c721147f7a2bf2702056947d8";
+export const divEntryId16 = "den_0123111c721147f7a2bf2702056947d9";
+export const divEntryId17 = "den_0123111c721147f7a2bf2702056947da";
+export const divEntryId18 = "den_0123111c721147f7a2bf2702056947db";
 
 export const divId1 = "div_0123cae28786485bb7a036935f0f6a0a";
 export const divId2 = "div_0123cae28786485bb7a036935f0f6a0b";
@@ -91,13 +120,36 @@ export const elimEntryId13 = "een_01234ec07f824b0e93169ae78e8b4b3a";
 export const elimEntryId14 = "een_01234ec07f824b0e93169ae78e8b4b3b";
 export const elimEntryId15 = "een_01234ec07f824b0e93169ae78e8b4b3c";
 export const elimEntryId16 = "een_01234ec07f824b0e93169ae78e8b4b3d";
+export const elimEntryId17 = "een_01234ec07f824b0e93169ae78e8b4b3e";
+export const elimEntryId18 = "een_01234ec07f824b0e93169ae78e8b4b3f";
+export const elimEntryId19 = "een_01234ec07f824b0e93169ae78e8b4b4a";
+export const elimEntryId20 = "een_01234ec07f824b0e93169ae78e8b4b4b";
+export const elimEntryId21 = "een_01234ec07f824b0e93169ae78e8b4b4c";
+export const elimEntryId22 = "een_01234ec07f824b0e93169ae78e8b4b4d";
+export const elimEntryId23 = "een_01234ec07f824b0e93169ae78e8b4b4e";
+export const elimEntryId24 = "een_01234ec07f824b0e93169ae78e8b4b4f";
+export const elimEntryId25 = "een_01234ec07f824b0e93169ae78e8b4b5a";
+export const elimEntryId26 = "een_01234ec07f824b0e93169ae78e8b4b5b";
+export const elimEntryId27 = "een_01234ec07f824b0e93169ae78e8b4b5c";
+export const elimEntryId28 = "een_01234ec07f824b0e93169ae78e8b4b5d";
+export const elimEntryId29 = "een_01234ec07f824b0e93169ae78e8b4b5e";
+export const elimEntryId30 = "een_01234ec07f824b0e93169ae78e8b4b5f";
+export const elimEntryId31 = "een_01234ec07f824b0e93169ae78e8b4b6a";
+export const elimEntryId32 = "een_01234ec07f824b0e93169ae78e8b4b6b";
 
 export const elimId1 = "elm_01234ec07f824b0e93169ae78e8b4b1a";
 export const elimId2 = "elm_01234ec07f824b0e93169ae78e8b4b1b";
+export const elimId3 = "elm_01234ec07f824b0e93169ae78e8b4b1c";
+export const elimId4 = "elm_01234ec07f824b0e93169ae78e8b4b1d";
 export const elimPfId1 = "epf_0123cae28786485bb7a036935f0f6a0a";
 export const elimPfId2 = "epf_0123cae28786485bb7a036935f0f6a0b";
 export const elimPfId3 = "epf_0123cae28786485bb7a036935f0f6a0c";
-export const elimPfId4 = "ppf_0123cae28786485bb7a036935f0f6a0d";
+export const elimPfId4 = "epf_0123cae28786485bb7a036935f0f6a0d";
+export const elimPfId5 = "epf_0123cae28786485bb7a036935f0f6a0e";
+export const elimPfId6 = "epf_0123cae28786485bb7a036935f0f6a0f";
+export const elimPfId7 = "epf_0123cae28786485bb7a036935f0f6a10";
+export const elimPfId8 = "epf_0123cae28786485bb7a036935f0f6a11";
+
 export const eventId1 = "evt_012310c8493f4a218d2e2b045442974a";
 export const eventId2 = "evt_012310c8493f4a218d2e2b045442974b";
 
@@ -149,6 +201,18 @@ export const gameId45 = "gam_014ff51cc1ca4748ad5e8abab88277ea";
 export const gameId46 = "gam_0150f51cc1ca4748ad5e8abab88277ea";
 export const gameId47 = "gam_0151f51cc1ca4748ad5e8abab88277ea";
 export const gameId48 = "gam_0152f51cc1ca4748ad5e8abab88277ea";
+export const gameId49 = "gam_0153f51cc1ca4748ad5e8abab88277ea";
+export const gameId50 = "gam_0154f51cc1ca4748ad5e8abab88277ea";
+export const gameId51 = "gam_0155f51cc1ca4748ad5e8abab88277ea";
+export const gameId52 = "gam_0156f51cc1ca4748ad5e8abab88277ea";
+export const gameId53 = "gam_0157f51cc1ca4748ad5e8abab88277ea";
+export const gameId54 = "gam_0158f51cc1ca4748ad5e8abab88277ea";
+export const gameId55 = "gam_0159f51cc1ca4748ad5e8abab88277ea";
+export const gameId56 = "gam_015af51cc1ca4748ad5e8abab88277ea";
+export const gameId57 = "gam_015bf51cc1ca4748ad5e8abab88277ea";
+export const gameId58 = "gam_015cf51cc1ca4748ad5e8abab88277ea";
+export const gameId59 = "gam_015df51cc1ca4748ad5e8abab88277ea";
+export const gameId60 = "gam_015ef51cc1ca4748ad5e8abab88277ea";
 
 export const laneId1 = "lan_01239d9e6b6e4c5b9f6b7d9e7f9b6c5a";
 export const laneId2 = "lan_01239d9e6b6e4c5b9f6b7d9e7f9b6c5b";
@@ -188,6 +252,23 @@ export const moneyId30 = "mon_0123e6fcaa8343d0b18b56a71e8c1627";
 export const moneyId31 = "mon_0123e6fcaa8343d0b18b56a71e8c1628";
 export const moneyId32 = "mon_0123e6fcaa8343d0b18b56a71e8c1629";
 export const moneyId33 = "mon_0123e6fcaa8343d0b18b56a71e8c162a";
+export const moneyId34 = "mon_0123e6fcaa8343d0b18b56a71e8c162b";
+export const moneyId35 = "mon_0123e6fcaa8343d0b18b56a71e8c162c";
+export const moneyId36 = "mon_0123e6fcaa8343d0b18b56a71e8c162d";
+export const moneyId37 = "mon_0123e6fcaa8343d0b18b56a71e8c162e";
+export const moneyId38 = "mon_0123e6fcaa8343d0b18b56a71e8c162f";
+export const moneyId39 = "mon_0123e6fcaa8343d0b18b56a71e8c1630";
+export const moneyId40 = "mon_0123e6fcaa8343d0b18b56a71e8c1631";
+export const moneyId41 = "mon_0123e6fcaa8343d0b18b56a71e8c1632";
+export const moneyId42 = "mon_0123e6fcaa8343d0b18b56a71e8c1633";
+export const moneyId43 = "mon_0123e6fcaa8343d0b18b56a71e8c1634";
+export const moneyId44 = "mon_0123e6fcaa8343d0b18b56a71e8c1635";
+export const moneyId45 = "mon_0123e6fcaa8343d0b18b56a71e8c1636";
+export const moneyId46 = "mon_0123e6fcaa8343d0b18b56a71e8c1637";
+export const moneyId47 = "mon_0123e6fcaa8343d0b18b56a71e8c1638";
+export const moneyId48 = "mon_0123e6fcaa8343d0b18b56a71e8c1639";
+export const moneyId49 = "mon_0123e6fcaa8343d0b18b56a71e8c163a";
+export const moneyId50 = "mon_0123e6fcaa8343d0b18b56a71e8c163b";
 
 export const oneBrktId1 = "obk_01238f787de942a1a92aaa2df3e7c18a";
 export const oneBrktId2 = "obk_01238f787de942a1a92aaa2df3e7c18b";
@@ -205,6 +286,22 @@ export const oneBrktId13 = "obk_01238f787de942a1a92aaa2df3e7c196";
 export const oneBrktId14 = "obk_01238f787de942a1a92aaa2df3e7c197";
 export const oneBrktId15 = "obk_01238f787de942a1a92aaa2df3e7c198";
 export const oneBrktId16 = "obk_01238f787de942a1a92aaa2df3e7c199";
+export const oneBrktId17 = "obk_01238f787de942a1a92aaa2df3e7c19a";
+export const oneBrktId18 = "obk_01238f787de942a1a92aaa2df3e7c19b";
+export const oneBrktId19 = "obk_01238f787de942a1a92aaa2df3e7c19c";
+export const oneBrktId20 = "obk_01238f787de942a1a92aaa2df3e7c19d";
+export const oneBrktId21 = "obk_01238f787de942a1a92aaa2df3e7c19e";
+export const oneBrktId22 = "obk_01238f787de942a1a92aaa2df3e7c19f";
+export const oneBrktId23 = "obk_01238f787de942a1a92aaa2df3e7c1a0";
+export const oneBrktId24 = "obk_01238f787de942a1a92aaa2df3e7c1a1";
+export const oneBrktId25 = "obk_01238f787de942a1a92aaa2df3e7c1a2";
+export const oneBrktId26 = "obk_01238f787de942a1a92aaa2df3e7c1a3";
+export const oneBrktId27 = "obk_01238f787de942a1a92aaa2df3e7c1a4";
+export const oneBrktId28 = "obk_01238f787de942a1a92aaa2df3e7c1a5";
+export const oneBrktId29 = "obk_01238f787de942a1a92aaa2df3e7c1a6";
+export const oneBrktId30 = "obk_01238f787de942a1a92aaa2df3e7c1a7";
+export const oneBrktId31 = "obk_01238f787de942a1a92aaa2df3e7c1a8";
+export const oneBrktId32 = "obk_01238f787de942a1a92aaa2df3e7c1a9";
 
 export const penId1 = "pen_0123111c721147f7a2bf2702056947ca";
 export const penId2 = "pen_0123111c721147f7a2bf2702056947cb";
@@ -214,6 +311,22 @@ export const penId5 = "pen_0123111c721147f7a2bf2702056947ce";
 export const penId6 = "pen_0123111c721147f7a2bf2702056947cf";
 export const penId7 = "pen_0123111c721147f7a2bf2702056947d0";
 export const penId8 = "pen_0123111c721147f7a2bf2702056947d1";
+export const penId9 = "pen_0123111c721147f7a2bf2702056947d2";
+export const penId10 = "pen_0123111c721147f7a2bf2702056947d3";
+export const penId11 = "pen_0123111c721147f7a2bf2702056947d4";
+export const penId12 = "pen_0123111c721147f7a2bf2702056947d5";
+export const penId13 = "pen_0123111c721147f7a2bf2702056947d6";
+export const penId14 = "pen_0123111c721147f7a2bf2702056947d7";
+export const penId15 = "pen_0123111c721147f7a2bf2702056947d8";
+export const penId16 = "pen_0123111c721147f7a2bf2702056947d9";
+export const penId17 = "pen_0123111c721147f7a2bf2702056947da";
+export const penId18 = "pen_0123111c721147f7a2bf2702056947db";
+export const penId19 = "pen_0123111c721147f7a2bf2702056947dc";
+export const penId20 = "pen_0123111c721147f7a2bf2702056947dd";
+export const penId21 = "pen_0123111c721147f7a2bf2702056947de";
+export const penId22 = "pen_0123111c721147f7a2bf2702056947df";
+export const penId23 = "pen_0123111c721147f7a2bf2702056947e0";
+export const penId24 = "pen_0123111c721147f7a2bf2702056947e1";
 
 export const playerId1 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5aa";
 export const playerId2 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5bb";
@@ -231,12 +344,18 @@ export const playerId13 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5bc"; // go to ...c5
 export const playerId14 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5bd";
 export const playerId15 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5be";
 export const playerId16 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5bf";
+
 export const potId1 = "pot_01238f787de942a1a92aaa2df3e7c18a";
 export const potId2 = "pot_01238f787de942a1a92aaa2df3e7c18b";
+export const potId3 = "pot_01238f787de942a1a92aaa2df3e7c18c";
+export const potId4 = "pot_01238f787de942a1a92aaa2df3e7c18d";
 export const potPfId1 = "ppf_0123cae28786485bb7a036935f0f6a0a";
 export const potPfId2 = "ppf_0123cae28786485bb7a036935f0f6a0b";
 export const potPfId3 = "ppf_0123cae28786485bb7a036935f0f6a0c";
 export const potPfId4 = "ppf_0123cae28786485bb7a036935f0f6a0d";
+export const potPfId5 = "ppf_0123cae28786485bb7a036935f0f6a0e";
+export const potPfId6 = "ppf_0123cae28786485bb7a036935f0f6a0f";
+
 export const squadId1 = "sqd_012366e1174642c7a1bcec47a50f275a";
 export const squadId2 = "sqd_012366e1174642c7a1bcec47a50f275b";
 export const stageId1 = "stg_01238f787de942a1a92aaa2df3e7c18a";
@@ -246,7 +365,7 @@ export const timeStampNumber = 1742348718741;
 export const tmntId = "tmt_0123388a8fc4641a2e37233f1d6bebd1";
 export const userId = "usr_0123fb5d314fff1ff5da6521a2fa7bda";
 
-export const mockDivPrizeFund = (57 * 8) + 0; // (events[0].prizefund * players.length) + events[0].added_money
+export const mockDivPrizeFund = (57 * 9) + 0; // (events[0].prizefund * players.length) + events[0].added_money
 export const mockPot1PrizeFund = 660;
 export const mockPot1PerGamePrizeFund = 110;
 export const mockPot2PrizeFund = 275;
@@ -286,15 +405,17 @@ export const mockTmntFullData: tmntFullType = {
     },
     start_date_str: "2025-09-01",
     end_date_str: "2025-09-01",
+    max_score_300: true,
   },
   brktEntries: [
+    // scratch games 1-3
     {
       ...blankBrktEntry,
       id: brktEntryId1,
       brkt_id: brktId1,
       player_id: playerId1,
       num_brackets: 10,
-      num_refunds: 2,
+      num_refunds: 1,
       fee: "50",
       time_stamp: timeStampNumber,
     },
@@ -361,13 +482,14 @@ export const mockTmntFullData: tmntFullType = {
       fee: "40",
       time_stamp: timeStampNumber,
     },
+    // scratch games 4-6
     {
       ...blankBrktEntry,
       id: brktEntryId9,
       brkt_id: brktId2,
       player_id: playerId1,
       num_brackets: 10,
-      num_refunds: 2,
+      num_refunds: 1,
       fee: "50",
       time_stamp: timeStampNumber,
     },
@@ -434,8 +556,155 @@ export const mockTmntFullData: tmntFullType = {
       fee: "40",
       time_stamp: timeStampNumber,
     },
+    // handicap games 1-3
+    {
+      ...blankBrktEntry,
+      id: brktEntryId17,
+      brkt_id: brktId3,
+      player_id: playerId1,
+      num_brackets: 8,      
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId18,
+      brkt_id: brktId3,
+      player_id: playerId2,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId19,
+      brkt_id: brktId3,
+      player_id: playerId3,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId20,
+      brkt_id: brktId3,
+      player_id: playerId4,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId21,
+      brkt_id: brktId3,
+      player_id: playerId5,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId22,
+      brkt_id: brktId3,
+      player_id: playerId6,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId23,
+      brkt_id: brktId3,
+      player_id: playerId7,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId24,
+      brkt_id: brktId3,
+      player_id: playerId8,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    // handicap games 4-6
+    {
+      ...blankBrktEntry,
+      id: brktEntryId25,
+      brkt_id: brktId4,
+      player_id: playerId1,
+      num_brackets: 8,      
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId26,
+      brkt_id: brktId4,
+      player_id: playerId2,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId27,
+      brkt_id: brktId4,
+      player_id: playerId3,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId28,
+      brkt_id: brktId4,
+      player_id: playerId4,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId29,
+      brkt_id: brktId4,
+      player_id: playerId5,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId30,
+      brkt_id: brktId4,
+      player_id: playerId6,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId31,
+      brkt_id: brktId4,
+      player_id: playerId7,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
+    {
+      ...blankBrktEntry,
+      id: brktEntryId32,
+      brkt_id: brktId4,
+      player_id: playerId8,
+      num_brackets: 8,
+      fee: "40",
+      time_stamp: timeStampNumber,
+    },
   ],
   brktSeeds: [
+    // seeds for brkt 1 - scratch games 1-3
     {
       ...blankBrktSeed,
       one_brkt_id: oneBrktId1,
@@ -778,7 +1047,7 @@ export const mockTmntFullData: tmntFullType = {
       seed: 7,
       player_id: playerId6,
     },
-
+    // seeds for brkt 2 - scratch games 4-6
     {
       ...blankBrktSeed,
       one_brkt_id: oneBrktId8,
@@ -1222,6 +1491,791 @@ export const mockTmntFullData: tmntFullType = {
       seed: 7,
       player_id: playerId3,
     },    
+// seeds for brkt 3 - handicap games 1-3 (oneBrktId17 - oneBrktId24)
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 0,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 1,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 2,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 3,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 4,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 5,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 6,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId17,
+      seed: 7,
+      player_id: playerId5,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 0,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 1,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 2,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 3,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 4,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 5,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 6,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId18,
+      seed: 7,
+      player_id: playerId5,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 0,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 1,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 2,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 3,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 4,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 5,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 6,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId19,
+      seed: 7,
+      player_id: playerId8,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 0,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 1,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 2,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 3,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 4,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 5,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 6,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId20,
+      seed: 7,
+      player_id: playerId2,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 0,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 1,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 2,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 3,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 4,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 5,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 6,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId21,
+      seed: 7,
+      player_id: playerId6,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 0,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 1,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 2,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 3,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 4,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 5,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 6,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId22,
+      seed: 7,
+      player_id: playerId1,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 0,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 1,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 2,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 3,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 4,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 5,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 6,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId23,
+      seed: 7,
+      player_id: playerId8,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 0,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 1,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 2,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 3,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 4,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 5,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 6,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId24,
+      seed: 7,
+      player_id: playerId1,
+    },
+
+    // seeds for brkt 4 - handicap games 4-6 (oneBrktId25 - oneBrktId32)
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 0,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 1,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 2,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 3,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 4,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 5,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 6,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId25,
+      seed: 7,
+      player_id: playerId3,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 0,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 1,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 2,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 3,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 4,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 5,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 6,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId26,
+      seed: 7,
+      player_id: playerId8,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 0,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 1,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 2,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 3,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 4,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 5,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 6,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId27,
+      seed: 7,
+      player_id: playerId4,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 0,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 1,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 2,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 3,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 4,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 5,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 6,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId28,
+      seed: 7,
+      player_id: playerId3,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 0,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 1,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 2,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 3,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 4,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 5,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 6,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId29,
+      seed: 7,
+      player_id: playerId8,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 0,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 1,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 2,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 3,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 4,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 5,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 6,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId30,
+      seed: 7,
+      player_id: playerId8,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 0,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 1,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 2,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 3,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 4,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 5,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 6,
+      player_id: playerId3,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId31,
+      seed: 7,
+      player_id: playerId6,
+    },
+
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 0,
+      player_id: playerId7,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 1,
+      player_id: playerId2,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 2,
+      player_id: playerId8,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 3,
+      player_id: playerId5,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 4,
+      player_id: playerId6,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 5,
+      player_id: playerId1,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 6,
+      player_id: playerId4,
+    },
+    {
+      ...blankBrktSeed,
+      one_brkt_id: oneBrktId32,
+      seed: 7,
+      player_id: playerId3,
+    },    
   ],
   brkts: [
     {
@@ -1254,6 +2308,36 @@ export const mockTmntFullData: tmntFullType = {
       admin: "5",
       fsa: "40",
     },
+    {
+      ...initBrkt,
+      id: brktId3,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 3,
+      start: 1,
+      games: 3,
+      players: 8,
+      fee: "5",
+      first: "25",
+      second: "10",
+      admin: "5",
+      fsa: "40",
+    },
+    {
+      ...initBrkt,
+      id: brktId4,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 4,
+      start: 4,
+      games: 3,
+      players: 8,
+      fee: "5",
+      first: "25",
+      second: "10",
+      admin: "5",
+      fsa: "40",
+    },
   ],
   divs: [
     {
@@ -1271,7 +2355,7 @@ export const mockTmntFullData: tmntFullType = {
       ...initDiv,
       id: divId2,
       tmnt_id: tmntId,
-      div_name: "HDCP",
+      div_name: "Handicap",
       hdcp_per: 0.9,
       hdcp_from: 230,
       int_hdcp: true,
@@ -1344,8 +2428,89 @@ export const mockTmntFullData: tmntFullType = {
       player_id: playerId8,
       fee: "85",
     },
+    {
+      ...blankDivEntry,
+      id: divEntryId9,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId1,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId10,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId2,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId11,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId3,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId12,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId4,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId13,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId5,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId14,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId6,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId15,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId7,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId16,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId8,
+      fee: "64",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId17,
+      squad_id: squadId1,
+      div_id: divId1,
+      player_id: playerId9,
+      fee: "85",
+    },
+    {
+      ...blankDivEntry,
+      id: divEntryId18,
+      squad_id: squadId1,
+      div_id: divId2,
+      player_id: playerId10,
+      fee: "85",
+    }
   ],
   elimEntries: [
+    // scratch - games 1-3
     {
       ...blankElimEntry,
       id: elimEntryId1,
@@ -1402,6 +2567,7 @@ export const mockTmntFullData: tmntFullType = {
       player_id: playerId8,
       fee: "5",
     },
+    // scratch - games 4-6
     {
       ...blankElimEntry,
       id: elimEntryId9,
@@ -1457,9 +2623,124 @@ export const mockTmntFullData: tmntFullType = {
       elim_id: elimId2,
       player_id: playerId8,
       fee: "5",
+    },    
+    // handicap - games 1-3
+    {
+      ...blankElimEntry,
+      id: elimEntryId17,
+      elim_id: elimId3,
+      player_id: playerId1,
+      fee: "5",
     },
+    {
+      ...blankElimEntry,
+      id: elimEntryId18,
+      elim_id: elimId3,
+      player_id: playerId2,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId19,
+      elim_id: elimId3,
+      player_id: playerId3,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId20,
+      elim_id: elimId3,
+      player_id: playerId4,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId21,
+      elim_id: elimId3,
+      player_id: playerId5,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId22,
+      elim_id: elimId3,
+      player_id: playerId6,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId23,
+      elim_id: elimId3,
+      player_id: playerId7,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId24,
+      elim_id: elimId3,
+      player_id: playerId8,
+      fee: "5",
+    },
+    // handicap - games 4-6
+    {
+      ...blankElimEntry,
+      id: elimEntryId25,
+      elim_id: elimId4,
+      player_id: playerId1,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId26,
+      elim_id: elimId4,
+      player_id: playerId2,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId27,
+      elim_id: elimId4,
+      player_id: playerId3,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId28,
+      elim_id: elimId4,
+      player_id: playerId4,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId29,
+      elim_id: elimId4,
+      player_id: playerId5,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId30,
+      elim_id: elimId4,
+      player_id: playerId6,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId31,
+      elim_id: elimId4,
+      player_id: playerId7,
+      fee: "5",
+    },
+    {
+      ...blankElimEntry,
+      id: elimEntryId32,
+      elim_id: elimId4,
+      player_id: playerId8,
+      fee: "5",
+    },    
   ],
   elims: [
+    // scratch - games 1-3
     {
       ...initElim,
       id: elimId1,
@@ -1470,12 +2751,35 @@ export const mockTmntFullData: tmntFullType = {
       games: 3,
       fee: "5",
     },
+    // scratch - games 4-6
     {
       ...initElim,
       id: elimId2,
       squad_id: squadId1,
       div_id: divId1,
       sort_order: 2,
+      start: 4,
+      games: 3,
+      fee: "5",
+    },
+    // handicap - games 1-3
+    {
+      ...initElim,
+      id: elimId3,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 3,
+      start: 1,
+      games: 3,
+      fee: "5",
+    },
+    // handicap - games 4-6
+    {
+      ...initElim,
+      id: elimId4,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 4,
       start: 4,
       games: 3,
       fee: "5",
@@ -1531,396 +2835,658 @@ export const mockTmntFullData: tmntFullType = {
   ],
   moneys: [
     {
-      ...blankTmntMoney,
       id: moneyId1,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ADDED,
-      flow: MoneyFlow.IN,
+      div_id: divId1,
+      category: "ADDED",
+      flow: "IN",
       amount: 0,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 1,
     },
     {
-      ...blankTmntMoney,
       id: moneyId2,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 510,
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 765,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 2,
     },
     {
-      ...blankTmntMoney,
       id: moneyId3,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 80,
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 597,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 3,
-      pot_id: potId1,
     },
     {
-      ...blankTmntMoney,
       id: moneyId4,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 40,
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 120,
+      pot_id: potId1,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 4,
-      pot_id: potId2,
     },
     {
-      ...blankTmntMoney,
       id: moneyId5,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 90,
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",      
+      amount: 60,
+      pot_id: potId2,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 5,
-      brkt_id: brktId1,
     },
     {
-      ...blankTmntMoney,
       id: moneyId6,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 90,
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",      
+      amount: 120,
+      pot_id: potId3,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 6,
-      brkt_id: brktId2,
     },
     {
-      ...blankTmntMoney,
       id: moneyId7,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 40,
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",      
+      amount: 60,
+      pot_id: potId4,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 7,
-      elim_id: elimId1,
     },
     {
-      ...blankTmntMoney,
       id: moneyId8,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.ENTRIES,
-      flow: MoneyFlow.IN,
-      amount: 40,
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 330,
+      pot_id: null,
+      brkt_id: brktId1,
+      elim_id: null,
       sort_order: 8,
-      elim_id: elimId2,
     },
     {
-      ...blankTmntMoney,
       id: moneyId9,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.LINEAGE,
-      flow: MoneyFlow.OUT,
-      amount: 21 * 6 * 8, // events[0].lineage * events[0].games * players.length
-      sort_order: 9,      
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 330,
+      pot_id: null,
+      brkt_id: brktId2,
+      elim_id: null,
+      sort_order: 9,
     },
     {
-      ...blankTmntMoney,
       id: moneyId10,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.OTHER,
-      flow: MoneyFlow.OUT,
-      amount: 2 * 8, // events[0].other * players.length
-      sort_order: 10,      
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 320,
+      pot_id: null,
+      brkt_id: brktId3,
+      elim_id: null,
+      sort_order: 10,
     },
     {
-      ...blankTmntMoney,
       id: moneyId11,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 5 * 8, // events[0].expenses * players.length 
-      sort_order: 11,      
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 320,
+      pot_id: null,
+      brkt_id: brktId4,
+      elim_id: null,
+      sort_order: 11,
     },
     {
-      ...blankTmntMoney,
       id: moneyId12,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: (57 * 8) + 0, // (events[0].prizefund * players.length) + events[0].added_money
-      sort_order: 12,      
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 40,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId1,
+      sort_order: 12,
     },
     {
-      ...blankTmntMoney,
       id: moneyId13,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId1,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: 80 - 10, // (pots[0].fee * number of pot[0] entries) - pot1 expenses
+      div_id: divId1,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 40,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId2,
       sort_order: 13,
     },
     {
-      ...blankTmntMoney,
       id: moneyId14,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 10, 
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 40,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId3,
       sort_order: 14,
     },
     {
-      ...blankTmntMoney,
       id: moneyId15,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId2,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: 40 - 5, // (pots[1].fee * number of pot[1] entries) - pot2 expenses
+      div_id: divId2,
+      category: "ENTRIES",
+      flow: "IN",
+      amount: 40,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId4,
       sort_order: 15,
     },
     {
-      ...blankTmntMoney,
       id: moneyId16,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 5, // (pots[1].fee * number of pot[1] entries) - pot2 expenses
+      div_id: divId1,
+      category: "LINEAGE",
+      flow: "OUT",
+      amount: 210,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 16,
     },
     {
-      ...blankTmntMoney,
       id: moneyId17,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId1,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: (17 * 8 * 5) + (4 * 6 * 5), // (#full brackets * 7 * entry fee) + (#1 bye brackets * 6 * entry fee)
+      div_id: divId1,
+      category: "OTHER",
+      flow: "OUT",
+      amount: 18,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 17,
     },
     {
-      ...blankTmntMoney,
       id: moneyId18,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: (21 * 5), // (# brackets * entry fee)
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 45,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 18,
     },
     {
-      ...blankTmntMoney,
       id: moneyId19,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId1,
-      descrip: MoneyDescrip.REFUNDS,
-      flow: MoneyFlow.OUT,
-      amount: (4 * 5), // (# refunds * entry fee)
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 513,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 19,
     },
     {
-      ...blankTmntMoney,
       id: moneyId20,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId2,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: (17 * 8 * 5) + (4 * 6 * 5), // (#full brackets * 7 * entry fee) + (#1 bye brackets * 6 * entry fee)
+      div_id: divId2,
+      category: "OTHER",
+      flow: "OUT",
+      amount: 18,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 20,
     },
     {
-      ...blankTmntMoney,
       id: moneyId21,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: (21 * 5), // (# brackets * entry fee)
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 45,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 21,
     },
     {
-      ...blankTmntMoney,
       id: moneyId22,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      brkt_id: brktId2,
-      descrip: MoneyDescrip.REFUNDS,
-      flow: MoneyFlow.OUT,
-      amount: (4 * 5), // (# refunds * entry fee)
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 513,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 22,
     },
     {
-      ...blankTmntMoney,
       id: moneyId23,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      elim_id: elimId1,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: (5 * 8) - 5, // (elims[0].fee * # elim[0] entries) - expenses
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 90,
+      pot_id: potId1,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 23,
     },
     {
-      ...blankTmntMoney,
       id: moneyId24,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      elim_id: elimId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 5, // elims[0].expenses
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 30,
+      pot_id: potId1,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 24,
     },
     {
-      ...blankTmntMoney,
       id: moneyId25,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      elim_id: elimId2,
-      descrip: MoneyDescrip.PRIZEFUND,
-      flow: MoneyFlow.OUT,
-      amount: (5 * 8) - 5, // (elims[0].fee * # elim[0] entries) - expenses
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 55,
+      pot_id: potId2,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 25,
     },
     {
-      ...blankTmntMoney,
       id: moneyId26,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      elim_id: elimId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 5, // elims[0].expenses
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: potId2,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 26,
     },
     {
-      ...blankTmntMoney,
       id: moneyId27,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 0,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 90,
+      pot_id: potId3,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 27,
     },
     {
-      ...blankTmntMoney,
       id: moneyId28,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 80 - 10, // (pots[0].fee * number of pot[0] entries) - pot1 expenses
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 30,
+      pot_id: potId3,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 28,
     },
     {
-      ...blankTmntMoney,
       id: moneyId29,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,      
-      pot_id: potId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 40 - 5, // (pots[1].fee * number of pot[1] entries) - pot2 expenses
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 55,
+      pot_id: potId4,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 29,
     },
     {
-      ...blankTmntMoney,
       id: moneyId30,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,
-      brkt_id: brktId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: (21 * 5), // (# brackets * entry fee)
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: potId4,
+      brkt_id: null,
+      elim_id: null,
       sort_order: 30,
     },
     {
-      ...blankTmntMoney,
       id: moneyId31,
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      brkt_id: brktId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: (21 * 5), // (# brackets * entry fee)
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 280,
+      pot_id: null,
+      brkt_id: brktId1,
+      elim_id: null,
       sort_order: 31,
     },
     {
-      ...blankTmntMoney,
       id: moneyId32,
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      elim_id: elimId1,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
-      amount: 5,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 45,
+      pot_id: null,
+      brkt_id: brktId1,
+      elim_id: null,
       sort_order: 32,
     },
     {
-      ...blankTmntMoney,
       id: moneyId33,
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      elim_id: elimId2,
-      descrip: MoneyDescrip.EXPENSES,
-      flow: MoneyFlow.OUT,
+      category: "REFUNDS",
+      flow: "OUT",
       amount: 5,
+      pot_id: null,
+      brkt_id: brktId1,
+      elim_id: null,
       sort_order: 33,
+    },
+    {
+      id: moneyId34,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 280,
+      pot_id: null,
+      brkt_id: brktId2,
+      elim_id: null,
+      sort_order: 34,
+    },
+    {
+      id: moneyId35,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 45,
+      pot_id: null,
+      brkt_id: brktId2,
+      elim_id: null,
+      sort_order: 35,
+    },
+    {
+      id: moneyId36,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "REFUNDS",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: brktId2,
+      elim_id: null,
+      sort_order: 36,
+    },
+    {
+      id: moneyId37,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 280,
+      pot_id: null,
+      brkt_id: brktId3,
+      elim_id: null,
+      sort_order: 37,
+    },
+    {
+      id: moneyId38,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 40,
+      pot_id: null,
+      brkt_id: brktId3,
+      elim_id: null,
+      sort_order: 38,
+    },
+    {
+      id: moneyId39,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "REFUNDS",
+      flow: "OUT",
+      amount: 0,
+      pot_id: null,
+      brkt_id: brktId3,
+      elim_id: null,
+      sort_order: 39,
+    },
+    {
+      id: moneyId40,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 280,
+      pot_id: null,
+      brkt_id: brktId4,
+      elim_id: null,
+      sort_order: 40,
+    },
+    {
+      id: moneyId41,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 40,
+      pot_id: null,
+      brkt_id: brktId4,
+      elim_id: null,
+      sort_order: 41,
+    },
+    {
+      id: moneyId42,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "REFUNDS",
+      flow: "OUT",
+      amount: 0,
+      pot_id: null,
+      brkt_id: brktId4,
+      elim_id: null,
+      sort_order: 42,
+    },
+    {
+      id: moneyId43,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 35,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId1,
+      sort_order: 43,
+    },
+    {
+      id: moneyId44,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId1,
+      sort_order: 44,
+    },
+    {
+      id: moneyId45,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 35,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId2,
+      sort_order: 45,
+    },
+    {
+      id: moneyId46,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId2,
+      sort_order: 46,
+    },
+    {
+      id: moneyId47,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 35,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId3,
+      sort_order: 47,
+    },
+    {
+      id: moneyId48,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId3,
+      sort_order: 48,
+    },
+    {
+      id: moneyId49,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 35,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId4,
+      sort_order: 49,
+    },
+    {
+      id: moneyId50,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId4,
+      sort_order: 50,
     },
   ],
   oneBrkts: [
+    // brkt 1 one brkts - scratch games 1-3
     {
       ...blankOneBrkt,
       id: oneBrktId1,
@@ -1970,7 +3536,7 @@ export const mockTmntFullData: tmntFullType = {
       bindex: 7,
     },
 
-    // brkt 2 one brkts
+    // brkt 2 one brkts - scratch games 4-6
 
     {
       ...blankOneBrkt,
@@ -2020,6 +3586,109 @@ export const mockTmntFullData: tmntFullType = {
       brkt_id: brktId2,
       bindex: 7,
     },
+
+    // brkt 3 one brkts - handicap games 1-3
+
+    {
+      ...blankOneBrkt,
+      id: oneBrktId17,
+      brkt_id: brktId3,
+      bindex: 0,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId18,
+      brkt_id: brktId3,
+      bindex: 1,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId19,
+      brkt_id: brktId3,
+      bindex: 2,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId20,
+      brkt_id: brktId3,
+      bindex: 3,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId21,
+      brkt_id: brktId3,
+      bindex: 4,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId22,
+      brkt_id: brktId3,
+      bindex: 5,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId23,
+      brkt_id: brktId3,
+      bindex: 6,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId24,
+      brkt_id: brktId3,
+      bindex: 7,
+    },
+
+    // brkt 4 one brkts - handicap games 4-6
+
+    {
+      ...blankOneBrkt,
+      id: oneBrktId25,
+      brkt_id: brktId4,
+      bindex: 0,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId26,
+      brkt_id: brktId4,
+      bindex: 1,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId27,
+      brkt_id: brktId4,
+      bindex: 2,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId28,
+      brkt_id: brktId4,
+      bindex: 3,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId29,
+      brkt_id: brktId4,
+      bindex: 4,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId30,
+      brkt_id: brktId4,
+      bindex: 5,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId31,
+      brkt_id: brktId4,
+      bindex: 6,
+    },
+    {
+      ...blankOneBrkt,
+      id: oneBrktId32,
+      brkt_id: brktId4,
+      bindex: 7,
+    },
+
   ],
   players: [
     {
@@ -2102,8 +3771,29 @@ export const mockTmntFullData: tmntFullType = {
       lane: 32,
       position: "B",
     },
+    {
+      ...blankPlayer,
+      id: playerId9,
+      squad_id: squadId1,
+      first_name: "Dave",
+      last_name: "Johnson",
+      average: 180,
+      lane: 29,
+      position: "C",
+    },
+    {
+      ...blankPlayer,
+      id: playerId10,
+      squad_id: squadId1,
+      first_name: "Dana",
+      last_name: "Williams",
+      average: 170,
+      lane: 31,
+      position: "C",
+    }
   ],
   potEntries: [
+    // scratch game
     {
       ...blankPotEntry,
       id: penId1,
@@ -2135,29 +3825,144 @@ export const mockTmntFullData: tmntFullType = {
     {
       ...blankPotEntry,
       id: penId5,
+      pot_id: potId1,
+      player_id: playerId5,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId6,
+      pot_id: potId1,
+      player_id: playerId6,
+      fee: "20",
+    },
+    // scratch last game
+    {
+      ...blankPotEntry,
+      id: penId7,
       pot_id: potId2,
       player_id: playerId1,
       fee: "10",
     },
     {
       ...blankPotEntry,
-      id: penId6,
+      id: penId8,
       pot_id: potId2,
       player_id: playerId2,
       fee: "10",
     },
     {
       ...blankPotEntry,
-      id: penId7,
+      id: penId9,
       pot_id: potId2,
       player_id: playerId3,
       fee: "10",
     },
     {
       ...blankPotEntry,
-      id: penId8,
+      id: penId10,
       pot_id: potId2,
       player_id: playerId4,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId11,
+      pot_id: potId2,
+      player_id: playerId5,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId12,
+      pot_id: potId2,
+      player_id: playerId6,
+      fee: "10",
+    },
+    // handicap game    
+    {
+      ...blankPotEntry,
+      id: penId13,
+      pot_id: potId3,
+      player_id: playerId1,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId14,
+      pot_id: potId3,
+      player_id: playerId2,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId15,
+      pot_id: potId3,
+      player_id: playerId3,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId16,
+      pot_id: potId3,
+      player_id: playerId4,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId17,
+      pot_id: potId3,
+      player_id: playerId5,
+      fee: "20",
+    },
+    {
+      ...blankPotEntry,
+      id: penId18,
+      pot_id: potId3,
+      player_id: playerId6,
+      fee: "20",
+    },
+    // handicap last game
+    {
+      ...blankPotEntry,
+      id: penId19,
+      pot_id: potId4,
+      player_id: playerId1,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId20,
+      pot_id: potId4,
+      player_id: playerId2,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId21,
+      pot_id: potId4,
+      player_id: playerId3,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId22,
+      pot_id: potId4,
+      player_id: playerId4,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId23,
+      pot_id: potId4,
+      player_id: playerId5,
+      fee: "10",
+    },
+    {
+      ...blankPotEntry,
+      id: penId24,
+      pot_id: potId4,
+      player_id: playerId6,
       fee: "10",
     },
   ],
@@ -2177,6 +3982,24 @@ export const mockTmntFullData: tmntFullType = {
       squad_id: squadId1,
       div_id: divId1,
       sort_order: 2,
+      fee: "10",
+      pot_type: ptLastGame,
+    },
+    {
+      ...initPot,
+      id: potId3,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 3,
+      fee: "20",
+      pot_type: ptGame,
+    },
+    {
+      ...initPot,
+      id: potId4,
+      squad_id: squadId1,
+      div_id: divId2,
+      sort_order: 4,
       fee: "10",
       pot_type: ptLastGame,
     },
@@ -2565,6 +4388,90 @@ export const mockGames: gameType[] = [
     game_num: 6,
     score: 239,
   },
+  {
+    id: gameId49,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 1,
+    score: 180,
+  },
+  {
+    id: gameId50,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 2,
+    score: 169,
+  },
+  {
+    id: gameId51,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 3,
+    score: 197,
+  },
+  {
+    id: gameId52,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 4,
+    score: 217,
+  },
+  {
+    id: gameId53,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 5,
+    score: 188,
+  },
+  {
+    id: gameId54,
+    squad_id: squadId1,
+    player_id: playerId9,
+    game_num: 6,
+    score: 199,
+  },
+  {
+    id: gameId55,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 1,  
+    score: 217,
+  },
+  {
+    id: gameId56,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 2,
+    score: 218,
+  },
+  {
+    id: gameId57,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 3,
+    score: 202,
+  },
+  {
+    id: gameId58,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 4,
+    score: 203,
+  },
+  { 
+    id: gameId59,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 5,
+    score: 214,
+  },
+  {
+    id: gameId60,
+    squad_id: squadId1,
+    player_id: playerId10,
+    game_num: 6,
+    score: 235,
+  },
 ];
 
 export const mockDivPfs: divPfType[] = [
@@ -2573,13 +4480,40 @@ export const mockDivPfs: divPfType[] = [
     id: divPfId1,
     div_id: divId1,
     position: 1,
-    amount: 212,
+    amount: 273,
   },
   {
     id: divPfId2,
     div_id: divId1,
     position: 2,
-    amount: 120,
+    amount: 150,
+  },
+  {
+    ...initDivPf,
+    id: divPfId3,
+    div_id: divId1,
+    position: 3,
+    amount: 90,
+  },
+  {
+    ...initDivPf,
+    id: divPfId4,
+    div_id: divId2,
+    position: 1,
+    amount: 273,
+  },
+  {
+    id: divPfId5,
+    div_id: divId2,
+    position: 2,
+    amount: 150,
+  },
+  {
+    ...initDivPf,
+    id: divPfId6,
+    div_id: divId2,
+    position: 3,
+    amount: 90,
   },
 ];
 
@@ -2589,28 +4523,42 @@ export const mockPotPfs: potPfType[] = [
     id: potPfId1,
     pot_id: potId1,
     position: 1,
-    amount: 75,
+    amount: 15,
   },
   {
     ...initPotPf,
     id: potPfId2,
-    pot_id: potId1,
-    position: 2,
-    amount: 35,
+    pot_id: potId2,
+    position: 1,
+    amount: 45,
   },
   {
     ...initPotPf,
     id: potPfId3,
     pot_id: potId2,
-    position: 1,
-    amount: 200,
+    position: 2,
+    amount: 10,
   },
   {
     ...initPotPf,
     id: potPfId4,
-    pot_id: potId2,
+    pot_id: potId3,
+    position: 1,
+    amount: 14.5,
+  },
+  {
+    ...initPotPf,
+    id: potPfId5,
+    pot_id: potId4,
+    position: 1,
+    amount: 45,
+  },
+  {
+    ...initPotPf,
+    id: potPfId6,
+    pot_id: potId4,
     position: 2,
-    amount: 75,
+    amount: 10,
   },
 ];
 
@@ -2640,6 +4588,34 @@ export const mockElimPfs: elimPfType[] = [
     ...initElimPf,
     id: elimPfId4,
     elim_id: elimId2,
+    position: 2,
+    amount: 10,
+  },
+  {
+    ...initElimPf,
+    id: elimPfId5,
+    elim_id: elimId3,
+    position: 1,
+    amount: 25,
+  },
+  {
+    ...initElimPf,
+    id: elimPfId6,
+    elim_id: elimId3,
+    position: 2,
+    amount: 10,
+  },
+  {
+    ...initElimPf,
+    id: elimPfId7,
+    elim_id: elimId4,
+    position: 1,
+    amount: 25,
+  },
+  {
+    ...initElimPf,
+    id: elimPfId8,
+    elim_id: elimId4,
     position: 2,
     amount: 10,
   },

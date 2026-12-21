@@ -33,9 +33,9 @@ import type {
   tmntMoneyType,
   divPfType,
   potPfType,
-  elimPfType,
+  elimPfType,  
 } from "../types/types";
-import { User, Bowl, Tmnt, SquadStage, MoneyDescrip, MoneyFlow } from "@prisma/client";
+import { Bowl, Tmnt, SquadStage, MoneyFlow, MoneyCategory } from "@prisma/client";
 import { todayStr } from "@/lib/dateTools";
 import { btDbUuid } from "../uuid";
 import { startOfToday } from "date-fns";
@@ -108,10 +108,11 @@ export const initTmnt: tmntType = {
   tmnt_name_err: "",
   bowl_id: "",
   bowl_id_err: "",
-  start_date_str: todayStr,
+  start_date_str: todayStr(),
   start_date_err: "",
-  end_date_str: todayStr,
+  end_date_str: todayStr(),
   end_date_err: "",
+  max_score_300: false,
   bowl: {
     bowl_name: "",
     city: "",
@@ -124,7 +125,7 @@ export const blankTmnt = {
   ...initTmnt,
   id: '',
   start_date_str: '',
-  end_date_str: '',
+  end_date_str: '',  
 }
 
 export const initPrismaTmnt: Tmnt = {
@@ -134,6 +135,7 @@ export const initPrismaTmnt: Tmnt = {
   bowl_id: "",  
   start_date: startOfToday(),
   end_date: startOfToday(),
+  max_score_300: false,
   createdAt: new Date(),
   updatedAt: new Date(),
 }
@@ -248,7 +250,7 @@ export const initSquad: squadType = {
   starting_lane_err: "",
   lane_count: defaultLaneCount,
   lane_count_err: "",
-  squad_date_str: todayStr,
+  squad_date_str: todayStr(),
   squad_date_err: "",
   squad_time: "",
   squad_time_err: "",
@@ -560,7 +562,7 @@ export const initTmntMoney: tmntMoneyType = {
   event_id: "",
   squad_id: "",
   div_id: "",  
-  descrip: MoneyDescrip.ERROR,
+  category: MoneyCategory.ERROR,  
   flow: MoneyFlow.IN,
   amount: 0,
   pot_id: null,
@@ -574,8 +576,7 @@ export const blankTmntMoney: tmntMoneyType = {
   id: "",
   event_id: null as any,
   squad_id: null as any,
-  div_id: null as any,
-  descrip: null as any,
+  div_id: null as any,  
   flow: null as any,
   amount: null as any,
   sort_order: null as any,

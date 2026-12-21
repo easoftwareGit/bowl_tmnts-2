@@ -1,10 +1,15 @@
 import type { ReactElement } from "react";
-import type { tmntFullType } from "@/lib/types/types";
+import type {
+  elimPfType,
+  potPfType,
+  tmntFullType,
+} from "@/lib/types/types";
 import RecapsPerPairReport from "./components/RecapsPerPairReport";
 import RecapsPerTeamReport from "./components/RecapsPerTeamReport";
 import ReportNotFound from "./components/ReportNotFound";
 import GridScoresReport from "./components/GridScoresReport";
 import BalanceSheetReport from "./components/BalanceSheetReport";
+import DirectorExpensesReport from "./components/DirectorExpensesReport";
 
 /** every report id; use these when building report links */
 export const reportIds = [
@@ -12,6 +17,7 @@ export const reportIds = [
   "recapsPerTeam",
   "scoreGrid",
   "balanceSheet",
+  "dirExpenses",
 ] as const;
 
 export type ReportId = (typeof reportIds)[number];
@@ -22,6 +28,8 @@ export const reportTitles: Record<ReportId, string> = {
   recapsPerTeam: "Recaps per Team",
   scoreGrid: "Scores Grid",
   balanceSheet: "Balance Sheet",
+  dirExpenses: "Director Expenses",
+
 };
 
 export const reportNotFoundTitle = "Report Not Found";
@@ -45,16 +53,27 @@ export type ReportDocument = {
 };
 
 /**
+ * Saved pot and eliminator prize funds for the tournament. Only the balance
+ * sheet uses them; for other reports they may not be loaded.
+ */
+export type ReportPrizeFunds = {
+  potPfs: potPfType[];
+  elimPfs: elimPfType[];
+};
+
+/**
  * Picks the report for a report id.
  *
  * @param reportId - the report id from the URL; an unknown id gets the
  *   "Report Not Found" report
  * @param tmntFullData - the tournament to report on
+ * @param prizeFunds - the saved prize funds, for the balance sheet
  * @returns the report's title and its (not yet rendered) document
  */
 export function getReportDocument(
   reportId: string,
   tmntFullData: tmntFullType,
+  prizeFunds: ReportPrizeFunds,
 ): ReportDocument {
   if (!isReportId(reportId)) {
     return {
@@ -87,7 +106,25 @@ export function getReportDocument(
     case "balanceSheet":
       return {
         title,
-        document: <BalanceSheetReport tmntFullData={tmntFullData} />,
+        document: (
+          <BalanceSheetReport
+            tmntFullData={tmntFullData}
+            potPfs={prizeFunds.potPfs}
+            elimPfs={prizeFunds.elimPfs}
+          />
+        ),
+      };
+  
+    case "dirExpenses":
+      return {
+        title,
+        document: (
+          <DirectorExpensesReport
+            tmntFullData={tmntFullData}
+            potPfs={prizeFunds.potPfs}
+            elimPfs={prizeFunds.elimPfs}
+          />
+        ),
       };
   }
 }

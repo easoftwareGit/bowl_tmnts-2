@@ -21,7 +21,7 @@ import {
   isFullStageType,
   validPfPosition,
   validPfAmount,
-  isMoneyValueValid
+  isMoneyValueValid,
 } from "@/lib/validation/validation";
 import { initDiv, initEvent } from "@/lib/db/initVals";
 import type { fullStageType } from "@/lib/types/types";
@@ -1265,4 +1265,5 @@ describe("tests for validation functions", () => {
     });
 
   });  
+
 });

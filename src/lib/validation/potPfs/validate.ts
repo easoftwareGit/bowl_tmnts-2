@@ -211,44 +211,6 @@ export const validatePotPfs = (potPfs: potPfType[], potIds: string[]): validPotP
   return { potPfs: okPotPfs, errorCode: ErrorCode.NONE };
 }
 
-// /**
-//  * validates array of potPfs
-//  * 
-//  * @param {potPfType[]} potPfs - array of potPfType to validate
-//  * @returns {potPfs: potPfType[], errorCode: ErrorCode.NONE | ErrorCode.MISSING_DATA | ErrorCode.INVALID_DATA | ErrorCode.OtherError}
-//  */
-// export const validatePotPfs = (potPfs: potPfType[]): validPotPfsType => {
-  
-//   const blankPotPfs: potPfType[] = [];
-//   const okPotPfs: potPfType[] = [];
-//   if (!Array.isArray(potPfs) || potPfs.length === 0) {
-//     return { potPfs: blankPotPfs, errorCode: ErrorCode.MISSING_DATA };
-//   };
-//   // cannot use forEach because if got an error need exit loop
-//   let i = 0;  
-//   let firstPotId = "";
-//   while (i < potPfs.length) {
-//     const toPost = sanitizePotPf(potPfs[i]);
-//     const errCode = validatePotPf(toPost);
-//     if (errCode !== ErrorCode.NONE) {
-//       return { potPfs: okPotPfs, errorCode: errCode };
-//     }
-//     // all potPfs MUST have same pot_id
-//     if (i === 0) {
-//       firstPotId = toPost.pot_id;      
-//     } else if (firstPotId !== toPost.pot_id) {
-//       return { potPfs: okPotPfs, errorCode: ErrorCode.INVALID_DATA };
-//     }
-//     // all potPfs MUST have sequential positions, starting at 1
-//     if (potPfs[i].position !== i + 1) {
-//       return { potPfs: okPotPfs, errorCode: ErrorCode.INVALID_DATA };      
-//     }
-//     okPotPfs.push(toPost);    
-//     i++;
-//   }
-//   return { potPfs: okPotPfs, errorCode: ErrorCode.NONE };
-// }
-
 export const exportedForTesting = {
   gotPotPfData,
   validPotPfData,

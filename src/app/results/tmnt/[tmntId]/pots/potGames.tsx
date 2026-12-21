@@ -5,6 +5,7 @@ import { missingDataError } from "../brackets/player/[playerId]/playerBrktData";
 import { formatValueSymbSep2Dec } from "@/lib/currency/formatValue";
 import { IntlConfig } from "@/lib/currency/components/CurrencyInputProps";
 import { getLocaleConfig } from "@/lib/currency/components/utils";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import PlayerNameWithScore from "./playerNameWithScore";
 
 type potGameProps = {
@@ -66,17 +67,51 @@ const PotGames = ({
 
   return (
     <div className="d-flex justify-content-center">
+
       {/* scrolls sideways when the pot columns do not fit the page */}
-      <div className="overflow-x-auto" data-testid="pots-columns-scroll">
+      {/* <div className="overflow-x-auto" data-testid="pots-columns-scroll"> */}
+      <FitWindowScroll testId="pots-columns-scroll">
         <div
           className="d-flex flex-nowrap align-items-start gap-2 pb-2"
           data-testid="pot-columns-row"
         >
+          {/* d-block + align-self-stretch: makes this table as tall as the game
+              tables, so its sticky header stays in view after the last prize */}
           <table
+            className="table table-sm table-striped table-hover w-auto flex-shrink-0 d-block align-self-stretch"
+            data-testid="pot-payouts"
+          >
+            <thead style={{ display: "block", position: "sticky", top: 0, zIndex: 1 }}>
+              <tr>
+                <th
+                  className="text-center align-middle"
+                  style={{ width: potPayoutWidth }}
+                >
+                  Game $
+                </th>
+              </tr>
+            </thead>
+            <tbody className="table-group-divider small">
+              {potPrizeFund.map((potPrize) => (
+                <tr key={potPrize.id}>
+                  <td
+                    className="text-center align-middle text-success"
+                    style={{ width: potPayoutWidth }}
+                  >
+                    {formatValueSymbSep2Dec(
+                      potPrize.amount.toString(),
+                      localConfig,
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>          
+          {/* <table
             className="table table-sm table-striped table-hover w-auto flex-shrink-0"
             data-testid="pot-payouts"
           >
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th
                   className="text-center align-middle"
@@ -98,7 +133,7 @@ const PotGames = ({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table> */}
 
           {gameResults.map(({ gameNum, rows }) => (
             <table
@@ -106,7 +141,7 @@ const PotGames = ({
               className="table table-sm table-striped table-hover w-auto flex-shrink-0"
               data-testid={`pot-game-${gameNum}`}
             >
-              <thead>
+              <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
                 <tr>
                   <th 
                     className="text-center align-middle"
@@ -118,7 +153,7 @@ const PotGames = ({
               </thead>
               <tbody className="table-group-divider small">
                 {rows.map((row) => (
-                  <tr key={row.player_id}>
+                  <tr key={row.player_id + '-Game-' + row.gameNum + '-' + row.div_id}>
                     <td
                       className="align-middle"
                       style={{ width: gameWidth }}
@@ -135,7 +170,8 @@ const PotGames = ({
             </table>
           ))}
         </div>
-      </div>
+      {/* </div> */}
+      </FitWindowScroll>
     </div>
   );
 };

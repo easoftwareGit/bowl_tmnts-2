@@ -1,21 +1,24 @@
 /**
  * @jest-environment node
  */
+// test/app/api/tmnts/user/tmntUserRoute.test.tsx
 // Tests for src/app/api/tmnts/user/[userId]/route.ts using mocked prisma and auth.
 // No database or server needed.
+//
+// A director can only get their own tmnts: the userId in the URL must be
+// the logged-in user's id.
 import { NextResponse } from "next/server";
 import type { Tmnt } from "@prisma/client";
 import { GET } from "@/app/api/tmnts/user/[userId]/route";
 import { prismaMock } from "../../../../prismaMock";
-import { requireDirector } from "@/lib/auth/guards";
+import { getDirector } from "@/lib/auth/guards";
+import type { DirectorAuth } from "@/lib/auth/guards";
 
 // Replace the auth check with a mock function each test can control
 jest.mock("@/lib/auth/guards", () => ({
-  requireDirector: jest.fn(),
+  getDirector: jest.fn(),
 }));
-const mockRequireDirector = requireDirector as jest.MockedFunction<
-  typeof requireDirector
->;
+const mockGetDirector = getDirector as jest.MockedFunction<typeof getDirector>;
 
 // The URL only needs to be valid; the route reads the userId from params, not the URL
 const url = "http://localhost:3000/api/tmnts/user";
@@ -40,7 +43,8 @@ const dublinBowl = {
   url: "https://www.earlanthonysdublinbowl.com",
 };
 
-// rows shaped like the route's select: tmnt columns plus bowl { name, city, state, url },
+// rows shaped like the route's select: tmnt columns (including max_score_300,
+// which getUserTmnts uses) plus bowl { name, city, state, url },
 // already sorted newest to oldest, the way the database would return them
 const mockUserTmnts = [
   {
@@ -48,6 +52,7 @@ const mockUserTmnts = [
     tmnt_name: "New Years Eve",
     start_date: new Date("2026-12-31T08:00:00.000Z"),
     end_date: new Date("2026-12-31T08:00:00.000Z"),
+    max_score_300: true,
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
@@ -57,6 +62,7 @@ const mockUserTmnts = [
     tmnt_name: "2-Day event",
     start_date: new Date("2023-12-20T08:00:00.000Z"),
     end_date: new Date("2023-12-21T08:00:00.000Z"),
+    max_score_300: false,
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
@@ -66,6 +72,7 @@ const mockUserTmnts = [
     tmnt_name: "Gold Pin",
     start_date: new Date("2022-10-23T07:00:00.000Z"),
     end_date: new Date("2022-10-23T07:00:00.000Z"),
+    max_score_300: false,
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
@@ -83,6 +90,7 @@ const expectedFindMany = (id: string) => ({
     tmnt_name: true,
     start_date: true,
     end_date: true,
+    max_score_300: true,
     bowl_id: true,
     user_id: true,
     bowl: {
@@ -97,14 +105,27 @@ const expectedFindMany = (id: string) => ({
   orderBy: { start_date: "desc" },
 });
 
-const notLoggedIn = () =>
-  NextResponse.json({ message: "not logged in" }, { status: 401 });
-const notAuthorized = () =>
-  NextResponse.json({ message: "not authorized" }, { status: 403 });
+const otherUserId = "usr_0123456789abcdef0123456789abcdef";
+
+// what getDirector returns
+const loggedInAs = (id: string, role = "DIRECTOR"): DirectorAuth => ({
+  ok: true,
+  userId: id,
+  role,
+});
+const notLoggedIn = (): DirectorAuth => ({
+  ok: false,
+  response: NextResponse.json({ message: "not logged in" }, { status: 401 }),
+});
+const notAuthorized = (): DirectorAuth => ({
+  ok: false,
+  response: NextResponse.json({ message: "not authorized" }, { status: 403 }),
+});
 
 beforeEach(() => {
-  // default for every test: user is a logged-in director
-  mockRequireDirector.mockResolvedValue(null);
+  mockGetDirector.mockReset();
+  // default for every test: the user in the URL is the logged-in director
+  mockGetDirector.mockResolvedValue(loggedInAs(userId));
 });
 
 describe("Tmnts - API: /api/tmnts/user/:userId", () => {
@@ -146,7 +167,9 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
       );
     });
 
-    it("should return 200 and an empty array when user_id is not found", async () => {
+    it("should return 200 and an empty array when the user has no tmnts", async () => {
+      // logged in as a user with no tmnts in the database
+      mockGetDirector.mockResolvedValue(loggedInAs(notFoundUserId));
       prismaMock.tmnt.findMany.mockResolvedValue([]);
 
       const response = await GET(getRequest(notFoundUserId), ctx(notFoundUserId));
@@ -173,8 +196,40 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
       expect(prismaMock.tmnt.findMany).not.toHaveBeenCalled();
     });
 
+    it("should return 403 and not query the database for another user's tmnts", async () => {
+      mockGetDirector.mockResolvedValue(loggedInAs(otherUserId));
+
+      const response = await GET(getRequest(userId), ctx(userId));
+      const body = await response.json();
+
+      expect(response.status).toBe(403);
+      expect(body).toEqual({
+        error: "not authorized",
+        details: "a director can only get their own tmnts",
+      });
+      expect(prismaMock.tmnt.findMany).not.toHaveBeenCalled();
+    });
+
+    it("should apply the same owner rule to admins", async () => {
+      mockGetDirector.mockResolvedValue(loggedInAs(otherUserId, "ADMIN"));
+
+      const response = await GET(getRequest(userId), ctx(userId));
+
+      expect(response.status).toBe(403);
+      expect(prismaMock.tmnt.findMany).not.toHaveBeenCalled();
+    });
+
+    it("should check the user_id format before the owner", async () => {
+      // an invalid id is a 404 for everyone, not a 403
+      mockGetDirector.mockResolvedValue(loggedInAs(otherUserId));
+
+      const response = await GET(getRequest("test"), ctx("test"));
+
+      expect(response.status).toBe(404);
+    });
+
     it("should return 401 when not logged in", async () => {
-      mockRequireDirector.mockResolvedValue(notLoggedIn());
+      mockGetDirector.mockResolvedValue(notLoggedIn());
 
       const response = await GET(getRequest(userId), ctx(userId));
       const body = await response.json();
@@ -185,7 +240,7 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
     });
 
     it("should return 403 when the user is not a director or admin", async () => {
-      mockRequireDirector.mockResolvedValue(notAuthorized());
+      mockGetDirector.mockResolvedValue(notAuthorized());
 
       const response = await GET(getRequest(userId), ctx(userId));
       const body = await response.json();
@@ -196,7 +251,7 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
     });
 
     it("should check auth before validating the user_id", async () => {
-      mockRequireDirector.mockResolvedValue(notLoggedIn());
+      mockGetDirector.mockResolvedValue(notLoggedIn());
 
       const response = await GET(getRequest("test"), ctx("test"));
 

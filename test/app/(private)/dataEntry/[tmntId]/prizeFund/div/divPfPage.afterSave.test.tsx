@@ -8,6 +8,7 @@ import {
   enterRatio,
   getCalcCashersInput,
   getCashersInput,
+  getDivNumPlayers,
   getLatestGridProps,
   getLatestRows,
   getRatioInput,
@@ -191,11 +192,11 @@ describe("Division Prize Fund web page after save", () => {
     });
 
     it("Cancel restores the last saved rows, cashers and ratio, not the initially loaded ones", async () => {
-      const { user, populatedRows, tmntData } = setup();
+      const { user, populatedRows, tmntData, divId } = setup();
 
       const originalCount = populatedRows.length;
       const savedCount = originalCount + 1;
-      const numPlayers = tmntData.players.length;
+      const numPlayers = getDivNumPlayers(tmntData, divId);
 
       // Precondition: mock data must allow one more casher.
       expect(numPlayers).toBeGreaterThanOrEqual(savedCount);
@@ -222,8 +223,8 @@ describe("Division Prize Fund web page after save", () => {
     });
 
     it("Cancel restores a saved ratio change", async () => {
-      const { user, populatedRows, tmntData } = setup();
-      const numPlayers = tmntData.players.length;
+      const { user, populatedRows, tmntData, divId } = setup();
+      const numPlayers = getDivNumPlayers(tmntData, divId);
       const savedCount = populatedRows.length + 1;
       expect(numPlayers).toBeGreaterThanOrEqual(savedCount); // precondition
 

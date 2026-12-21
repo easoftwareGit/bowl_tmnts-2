@@ -1,8 +1,10 @@
 // test/app/components/brackets/bracketClass.private.test.tsx
 // private function tests for src/components/brackets/bracketClass.ts
-/* 
-  NOTE - these tests are for private functions in the Bracket Class
-  before running these tests, make sure to change the functions to public
+/*
+  NOTE - these tests call private functions in the Bracket class using
+  bracket notation: bracket["playerStatus"](playerId)
+  TypeScript allows this, and still checks the function's argument types,
+  so the functions do NOT need to be changed to public.
 */
 import {
   Bracket,
@@ -86,6 +88,21 @@ describe("Bracket Class - private functions", () => {
     }
   };
 
+  const finalPlayer = (
+    playerId: string,
+    total: number | undefined,
+  ): matchSeedInfoType => ({
+    playerId,
+    first_name: "",
+    last_name: "",
+    average: 200,
+    score: total,
+    hdcp: 0,
+    total,
+    result: undefined,
+    finalMatch: true,
+  });
+
   describe("calcPrizeAmounts", () => {
     it("calculates winner and runner-up amounts for a full bracket", () => {
       const bracket = createBracket();
@@ -101,7 +118,7 @@ describe("Bracket Class - private functions", () => {
         },
       } as unknown as BracketList;
 
-      bracket.calcPrizeAmounts();
+      bracket["calcPrizeAmounts"]();
 
       expect(bracket.winnerAmount).toBe(25);
       expect(bracket.runnerUpAmount).toBe(10);
@@ -129,7 +146,7 @@ describe("Bracket Class - private functions", () => {
         },
       } as unknown as BracketList;
 
-      bracket.calcPrizeAmounts();
+      bracket["calcPrizeAmounts"]();
 
       expect(bracket.winnerAmount).toBe(20);
       expect(bracket.runnerUpAmount).toBe(10);
@@ -138,7 +155,7 @@ describe("Bracket Class - private functions", () => {
     it("does not calculate prize amounts when parent is undefined", () => {
       const bracket = new Bracket(oneBrktId1);
 
-      bracket.calcPrizeAmounts();
+      bracket["calcPrizeAmounts"]();
 
       expect(bracket.winnerAmount).toBe(0);
       expect(bracket.runnerUpAmount).toBe(0);
@@ -147,7 +164,7 @@ describe("Bracket Class - private functions", () => {
     it("does not calculate prize amounts when parent bracket is undefined", () => {
       const bracket = createBracket();
 
-      bracket.calcPrizeAmounts();
+      bracket["calcPrizeAmounts"]();
 
       expect(bracket.winnerAmount).toBe(0);
       expect(bracket.runnerUpAmount).toBe(0);
@@ -165,7 +182,7 @@ describe("Bracket Class - private functions", () => {
         },
       } as unknown as BracketList;
 
-      bracket.calcPrizeAmounts();
+      bracket["calcPrizeAmounts"]();
 
       expect(bracket.winnerAmount).toBe(0);
       expect(bracket.runnerUpAmount).toBe(0);
@@ -179,7 +196,7 @@ describe("Bracket Class - private functions", () => {
       addPlayersToBracket(bracket, fullPlayers);
 
       expect(
-        bracket.getPlayerMatchNumber(
+        bracket["getPlayerMatchNumber"](
           "player-9",
           1,
         ),
@@ -190,7 +207,7 @@ describe("Bracket Class - private functions", () => {
       const bracket = createBracket();
 
       expect(
-        bracket.getPlayerMatchNumber(
+        bracket["getPlayerMatchNumber"](
           "player-1",
           1,
         ),
@@ -203,7 +220,7 @@ describe("Bracket Class - private functions", () => {
       addPlayersToBracket(bracket, fullPlayers);
 
       expect(
-        bracket.getPlayerMatchNumber(
+        bracket["getPlayerMatchNumber"](
           "player-1",
           0,
         ),
@@ -216,7 +233,7 @@ describe("Bracket Class - private functions", () => {
       addPlayersToBracket(bracket, fullPlayers);
 
       expect(
-        bracket.getPlayerMatchNumber(
+        bracket["getPlayerMatchNumber"](
           "player-1",
           defaultBrktGames + 1,
         ),
@@ -234,14 +251,14 @@ describe("Bracket Class - private functions", () => {
         ["player-7", 3],
         ["player-8", 3],
       ])(
-        "returns match %i for %s",
+        "%s plays in match %i",
         (playerId, expectedMatch) => {
           const bracket = createBracket();
 
           addPlayersToBracket(bracket, fullPlayers);
 
           expect(
-            bracket.getPlayerMatchNumber(
+            bracket["getPlayerMatchNumber"](
               playerId,
               1,
             ),
@@ -261,14 +278,14 @@ describe("Bracket Class - private functions", () => {
         ["player-7", 5],
         ["player-8", 5],
       ])(
-        "returns match %i for %s",
+        "%s plays in match %i",
         (playerId, expectedMatch) => {
           const bracket = createBracket();
 
           addPlayersToBracket(bracket, fullPlayers);
 
           expect(
-            bracket.getPlayerMatchNumber(
+            bracket["getPlayerMatchNumber"](
               playerId,
               2,
             ),
@@ -285,7 +302,7 @@ describe("Bracket Class - private functions", () => {
 
           addPlayersToBracket(bracket, fullPlayers);
 
-          expect(bracket.getPlayerMatchNumber(playerId, 3)).toBe(6);
+          expect(bracket["getPlayerMatchNumber"](playerId, 3)).toBe(6);
         },
       );
     });
@@ -298,7 +315,7 @@ describe("Bracket Class - private functions", () => {
       addPlayersToBracket(bracket, fullPlayers);
 
       expect(
-        bracket.playerStatus("not-in-bracket"),
+        bracket["playerStatus"]("not-in-bracket"),
       ).toBe(playerStatusValues.NOT_IN_BRACKET);
     });
 
@@ -308,7 +325,7 @@ describe("Bracket Class - private functions", () => {
       addPlayersToBracket(bracket, fullPlayers);
 
       expect(
-        bracket.playerStatus("player-1"),
+        bracket["playerStatus"]("player-1"),
       ).toBe(playerStatusValues.IN_BRACKET);
     });
 
@@ -328,7 +345,7 @@ describe("Bracket Class - private functions", () => {
         } as matchSeedInfoType,
       ];
 
-      bracket.updatePlayerSets({
+      bracket["updatePlayerSets"]({
         brktGameNum: 1,
         playerId: "player-2",        
         matchInfo,
@@ -340,7 +357,7 @@ describe("Bracket Class - private functions", () => {
       });
 
       expect(
-        bracket.playerStatus("player-2"),
+        bracket["playerStatus"]("player-2"),
       ).toBe(playerStatusValues.LOSER);
 
       expect(
@@ -368,7 +385,7 @@ describe("Bracket Class - private functions", () => {
         } as matchSeedInfoType,
       ];
 
-      bracket.updatePlayerSets({
+      bracket["updatePlayerSets"]({
         brktGameNum: 2,
         playerId: "player-2",        
         matchInfo,
@@ -380,7 +397,7 @@ describe("Bracket Class - private functions", () => {
       });
 
       expect(
-        bracket.playerStatus("player-2"),
+        bracket["playerStatus"]("player-2"),
       ).toBe(playerStatusValues.LOSER);
 
       expect(
@@ -392,68 +409,19 @@ describe("Bracket Class - private functions", () => {
       ).toEqual(new Set(["player-2"]));
     });
 
-    it("returns RUNNER_UP after player loses the final", () => {
+    it("returns WINNER and RUNNER_UP after the final", () => {
       const bracket = createBracket();
 
       addPlayersToBracket(bracket, fullPlayers);
 
-      const matchInfo: matchSeedInfoType[] = [
-        {
-          playerId: "player-1",
-          result: "W",
-        } as matchSeedInfoType,
-        {
-          playerId: "player-2",
-          result: "L",
-        } as matchSeedInfoType,
-      ];
+      // player-1 comes from match 4, player-5 comes from match 5
+      bracket["updateFinalPlacements"]([
+        finalPlayer("player-1", 230),
+        finalPlayer("player-5", 220),
+      ]);
 
-      bracket.updatePlayerSets({
-        brktGameNum: 3,
-        playerId: "player-2",        
-        matchInfo,
-        matchNumber: 6,
-        matchPlayers: [
-          "player-1",
-          "player-2",
-        ],
-      });
-
-      expect(
-        bracket.playerStatus("player-2"),
-      ).toBe(playerStatusValues.RUNNER_UP);
-    });
-
-    it("returns WINNER after player wins the final", () => {
-      const bracket = createBracket();
-
-      addPlayersToBracket(bracket, fullPlayers);
-
-      const matchInfo: matchSeedInfoType[] = [
-        {
-          playerId: "player-1",
-          result: "W",
-        } as matchSeedInfoType,
-        {
-          playerId: "player-2",
-          result: "L",
-        } as matchSeedInfoType,
-      ];
-
-      bracket.updatePlayerSets({
-        brktGameNum: 3,
-        playerId: "player-1",        
-        matchInfo,
-        matchNumber: 6,
-        matchPlayers: [
-          "player-1",
-          "player-2",
-        ],
-      });
-
-      expect(
-        bracket.playerStatus("player-1"),
-      ).toBe(playerStatusValues.WINNER);
+      expect(bracket["playerStatus"]("player-1")).toBe(playerStatusValues.WINNER);
+      expect(bracket["playerStatus"]("player-5")).toBe(playerStatusValues.RUNNER_UP);
     });
 
     it("returns WINNER for both players when final is tied", () => {
@@ -461,54 +429,14 @@ describe("Bracket Class - private functions", () => {
 
       addPlayersToBracket(bracket, fullPlayers);
 
-      const matchInfo: matchSeedInfoType[] = [
-        {
-          playerId: "player-1",
-          result: "T",
-        } as matchSeedInfoType,
-        {
-          playerId: "player-2",
-          result: "T",
-        } as matchSeedInfoType,
-      ];
+      bracket["updateFinalPlacements"]([
+        finalPlayer("player-1", 230),
+        finalPlayer("player-5", 230),
+      ]);
 
-      bracket.updatePlayerSets({
-        brktGameNum: 3,
-        playerId: "player-1",        
-        matchInfo,
-        matchNumber: 6,
-        matchPlayers: [
-          "player-1",
-          "player-2",
-        ],
-      });
-
-      bracket.updatePlayerSets({
-        brktGameNum: 3,
-        playerId: "player-2",        
-        matchInfo,
-        matchNumber: 6,
-        matchPlayers: [
-          "player-1",
-          "player-2",
-        ],
-      });
-
-      expect(
-        bracket.playerStatus("player-1"),
-      ).toBe(playerStatusValues.WINNER);
-
-      expect(
-        bracket.playerStatus("player-2"),
-      ).toBe(playerStatusValues.WINNER);
-
-      // since a tie in the final, there is no runner up, runnerUpIds should be empty
-      expect(
-        bracket.runnerUpIds,
-      ).toEqual(new Set());
-
+      expect(bracket["playerStatus"]("player-1")).toBe(playerStatusValues.WINNER);
+      expect(bracket["playerStatus"]("player-5")).toBe(playerStatusValues.WINNER);
     });
-
   });
 
   describe("updateFinalPlacements", () => {
@@ -529,24 +457,10 @@ describe("Bracket Class - private functions", () => {
       return bracket;
     };
 
-    const finalPlayer = (
-      playerId: string,
-      total: number | undefined,
-    ): matchSeedInfoType => ({
-      playerId,
-      first_name: "",
-      last_name: "",
-      average: 200,
-      score: total,
-      hdcp: 0,
-      total,
-      result: undefined,
-    });
-
     it("waits when a finalist has no score", () => {
       const bracket = createFinalBracket();
 
-      bracket.updateFinalPlacements([
+      bracket["updateFinalPlacements"]([
         finalPlayer(playerId2, 220),
         finalPlayer(playerId8, undefined),
       ]);
@@ -559,7 +473,7 @@ describe("Bracket Class - private functions", () => {
     it("waits when one semifinal has no finalist", () => {
       const bracket = createFinalBracket();
 
-      bracket.updateFinalPlacements([
+      bracket["updateFinalPlacements"]([
         finalPlayer(playerId2, 220),
         finalPlayer(playerId4, 230),
       ]);
@@ -668,6 +582,73 @@ describe("Bracket Class - private functions", () => {
         winners: [playerId2, playerId4],
         runnersUp: [playerId6, playerId8],
       },
+      {
+        name: "places the match 4 finalist first",
+        scores: [
+          [playerId2, 230],
+          [playerId8, 220],
+        ],
+        game2Losers: [],
+        winners: [playerId2],
+        runnersUp: [playerId8],
+      },
+      {
+        name: "places two finalists tied for first",
+        scores: [
+          [playerId2, 230],
+          [playerId8, 230],
+        ],
+        game2Losers: [],
+        winners: [playerId2, playerId8],
+        runnersUp: [],
+      },
+      // ties in match 5
+      {
+        name: "places both tied match 5 players second",
+        scores: [
+          [playerId2, 240],
+          [playerId6, 230],
+          [playerId8, 230],
+        ],
+        game2Losers: [],
+        winners: [playerId2],
+        runnersUp: [playerId6, playerId8],
+      },
+      {
+        name: "places only the high match 5 player second",
+        scores: [
+          [playerId2, 240],
+          [playerId6, 230],
+          [playerId8, 220],
+        ],
+        game2Losers: [playerId8],
+        winners: [playerId2],
+        runnersUp: [playerId6],
+      },
+      // player 2 is second even though player 8 has a higher score. player 8
+      // lost the match 5 tie breaker to player 6, and player 2 won match 4
+      {
+        name: "places the match 4 player second when a match 5 player wins",
+        scores: [
+          [playerId2, 220],
+          [playerId6, 240],
+          [playerId8, 230],
+        ],
+        game2Losers: [playerId8],
+        winners: [playerId6],
+        runnersUp: [playerId2],
+      },
+      {
+        name: "places both tied match 5 players first",
+        scores: [
+          [playerId2, 230],
+          [playerId6, 240],
+          [playerId8, 240],
+        ],
+        game2Losers: [],
+        winners: [playerId6, playerId8],
+        runnersUp: [playerId2],
+      },
     ];
 
     it.each(finalCases)("$name", ({
@@ -681,7 +662,7 @@ describe("Bracket Class - private functions", () => {
         finalPlayer(playerId, total),
       );
 
-      bracket.updateFinalPlacements(finalInfo);
+      bracket["updateFinalPlacements"](finalInfo);
 
       expect(bracket.loserBrktGame2Ids).toEqual(new Set(game2Losers));
       expect(bracket.winnerIds).toEqual(new Set(winners));
@@ -705,6 +686,7 @@ describe("Bracket Class - private functions", () => {
         hdcp: 0,
         total,
         result,
+        finalMatch: false,
       };
     };
 
@@ -717,7 +699,6 @@ describe("Bracket Class - private functions", () => {
       return {
         brktGameNum,
         playerId: playerInfo.playerId,
-        playerInfo,
         matchInfo,
         matchNumber,
         matchPlayers: matchInfo.map(
@@ -739,9 +720,10 @@ describe("Bracket Class - private functions", () => {
           hdcp: 0,
           total: undefined,
           result: undefined,
+          finalMatch: false,
         };
 
-        bracket.updatePlayerSets({
+        bracket["updatePlayerSets"]({
           brktGameNum: 1,
           playerId: playerId1,          
           matchInfo: [playerInfo],
@@ -764,7 +746,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             1,
             player1,
@@ -785,7 +767,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             1,
             player1,
@@ -806,7 +788,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             1,
             player1,
@@ -828,7 +810,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             2,
             player1,
@@ -854,7 +836,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             2,
             player1,
@@ -880,7 +862,7 @@ describe("Bracket Class - private functions", () => {
 
         const matchInfo = [player1, player2];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             2,
             player1,
@@ -913,7 +895,7 @@ describe("Bracket Class - private functions", () => {
         *
         * This adds player 1 to loserGame1Ids.
         */
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             1,
             player1,
@@ -940,7 +922,7 @@ describe("Bracket Class - private functions", () => {
           game2Player3,
         ];
 
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             2,
             game2Player1,
@@ -972,7 +954,7 @@ describe("Bracket Class - private functions", () => {
         *
         * This adds player 1 to loserGame2Ids.
         */
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
             2,
             player1,
@@ -986,377 +968,55 @@ describe("Bracket Class - private functions", () => {
 
         /*
         * Try to process player 1 again as if they
-        * won the final.
+        * won game 2.
         *
         * updatePlayerSets should return immediately
         * because player 1 already lost game 2.
         */
-        const finalPlayer1 = createMatchSeedInfo(playerId1, 230, "W");
-        const finalPlayer3 = createMatchSeedInfo(playerId3, 220, "L");
+        const secondPlayer1 = createMatchSeedInfo(playerId1, 230, "W");
+        const secondPlayer3 = createMatchSeedInfo(playerId3, 220, "L");
 
-        const finalMatchInfo = [
-          finalPlayer1,
-          finalPlayer3,
-        ];
-
-        bracket.updatePlayerSets(
+        bracket["updatePlayerSets"](
           createPlayerMatchInfo(
-            3,
-            finalPlayer1,
-            finalMatchInfo,
-            6,
+            2,
+            secondPlayer1,
+            [secondPlayer1, secondPlayer3],
+            4,
           ),
         );
 
         /*
         * Nothing should have changed.
         *
-        * Without the guard, player 1 would have
-        * been added to winnerIds.
+        * Without the guard, player 3 would have
+        * been added to loserGame2Ids.
         */
         expect(bracket.loserBrktGame1Ids).toEqual(new Set());
         expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId1]));
-        expect(bracket.winnerIds).toEqual(new Set());
-        expect(bracket.runnerUpIds).toEqual(new Set());
       });      
     });
 
-    describe("normal final", () => {
-      it("adds losing player to runnerUpIds", () => {
-        const bracket = createBracket();
+    it("does nothing for the final (handled by updateFinalPlacements)", () => {
+      const bracket = createBracket();
 
-        const player1 = createMatchSeedInfo(playerId1, 220, "L");
-        const player2 = createMatchSeedInfo(playerId2, 230, "W");
+      const player1 = createMatchSeedInfo(playerId1, 230, "W");
+      const player2 = createMatchSeedInfo(playerId2, 220, "L");
 
-        const matchInfo = [player1, player2];
+      bracket["updatePlayerSets"](
+        createPlayerMatchInfo(
+          defaultBrktGames,
+          player1,
+          [player1, player2],
+          6,
+        ),
+      );
 
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            matchInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.runnerUpIds).toEqual(
-          new Set([playerId1]),
-        );
-      });
-
-      it("adds winning player to winnerIds and other player to runnerUpIds", () => {
-        const bracket = createBracket();
-
-        const player1 = createMatchSeedInfo(playerId1, 230, "W");
-        const player2 = createMatchSeedInfo(playerId2, 220, "L");
-
-        const matchInfo = [player1, player2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            matchInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId1]));
-        expect(bracket.runnerUpIds).toEqual(new Set([playerId2]));        
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set());
-      });
-
-      it("adds both players to winnerIds when final is tied", () => {
-        const bracket = createBracket();
-
-        const player1 = createMatchSeedInfo(playerId1, 230, "T");
-        const player2 = createMatchSeedInfo(playerId2, 230, "T");
-
-        const matchInfo = [player1, player2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            matchInfo,
-            6,
-          ),
-        );
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player2,
-            matchInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId1, playerId2]));
-        expect(bracket.runnerUpIds).toEqual(new Set());
-      });
-    });
-
-    describe("final after tie in match 5", () => {
-      it("puts both match 5 players in runnerUpIds when they tie behind match 4 winner", () => {
-        const bracket = createBracket();
-
-        // Match 5:
-        // playerId2 and playerId3 tie and both advance.
-        const semi1 = createMatchSeedInfo(playerId2, 220, "T");
-        const semi2 = createMatchSeedInfo(playerId3, 220, "T");
-
-        const semiInfo = [semi1, semi2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            2,
-            semi1,
-            semiInfo,
-            5,
-          ),
-        );
-
-        // Match 6:
-        // playerId1 wins.
-        // playerId2 and playerId3 tie for second.
-        const player1 = createMatchSeedInfo(playerId1, 240, "W");
-        const player2 = createMatchSeedInfo(playerId2, 230, "L");
-        const player3 = createMatchSeedInfo(playerId3, 230, "L");
-
-        const finalInfo = [player1, player2, player3];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            finalInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId1]));
-        expect(bracket.runnerUpIds).toEqual(new Set([playerId2, playerId3]));        
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set());
-      });
-
-      it("puts high match 5 player in runnerUpIds and other match 5 player in loserGame2Ids", () => {
-        const bracket = createBracket();
-
-        // Match 5 tie.
-        const semi1 = createMatchSeedInfo(playerId2, 220, "T");
-        const semi2 = createMatchSeedInfo(playerId3, 220, "T");
-
-        const semiInfo = [semi1, semi2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            2,
-            semi1,
-            semiInfo,
-            5,
-          ),
-        );
-
-        // Match 6:
-        // playerId1 wins.
-        // playerId2 is second.
-        // playerId3 is loser.
-        const player1 = createMatchSeedInfo(playerId1, 240, "W");
-        const player2 = createMatchSeedInfo(playerId2, 230, "L");
-        const player3 = createMatchSeedInfo(playerId3, 220, "L");
-
-        const finalInfo = [player1, player2, player3];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            finalInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId1]));
-        expect(bracket.runnerUpIds).toEqual(new Set([playerId2]));
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId3]));
-      });
-
-      it("puts match 4 player in runnerUpIds when match 5 player wins", () => {
-        const bracket = createBracket();
-
-        // Match 5 tie.
-        const semi1 = createMatchSeedInfo(playerId2, 220, "T");
-        const semi2 = createMatchSeedInfo(playerId3, 220, "T");
-
-        const semiInfo = [semi1, semi2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            2,
-            semi1,
-            semiInfo,
-            5,
-          ),
-        );
-
-        // Match 6:
-        // playerId2 wins.
-        // playerId1 came from match 4 and finishes second.
-        // playerId3 came from tied match 5 and loses.
-        // playerId1 is second. even though playerId3 has a higher game score.
-        //   the tie breaker is only between playerId2 and playerId3 because
-        //   playerId2 and playerId3 tied in match 5, and playerId1 won match 4.
-        const player1 = createMatchSeedInfo(playerId1, 220, "L");
-        const player2 = createMatchSeedInfo(playerId2, 240, "W");
-        const player3 = createMatchSeedInfo(playerId3, 230, "L");
-
-        const finalInfo = [player1, player2, player3];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player2,
-            finalInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId2]));
-        expect(bracket.runnerUpIds).toEqual(new Set([playerId1]));
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set([playerId3]));
-      });
-
-      it("puts both tied match 5 players in winnerIds and match 4 player in runnerUpIds", () => {
-        const bracket = createBracket();
-
-        // Match 5 tie.
-        const semi1 = createMatchSeedInfo(playerId2, 220, "T");
-        const semi2 = createMatchSeedInfo(playerId3, 220, "T");
-
-        const semiInfo = [semi1, semi2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            2,
-            semi1,
-            semiInfo,
-            5,
-          ),
-        );
-
-        // Match 6:
-        // Both players from match 5 tie for first.
-        // playerId1 from match 4 finishes second.
-        const player1 = createMatchSeedInfo(playerId1, 230, "L");
-        const player2 = createMatchSeedInfo(playerId2, 240, "T");
-        const player3 = createMatchSeedInfo(playerId3, 240, "T");
-
-        const finalInfo = [player1, player2, player3];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            finalInfo,
-            6,
-          ),
-        );
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player2,
-            finalInfo,
-            6,
-          ),
-        );
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player3,
-            finalInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(new Set([playerId2, playerId3]));
-        expect(bracket.runnerUpIds).toEqual(new Set([playerId1]));
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set());
-      });
-
-      it("puts both tied match 5 players in winnerIds and match 4 player in winnerIds when all three tie", () => {
-        const bracket = createBracket();
-
-        // Match 5 tie.
-        const semi1 = createMatchSeedInfo(playerId2, 220, "T");
-        const semi2 = createMatchSeedInfo(playerId3, 220, "T");
-
-        const semiInfo = [semi1, semi2];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            2,
-            semi1,
-            semiInfo,
-            5,
-          ),
-        );
-
-        // Match 6:
-        // all three players from match 5 tie for first.        
-        const player1 = createMatchSeedInfo(playerId1, 230, "T");
-        const player2 = createMatchSeedInfo(playerId2, 230, "T");
-        const player3 = createMatchSeedInfo(playerId3, 230, "T");
-
-        const finalInfo = [player1, player2, player3];
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player1,
-            finalInfo,
-            6,
-          ),
-        );
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player2,
-            finalInfo,
-            6,
-          ),
-        );
-
-        bracket.updatePlayerSets(
-          createPlayerMatchInfo(
-            3,
-            player3,
-            finalInfo,
-            6,
-          ),
-        );
-
-        expect(bracket.winnerIds).toEqual(
-          new Set([
-            playerId1,
-            playerId2,
-            playerId3,
-          ]),
-        );
-        expect(bracket.runnerUpIds).toEqual(new Set());
-        expect(bracket.loserBrktGame1Ids).toEqual(new Set());
-        expect(bracket.loserBrktGame2Ids).toEqual(new Set());        
-      });
-
+      expect(bracket.loserBrktGame1Ids).toEqual(new Set());
+      expect(bracket.loserBrktGame2Ids).toEqual(new Set());
+      expect(bracket.semiFinalTies).toEqual(new Set());
+      expect(bracket.winnerIds).toEqual(new Set());
+      expect(bracket.runnerUpIds).toEqual(new Set());
     });
   });
-
 });
+

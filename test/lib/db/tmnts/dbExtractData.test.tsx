@@ -1,7 +1,7 @@
-
 import {
   blankBrktSeed,
   blankDiv,
+  blankTmntMoney,
   initBrkt,
   initDivEntry,
   initElim,
@@ -47,7 +47,9 @@ import {
   potEntryType,
   potType,
   squadType,
+  tmntMoneyType,
 } from "@/lib/types/types";
+import { MoneyCategory, MoneyFlow } from "@prisma/client";
 import {
   brktId1,
   divId1,
@@ -58,7 +60,8 @@ import {
   eventId2,
   laneId1,
   laneId2,
-  oneBrktId1,  
+  oneBrktId1,
+  oneBrktId2,
   penId1,  
   penId2,  
   playerId1,  
@@ -67,7 +70,8 @@ import {
   potId2,  
   squadId1,
   squadId2,
-  tmntId
+  tmntId,
+  mockTmntFullData,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 describe('extractData', () => {
@@ -79,7 +83,7 @@ describe('extractData', () => {
       const rawBrktEntries: brktDataFromPrismaType = {
         id: "brk_1234567890abcdef1234567890abcdef",
         div_id: "div_1234567890abcdef1234567890abcdef",
-        squad_id: "squ_1234567890abcdef1234567890abcdef",
+        squad_id: "sqd_1234567890abcdef1234567890abcdef",
         fee: "5",
         start: 1,
         games: 3,
@@ -150,7 +154,7 @@ describe('extractData', () => {
       const rawBrktEntries2: brktDataFromPrismaType = {
         id: "brk_1234567890abcdef1234567890abcdef",
         div_id: "div_1234567890abcdef1234567890abcdef",
-        squad_id: "squ_1234567890abcdef1234567890abcdef",
+        squad_id: "sqd_1234567890abcdef1234567890abcdef",
         fee: "5",
         start: 1,
         games: 3,
@@ -192,6 +196,54 @@ describe('extractData', () => {
       expect(result).toEqual(expectedBrktEntries);
     })
 
+    // a valid prisma brkt with one entry; each test changes the entry
+    const brktWithEntry = (entry: Record<string, unknown>): brktDataFromPrismaType => ({
+      id: "brk_1234567890abcdef1234567890abcdef",
+      div_id: "div_1234567890abcdef1234567890abcdef",
+      squad_id: "sqd_1234567890abcdef1234567890abcdef",
+      fee: "5",
+      start: 1,
+      games: 3,
+      players: 8,
+      first: "25",
+      second: "10",
+      admin: "5",
+      sort_order: 1,
+      createdAt: "2025-10-24T20:38:34.850Z",
+      updatedAt: "2025-10-24T20:38:34.850Z",
+      brkt_entries: [
+        {
+          id: "ben_1234567890abcdef1234567890abcdef",
+          brkt_id: "brk_1234567890abcdef1234567890abcdef",
+          player_id: "ply_1234567890abcdef1234567890abcdef",
+          num_brackets: 10,
+          time_stamp: "2026-03-19T01:45:18.741Z",
+          createdAt: "2026-03-19T01:45:18.741Z",
+          updatedAt: "2026-03-19T01:45:18.741Z",
+          brkt_refunds: null,
+          ...entry,
+        },
+      ],
+      one_brkts: [],
+    } as brktDataFromPrismaType);
+
+    it("should keep a time_stamp that is already a number", () => {
+      const result = extractBrktEntries(brktWithEntry({ time_stamp: 1773884718741 }));
+      expect(result[0].time_stamp).toBe(1773884718741);
+    });
+
+    it("should set fee to blank when num_brackets is 0", () => {
+      const result = extractBrktEntries(brktWithEntry({ num_brackets: 0 }));
+      expect(result[0].num_brackets).toBe(0);
+      expect(result[0].fee).toBe("");
+    });
+
+    it("should return an empty array when the brkt has no entries", () => {
+      const brkt = brktWithEntry({});
+      brkt.brkt_entries = [];
+      expect(extractBrktEntries(brkt)).toEqual([]);
+    });
+
     it("should return an empty array when passed null", () => {
       const result = extractBrktEntries(null);
       expect(result).toEqual([]);
@@ -202,7 +254,7 @@ describe('extractData', () => {
       const rawBrktEntries = {
         id: "brk_1234567890abcdef1234567890abcdef",
         div_id: "div_1234567890abcdef1234567890abcdef",
-        squad_id: "squ_1234567890abcdef1234567890abcdef",
+        squad_id: "sqd_1234567890abcdef1234567890abcdef",
         fee: "5",
         start: 1,
         games: 3,        
@@ -449,7 +501,6 @@ describe('extractData', () => {
       expect(result[0].squad_id_err).toBe("");
       expect(result[0].div_id_err).toBe("");
       expect(result[0].player_id_err).toBe("");
-      expect(result[0].player_id_err).toBe("");
     });
 
     it("should process multiple divEntries", () => {
@@ -648,7 +699,7 @@ describe('extractData', () => {
       expect(result[0].fee_err).toBe("");
     });
 
-    it("should process multiple players", () => {
+    it("should process multiple elimEntries", () => {
       const rawElimEntries = [
         {
           id: "een_23d6f8f1de844604a8828d4bb8a5a910",
@@ -657,7 +708,7 @@ describe('extractData', () => {
           fee: 5,
         },
         {
-          id: "een_23d6f8f1de844604a8828d4bb8a5a910",
+          id: "een_33d6f8f1de844604a8828d4bb8a5a910",
           elim_id: "elm_45d884582e7042bb95b4818ccdd9974c",
           player_id: "ply_99be0472be3d476ea1caa99dd05953fa",
           fee: 5,
@@ -667,7 +718,9 @@ describe('extractData', () => {
       const result = extractElimEntries(rawElimEntries);
 
       expect(result).toHaveLength(2);
+      expect(result[0].id).toBe("een_23d6f8f1de844604a8828d4bb8a5a910");
       expect(result[0].player_id).toBe("ply_88be0472be3d476ea1caa99dd05953fa");
+      expect(result[1].id).toBe("een_33d6f8f1de844604a8828d4bb8a5a910");
       expect(result[1].player_id).toBe("ply_99be0472be3d476ea1caa99dd05953fa");
     });
 
@@ -990,7 +1043,7 @@ describe('extractData', () => {
           bindex: 0,
         },
         {
-          id: oneBrktId1,
+          id: oneBrktId2,
           brkt_id: brktId1,
           bindex: 1,
         },
@@ -999,7 +1052,9 @@ describe('extractData', () => {
       const result = extractOneBrkts(rawOneBrkt);
 
       expect(result).toHaveLength(2);
+      expect(result[0].id).toBe(oneBrktId1);
       expect(result[0].bindex).toBe(0);
+      expect(result[1].id).toBe(oneBrktId2);
       expect(result[1].bindex).toBe(1);
     });
 
@@ -1099,6 +1154,16 @@ describe('extractData', () => {
       expect(result).toHaveLength(2);
       expect(result[0].first_name).toBe("Bob");
       expect(result[1].first_name).toBe("Carol");
+    });
+
+    it("should return an empty array when given null", () => {
+      const result = extractPlayers(null);
+      expect(result).toEqual([]);
+    });
+
+    it("should return an empty array when given a non-array", () => {
+      const result = extractPlayers("not an array");
+      expect(result).toEqual([]);
     });
   });
 
@@ -1372,11 +1437,160 @@ describe('extractData', () => {
     });
   });
 
-  describe("extractTntMoneys()", () => {
+  describe("extractTmntMoneys()", () => {
+    // one money row as it comes from the GET API (prisma)
+    const rawTmntMoney = {
+      id: "mon_652fc6c5556e407291c4b5666b2dccd7",
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: MoneyCategory.PRIZEFUND,      
+      flow: MoneyFlow.OUT,
+      amount: "90", // prisma Decimal comes back as a string
+      pot_id: potId1,
+      brkt_id: null,
+      elim_id: null,
+      sort_order: 23,
+      createdAt: "2026-03-19T01:45:18.741Z",
+      updatedAt: "2026-03-19T01:45:18.741Z",
+      extraField: "ignore me",
+    };
+
+    const expectedTmntMoney: tmntMoneyType = {
+      ...blankTmntMoney,
+      id: "mon_652fc6c5556e407291c4b5666b2dccd7",
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId1,
+      category: MoneyCategory.PRIZEFUND,      
+      flow: MoneyFlow.OUT,
+      amount: 90,
+      pot_id: potId1,
+      brkt_id: null,
+      elim_id: null,
+      sort_order: 23,
+    };
+
     it("should return an empty array when given an empty array", () => {
       const tntMoneys = extractTmntMoneys([]);
       expect(tntMoneys).toEqual([]);
     });
+
+    it("should correctly map a raw tmntMoney to tmntMoneyType", () => {
+      const result = extractTmntMoneys([rawTmntMoney]);
+
+      expect(result).toEqual([expectedTmntMoney]);
+    });
+
+    it("should not copy extra fields", () => {
+      const result = extractTmntMoneys([rawTmntMoney]);
+
+      expect(result[0]).not.toHaveProperty("extraField");
+      expect(result[0]).not.toHaveProperty("createdAt");
+      expect(result[0]).not.toHaveProperty("updatedAt");
+    });
+
+    it.each(Object.values(MoneyCategory))("should map category %s", (category) => {
+      const result = extractTmntMoneys([{ ...rawTmntMoney, category }]);
+
+      expect(result[0].category).toBe(category);
+    });
+
+    it.each(Object.values(MoneyFlow))("should map flow %s", (flow) => {
+      const result = extractTmntMoneys([{ ...rawTmntMoney, flow }]);
+
+      expect(result[0].flow).toBe(flow);
+    });
+
+    it.each([
+      ["90", 90],
+      ["12.50", 12.5],
+      ["0", 0],
+      [85, 85],
+    ])("should convert amount %p to the number %p", (amount, expected) => {
+      const result = extractTmntMoneys([{ ...rawTmntMoney, amount }]);
+
+      expect(result[0].amount).toBe(expected);
+    });
+
+    it("should convert a Decimal-like amount to a number", () => {
+      // prisma Decimal converts with Number() through toString / valueOf
+      const decimalLike = { toString: () => "45.25", valueOf: () => "45.25" };
+      const result = extractTmntMoneys([{ ...rawTmntMoney, amount: decimalLike }]);
+
+      expect(result[0].amount).toBe(45.25);
+    });
+
+    it.each([null, undefined, "", "abc"])("should set amount %p to 0", (amount) => {
+      const result = extractTmntMoneys([{ ...rawTmntMoney, amount }]);
+
+      expect(result[0].amount).toBe(0);
+    });
+
+    it("should map pot_id, brkt_id and elim_id", () => {
+      const result = extractTmntMoneys([
+        { ...rawTmntMoney, pot_id: potId1, brkt_id: null, elim_id: null },
+        { ...rawTmntMoney, pot_id: null, brkt_id: brktId1, elim_id: null },
+        { ...rawTmntMoney, pot_id: null, brkt_id: null, elim_id: elimId1 },
+      ]);
+
+      expect([result[0].pot_id, result[0].brkt_id, result[0].elim_id]).toEqual([potId1, null, null]);
+      expect([result[1].pot_id, result[1].brkt_id, result[1].elim_id]).toEqual([null, brktId1, null]);
+      expect([result[2].pot_id, result[2].brkt_id, result[2].elim_id]).toEqual([null, null, elimId1]);
+    });
+
+    it("should set missing pot_id, brkt_id and elim_id to null", () => {
+      const noSourceIds: Record<string, unknown> = { ...rawTmntMoney };
+      delete noSourceIds.pot_id;
+      delete noSourceIds.brkt_id;
+      delete noSourceIds.elim_id;
+      const result = extractTmntMoneys([noSourceIds]);
+
+      expect(result[0].pot_id).toBeNull();
+      expect(result[0].brkt_id).toBeNull();
+      expect(result[0].elim_id).toBeNull();
+    });
+
+    it("should process multiple tmntMoneys in order", () => {
+      const result = extractTmntMoneys([
+        { ...rawTmntMoney, id: "mon_11111111111111111111111111111111", sort_order: 1 },
+        { ...rawTmntMoney, id: "mon_22222222222222222222222222222222", sort_order: 2 },
+      ]);
+
+      expect(result).toHaveLength(2);
+      expect(result[0].id).toBe("mon_11111111111111111111111111111111");
+      expect(result[0].sort_order).toBe(1);
+      expect(result[1].id).toBe("mon_22222222222222222222222222222222");
+      expect(result[1].sort_order).toBe(2);
+    });
+
+    it("should extract every money row in mockTmntFullData", () => {
+      const result = extractTmntMoneys(mockTmntFullData.moneys);
+
+      expect(result).toHaveLength(mockTmntFullData.moneys.length);
+      result.forEach((money, i) => {
+        expect(money).toMatchObject(mockTmntFullData.moneys[i]);
+      });
+    });
+
+    it("should not change the array passed in", () => {
+      const rawTmntMoneys = [{ ...rawTmntMoney }];
+      const before = JSON.stringify(rawTmntMoneys);
+
+      extractTmntMoneys(rawTmntMoneys);
+
+      expect(JSON.stringify(rawTmntMoneys)).toBe(before);
+    });
+
+    it("should return an empty array when given null", () => {
+      const result = extractTmntMoneys(null);
+      expect(result).toEqual([]);
+    });
+
+    it("should return an empty array when given a non-array", () => {
+      const result = extractTmntMoneys("not an array");
+      expect(result).toEqual([]);
+    });
   });
 
-})
+});

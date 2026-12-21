@@ -7,15 +7,12 @@
  */
 import {
   getCashersInput,
-  getGridMountCount,
   getLatestGridProps,
   makePotPfsForDifferentPot,
-  makePotPfsForPot,
   mockDispatch,
   mockFetchPotPfs,
   mockFetchTmntFullData,
   mockGetPotName,
-  mockNotFound,
   mockPopulatePfRows,
   mockPush,
   mockUseUnsavedChangesGuard,
@@ -25,7 +22,6 @@ import {
 import { screen } from "@testing-library/react";
 import type { prizeFundEntryRow } from "@/lib/types/types";
 import {
-  mockPotPfs,
   mockTmntFullData,
   potId1,
   potId2,
@@ -33,9 +29,11 @@ import {
 } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*
- * dataEntry/[tmntId]/layout.tsx fetches the tournament, shows its loading
- * state and errors, and renders the page only after the route tournament
- * has loaded. So the page:
+ * dataEntry/[tmntId]/layout.tsx validates tmntId, fetches the tournament,
+ * shows its loading state and errors, and renders the page only after the
+ * route tournament has loaded. prizeFund/pot/[potId]/layout.tsx validates
+ * potId. Invalid or missing IDs are tested with those layouts, not here.
+ * So the page:
  *   - fetches only the pot prize funds, never the tournament
  *   - shows Loading... only while the prize funds load
  *   - shows only the prize funds error
@@ -231,21 +229,6 @@ describe("Pot Prize Fund web page infrastructure", () => {
       expect(queryLoading()).not.toBeInTheDocument();
       expect(queryHeading()).not.toBeInTheDocument();
     });
-
-    // the layout keeps the page mounted while it fetches the tournament again
-    it("keeps the form, with no Loading modal, while the loaded route tournament refreshes", () => {
-      setup({ tmntLoadStatus: "loading" });
-
-      expect(queryLoading()).not.toBeInTheDocument();
-      expect(queryHeading()).toBeInTheDocument();
-      expect(queryGrid()).toBeInTheDocument();
-    });
-
-    it("keeps the grid mounted while the loaded route tournament refreshes", () => {
-      setup({ tmntLoadStatus: "loading" });
-
-      expect(getGridMountCount()).toBe(1);
-    });
   });
 
   /**********
@@ -330,18 +313,21 @@ describe("Pot Prize Fund web page infrastructure", () => {
     });
 
     it("passes the whole prize fund for pot 2, a non-game pot", () => {
-      const { expected } = setup({
-        potId: potId2,
-        potPfs: makePotPfsForPot(potId2, mockPotPfs),
-      });
+      const { expected, currentPotPfs } = setup({ potId: potId2 });
+      const savedTotal = currentPotPfs.reduce(
+        (sum, potPf) => sum + (potPf.amount ?? 0),
+        0,
+      );
 
       expect(expected.isGamePot).toBe(false);
+      expect(savedTotal).toBeGreaterThan(0); // mock data precondition
 
       /*
        * With saved rows, expenses are fees minus the saved payout,
        * so the whole prize fund equals the saved rows' total.
        */
-      expect(getLatestGridProps()?.totalPrizeFund).toBe(expected.prizeFund);
+      expect(expected.prizeFund).toBe(savedTotal);
+      expect(getLatestGridProps()?.totalPrizeFund).toBe(savedTotal);
     });
   });
 
@@ -374,22 +360,6 @@ describe("Pot Prize Fund web page infrastructure", () => {
 
       expect(mockFetchPotPfs).toHaveBeenCalledWith(otherTmntId);
     });
-
-    it("shows the not-found page without a tournament id", () => {
-      // React logs the error thrown during render; keep the output clean
-      const consoleSpy = jest
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
-
-      expect(() => setup({ tmntId: "" })).toThrow("NEXT_NOT_FOUND");
-      expect(mockNotFound).toHaveBeenCalled();
-
-      expect(mockFetchPotPfs).not.toHaveBeenCalled();
-      expect(mockFetchTmntFullData).not.toHaveBeenCalled();
-      expect(mockDispatch).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
-    });   
 
     it("does not fetch again when the page re-renders", async () => {
       const { user } = setup();

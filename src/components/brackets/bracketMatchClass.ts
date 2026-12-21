@@ -2,7 +2,8 @@ import { playerInfoType } from "@/lib/types/types";
 import { Bracket } from "./bracketClass";
 import type { gameScoreMapType, playerMapType } from "./bracketMaps";
 import { getGameScoreKey } from "./bracketMaps";
-import { byeName } from "@/lib/validation/constants";
+import { byeName, maxScore } from "@/lib/validation/constants";
+import type { BracketList } from "./bracketListClass";
 
 type brktPosInMatchType = 0 | 1; // top or bottom position
 
@@ -45,7 +46,7 @@ const byePlayerInfo: playerInfoType = {
 };
 
 export class BracketMatch {
-  private _parent: Bracket;
+  private _parent: Bracket;  
 
   constructor(parent: Bracket) {
     this._parent = parent;
@@ -53,10 +54,16 @@ export class BracketMatch {
   }
 
   get gameScoreMap(): gameScoreMapType | null {
-    return this._parent.parent?.gameScoreMap ?? null;
+    return this.grandParent?.gameScoreMap ?? null;
+  }
+  get grandParent(): BracketList | null {
+    return this.parent.parent ?? null;
+  }
+  get maxScore300(): boolean | undefined {
+    return this.grandParent?.maxScore300;
   }
   get playerMap(): playerMapType | null {
-    return this._parent.parent?.playersMap ?? null;
+    return this.grandParent?.playersMap ?? null;
   }
   get parent(): Bracket {
     return this._parent;
@@ -147,10 +154,50 @@ export class BracketMatch {
   }
 
   /**
+   * checks if match has players from both positions in the prior match
+   * matches 0-3: not checked - valid by bracket setup
+   * match 4: prior matches are 0 and 1
+   * match 5: prior matches are 2 and 3
+   * match 6: prior matches are 4 and 5
+   *
+   * @param {string[]} matchPlayers - array of player ids in the match
+   * @param {number} squadGameNum - squad game number
+   * @return {boolean} - true if match has players from both sides of prior match   
+   */
+  private hasPlayersFromBothSides(
+    matchPlayers: string[],
+    squadGameNum: number,
+  ): boolean {
+  
+    // 0 = bracket game 1, 1 = bracket game 2, 2 = bracket game 3
+    const gameIndex =
+      this.grandParent?.squadGameNums.indexOf(squadGameNum) ?? -1;
+    if (gameIndex < 0) return false;  // not a game in this bracket
+    if (gameIndex === 0) return true; // matches 0-3, no need to check prior matches
+    
+    // game index will be 0, 1 or 2
+    // 2 ** gameIndex is 2 for matches 4-5 and 4 for match 6    
+    const seedsPerSide = 2 ** gameIndex;  
+    const sides = new Set<number>();
+    matchPlayers.forEach((playerId) => {
+      // get the bracket starting index for each player
+      const seedIndex = this.parent.players.indexOf(playerId);
+      // if got the seed index, determine which side the player is on
+      if (seedIndex >= 0) {
+        // determine which side the player is on based on seed index and seeds per side
+        // %2 only matters when gameIndex = 1, second game of bracket
+        sides.add(Math.floor(seedIndex / seedsPerSide) % 2);
+      }
+    });
+    // if got players from both sides, sides.size will be 2
+    return sides.size === 2;     
+  }
+
+  /**
    * Get the winner(s) of a match
    * can return more than one player if there is a tie
    *
-   * @param {stmatchSeedInfoTypering[]} matchInfo - player's info in match   
+   * @param {matchSeedInfoType[]} matchInfo - player's info in match   
    * @return {string[]} - player id(s) of winner of match
    */
   private matchWinner(matchInfo: matchSeedInfoType[]): string[] {
@@ -203,23 +250,33 @@ export class BracketMatch {
         result: undefined,
         finalMatch: false,
       }
-      if (!(gScore == null)) { 
+      if (gScore != null) {
         oneMatchSeedInfo.score = gScore;
       }
-      if (!(playerInfo == null)) {
+      if (playerInfo != null) {
+        const fullHdcp = this.playerHdcp(playerId);
         oneMatchSeedInfo.first_name = playerInfo.first_name || "";
         oneMatchSeedInfo.last_name = playerInfo.last_name || "";
         oneMatchSeedInfo.average = playerInfo.average;
-        oneMatchSeedInfo.hdcp = this.playerHdcp(playerId);
-      }
-      if (!(gScore == null) && !(playerInfo == null)) {
-        oneMatchSeedInfo.total = gScore + this.playerHdcp(playerId)
+        oneMatchSeedInfo.hdcp = fullHdcp;
+
+        if (gScore != null) {
+          // when max score is 300, reduce hdcp so the total is not over 300
+          const gameHdcp = this.maxScore300
+            ? Math.min(fullHdcp, maxScore - gScore)
+            : fullHdcp;
+          oneMatchSeedInfo.hdcp = gameHdcp;
+          oneMatchSeedInfo.total = gScore + gameHdcp;
+        }
       }
       matchSeedsInfo.push(oneMatchSeedInfo);
     });
 
-    // get the match winner(s)
-    const winnerIds = this.matchWinner(matchSeedsInfo);
+    // get the match winner(s), no winner until both sides of the match have player(s)
+    const winnerIds = this.hasPlayersFromBothSides(matchPlayers, squadGameNum)
+      ? this.matchWinner(matchSeedsInfo)
+      : [];
+
     // set the match result if got winner(s)
     if (winnerIds.length > 0) { 
       matchSeedsInfo.forEach((matchInfo) => {
@@ -275,10 +332,14 @@ export class BracketMatch {
         position,
       );
 
-    const priorMatchPlayers = [
-      ...this.getPlayersForPosition(priorMatchNumber, 0),
-      ...this.getPlayersForPosition(priorMatchNumber, 1),
-    ];
+    const topPlayers = this.getPlayersForPosition(priorMatchNumber, 0);
+    const bottomPlayers = this.getPlayersForPosition(priorMatchNumber, 1);
+
+    // prior match is not ready until both positions are filled
+    if (topPlayers.length === 0 || bottomPlayers.length === 0) {
+      return [];
+    }
+    const priorMatchPlayers = [...topPlayers, ...bottomPlayers];
 
     /*
     * getBracketMatchGameNum() returns the game
@@ -293,7 +354,7 @@ export class BracketMatch {
         priorMatchNumber,
       );
 
-    const bracketList = this._parent.parent;
+    const bracketList = this.grandParent;
 
     if (bracketList == null) {
       return [];
@@ -312,5 +373,4 @@ export class BracketMatch {
 
     return this.matchWinner(matchInfo);
   }
-
 }

@@ -15,8 +15,19 @@ import { tgrGameKey, tmntGameResult } from "@/lib/types/resultsTypes";
 import { divType, playerType, potPfType, potType, tmntFullType } from "@/lib/types/types";
 import { FIGURE_SPACE } from "@/lib/validation/constants";
 import {
+  divId1,
+  divId2,
+  mockGames,
   mockPotPfs,
   mockTmntFullData,
+  playerId1,
+  playerId2,
+  playerId3,
+  playerId4,
+  playerId5,
+  playerId6,
+  potId2,
+  potId4,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // ---------------------------------------------------------------------------
@@ -65,16 +76,16 @@ const exact = (text: string | number): RegExp => new RegExp(`^${String(text)}$`)
 
 describe("PotSeries", () => {
   let tmntFullData: tmntFullType;
-  let pot: potType; // mock pots[0], entries for players 1-4, Scratch div
-  let otherDiv: divType; // mock divs[1], HDCP
-  let otherPot: potType; // mock pots[1]
+  let pot: potType; // mock pots[0], entries for players 1-6, Scratch div
+  let otherDiv: divType; // mock divs[1], Handicap
+  let otherPot: potType; // mock pots[1], also Scratch div
   let potPfs: potPfType[];
   let tmntResults: tmntGameResult[];
   let p1: playerType;
   let p2: playerType;
   let p3: playerType;
   let p4: playerType;
-  let outsider: playerType; // mock players[4], not in any pot
+  let outsider: playerType; // mock players[6], not in any pot
   const numGames = 6; // mock squad has 6 games
   const gameNums = [1, 2, 3];
 
@@ -144,7 +155,7 @@ describe("PotSeries", () => {
     p2 = getAt(tmntFullData.players, 1, "player");
     p3 = getAt(tmntFullData.players, 2, "player");
     p4 = getAt(tmntFullData.players, 3, "player");
-    outsider = getAt(tmntFullData.players, 4, "player");
+    outsider = getAt(tmntFullData.players, 6, "player");
     otherDiv = getAt(tmntFullData.divs, 1, "div");
 
     // p1 listed first but p2 has the higher total; outsider is not in the pot
@@ -278,10 +289,13 @@ describe("PotSeries", () => {
 
   // -------------------------------------------------------------------------
   describe("render layout", () => {
-    it("renders the scroll container and columns row", () => {
+    it("renders the columns row inside a box that scrolls both ways", () => {
       renderPotSeries();
-      expect(screen.getByTestId("pots-columns-scroll")).toHaveClass("overflow-x-auto");
-      expect(screen.getByTestId("pot-columns-row")).toHaveClass(
+      const scrollBox = screen.getByTestId("pots-columns-scroll");
+      const columnsRow = screen.getByTestId("pot-columns-row");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(columnsRow);
+      expect(columnsRow).toHaveClass(
         "d-flex",
         "flex-nowrap",
         "align-items-start"
@@ -323,6 +337,40 @@ describe("PotSeries", () => {
       [getPlayersTable(), getTotalsTable(), getPayoutTable()].forEach((table) => {
         expect(table).not.toHaveClass("pots-table");
       });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // jsdom does no layout, so these check the styles that make the headers
+  // stick, not the scrolling itself
+  describe("sticky headers", () => {
+    // the thead is the first rowgroup in a table
+    const getThead = (tableTestId: string) =>
+      getAt(
+        within(screen.getByTestId(tableTestId)).getAllByRole("rowgroup"),
+        0,
+        "rowgroup"
+      );
+
+    it.each([
+      { header: "Name", tableTestId: "pot-players" },
+      { header: "game number", tableTestId: "pot-series-games" },
+      { header: "Total", tableTestId: "pot-series-totals" },
+      { header: "Total $", tableTestId: "pot-payouts" },
+    ])("makes the '$header' header sticky", ({ tableTestId }) => {
+      renderPotSeries();
+      expect(getThead(tableTestId)).toHaveStyle({
+        position: "sticky",
+        top: "0px",
+        zIndex: "1",
+      });
+    });
+
+    // all three are needed to keep 'Total $' in view after the last prize
+    it("makes the payout table as tall as the other tables", () => {
+      renderPotSeries();
+      expect(getPayoutTable()).toHaveClass("d-block", "align-self-stretch");
+      expect(getThead("pot-payouts")).toHaveStyle({ display: "block" });
     });
   });
 
@@ -611,6 +659,15 @@ describe("PotSeries", () => {
       expect(header).toHaveClass("text-end", "align-middle", "pe-3");
     });
 
+    // the header and body do not size their columns together (d-block),
+    // so the cells need the same width as the header
+    it("renders the payout cells with the same width as the header", () => {
+      renderPotSeries();
+      getPayoutCells().forEach((cell) => {
+        expect(cell).toHaveStyle({ width: "90px" });
+      });
+    });
+
     const payoutTexts = () => getPayoutCells().map((cell) => cell.textContent);
     // all 6 games bowled by p1..p4 (all in the pot) with these totals, in this order
     const withTotals = (...totals: number[]) => {
@@ -790,12 +847,20 @@ describe("PotSeries", () => {
       expect(payoutTexts()).toEqual([fmt(1000), fmt(500), fmt(250)]);
     });
 
-    it("pays the mock prize funds for the pot", () => {
+    it("pays the one mock prize for a pot with one paid place", () => {
       potPfs = cloneDeep(mockPotPfs);
       withTotals(800, 700, 600);
       renderPotSeries();
-      // mock pots[0] pays 75 / 35
-      expect(payoutTexts()).toEqual(["$75.00", "$35.00"]);
+      // mock pots[0] pays 15
+      expect(payoutTexts()).toEqual(["$15.00"]);
+    });
+
+    it("pays both mock prizes for a pot with two paid places", () => {
+      potPfs = cloneDeep(mockPotPfs);
+      withTotals(800, 700, 600);
+      renderPotSeries({ pot_id: otherPot.id });
+      // mock pots[1] pays 45 / 10
+      expect(payoutTexts()).toEqual(["$45.00", "$10.00"]);
     });
 
     it("renders amounts with cents", () => {
@@ -815,6 +880,74 @@ describe("PotSeries", () => {
       const before = cloneDeep(potPfs);
       renderPotSeries();
       expect(potPfs).toEqual(before);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("mock scores for all 6 games", () => {
+    // 90% of (230 - average), rounded down
+    const hdcpPerGame: Record<string, number> = {
+      [playerId1]: 9,
+      [playerId2]: 18,
+      [playerId3]: 27,
+      [playerId4]: 36,
+      [playerId5]: 8,
+      [playerId6]: 17,
+    };
+
+    // a row for every mock player, including those not in the pot
+    const mockResults = (div_id: string, useHdcp: boolean): tmntGameResult[] =>
+      tmntFullData.players.map((player) => {
+        const games = mockGames
+          .filter((game) => game.player_id === player.id)
+          .sort((a, b) => a.game_num - b.game_num)
+          .map((game) => Number(game.score));
+        const hdcp = useHdcp ? (hdcpPerGame[player.id] ?? 0) : 0;
+        const total = games.reduce((sum, score) => sum + score + hdcp, 0);
+        return makeResult(player, games, total, div_id);
+      });
+
+    const namesOf = (ids: string[]) =>
+      ids.map((id) => getPlayerName(tmntFullData.players, id));
+    const textsOf = (cells: HTMLElement[]) => cells.map((cell) => cell.textContent);
+    const totalsText = (totals: number[]) =>
+      totals.map((total) => `${String(total)}${FIGURE_SPACE}`);
+
+    beforeEach(() => {
+      mockGetGameNums.mockReturnValue([1, 2, 3, 4, 5, 6]);
+      potPfs = cloneDeep(mockPotPfs);
+      tmntResults = [...mockResults(divId1, false), ...mockResults(divId2, true)];
+    });
+
+    it("ranks and pays the Scratch pot by scratch totals", () => {
+      renderPotSeries({ pot_id: potId2 });
+      // player 8 has the highest total (1456) but is not in the pot
+      expect(textsOf(getPlayersCells())).toEqual(
+        namesOf([playerId5, playerId3, playerId2, playerId6, playerId1, playerId4])
+      );
+      expect(textsOf(getTotalsCells())).toEqual(
+        totalsText([1312, 1301, 1286, 1280, 1225, 1182])
+      );
+      expect(textsOf(getPayoutCells())).toEqual(["$45.00", "$10.00"]);
+    });
+
+    it("ranks and pays the Handicap pot by handicap totals", () => {
+      renderPotSeries({ pot_id: potId4 });
+      expect(textsOf(getPlayersCells())).toEqual(
+        namesOf([playerId3, playerId4, playerId2, playerId6, playerId5, playerId1])
+      );
+      expect(textsOf(getTotalsCells())).toEqual(
+        totalsText([1463, 1398, 1394, 1382, 1360, 1279])
+      );
+      expect(textsOf(getPayoutCells())).toEqual(["$45.00", "$10.00"]);
+    });
+
+    it("shows scratch game scores in the Handicap pot", () => {
+      renderPotSeries({ pot_id: potId4 });
+      // first row is player 3
+      expect(textsOf(getGamesCells()).slice(0, 6)).toEqual([
+        "195", "196", "197", "264", "242", "207",
+      ]);
     });
   });
 });

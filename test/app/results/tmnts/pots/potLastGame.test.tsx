@@ -18,8 +18,15 @@ import { getLocaleConfig } from "@/lib/currency/components/utils";
 import { initPotPf } from "@/lib/db/initVals";
 import { divType, potPfType, potType, tmntFullType } from "@/lib/types/types";
 import {
+  mockGames,
   mockPotPfs,
   mockTmntFullData,
+  playerId1,
+  playerId2,
+  playerId3,
+  playerId4,
+  playerId5,
+  playerId6,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // ---------------------------------------------------------------------------
@@ -82,6 +89,7 @@ describe("PotLastGame", () => {
   let tmntFullData: tmntFullType;
   let pot: potType; // mock pots[1]: last game pot, Scratch div
   let otherPot: potType; // mock pots[0]: game pot, Scratch div
+  let hdcpPot: potType; // mock pots[3]: last game pot, Handicap div
   let scratchDiv: divType; // mock divs[0]: hdcp_per 0
   let hdcpDiv: divType; // mock divs[1]: hdcp_per 0.9
   let potPfs: potPfType[];
@@ -97,10 +105,11 @@ describe("PotLastGame", () => {
     player_id: string,
     gameNum: number,
     score: number | null,
-    hdcp: number | null
+    hdcp: number | null,
+    div_id: string = pot.div_id
   ): potResultsRowType => ({
     player_id,
-    div_id: pot.div_id,
+    div_id,
     gameNum,
     score,
     hdcp,
@@ -119,10 +128,23 @@ describe("PotLastGame", () => {
     amount: number
   ): potPfType => ({ ...initPotPf, id, pot_id, position, amount });
 
-  // points the pot at another div
-  const setPotDiv = (div: divType) => {
-    pot.div_id = div.id;
-  };
+  // last game rows for a pot's entries, from the mock game scores,
+  // highest scoreWithHdcp first (the order potLastGameResults returns)
+  const mockScoreRows = (forPot: potType, div: divType): potResultsRowType[] =>
+    tmntFullData.potEntries
+      .filter((entry) => entry.pot_id === forPot.id)
+      .map((entry) => {
+        const player = tmntFullData.players.find((p) => p.id === entry.player_id);
+        const game = mockGames.find(
+          (g) => g.player_id === entry.player_id && g.game_num === numGames
+        );
+        if (!player || !game) {
+          throw new Error(`no player or game for ${entry.player_id}`);
+        }
+        const hdcp = Math.floor((div.hdcp_from - player.average) * div.hdcp_per);
+        return makeRow(player.id, numGames, game.score, hdcp, div.id);
+      })
+      .sort((a, b) => (b.scoreWithHdcp ?? 0) - (a.scoreWithHdcp ?? 0));
 
   const renderPotLastGame = (
     overrides: Partial<React.ComponentProps<typeof PotLastGame>> = {}
@@ -151,6 +173,7 @@ describe("PotLastGame", () => {
     tmntFullData = cloneDeep(mockTmntFullData);
     pot = getAt(tmntFullData.pots, 1, "pot");
     otherPot = getAt(tmntFullData.pots, 0, "pot");
+    hdcpPot = getAt(tmntFullData.pots, 3, "pot");
     scratchDiv = getAt(tmntFullData.divs, 0, "div");
     hdcpDiv = getAt(tmntFullData.divs, 1, "div");
     p1 = getAt(tmntFullData.players, 0, "player").id;
@@ -158,7 +181,7 @@ describe("PotLastGame", () => {
     p3 = getAt(tmntFullData.players, 2, "player").id;
     p4 = getAt(tmntFullData.players, 3, "player").id;
 
-    // mock: pots[1] pays 200 and 75, pots[0] pays 75 and 35
+    // mock: pots[1] and pots[3] pay 45 and 10, pots[0] and pots[2] pay 15
     potPfs = cloneDeep(mockPotPfs);
 
     potResultsRows = [makeRow(p1, 1, 200, 15), makeRow(p2, 1, 190, 20)];
@@ -176,10 +199,16 @@ describe("PotLastGame", () => {
     expect(pot.div_id).toBe(scratchDiv.id);
     expect(scratchDiv.hdcp_per).toBe(0);
     expect(hdcpDiv.hdcp_per).toBeGreaterThan(0);
-    expect(otherPot.id).not.toBe(pot.id);
+    expect(hdcpPot.div_id).toBe(hdcpDiv.id);
+    expect(new Set([pot.id, otherPot.id, hdcpPot.id]).size).toBe(3);
     expect(new Set([p1, p2, p3, p4]).size).toBe(4);
-    expect(potPfs.filter((pf) => pf.pot_id === pot.id)).toHaveLength(2);
-    expect(potPfs.filter((pf) => pf.pot_id === otherPot.id)).toHaveLength(2);
+    // the payout tests expect these amounts; if the mock prize funds change,
+    // this test fails first
+    const amountsFor = (pot_id: string) =>
+      potPfs.filter((pf) => pf.pot_id === pot_id).map((pf) => pf.amount);
+    expect(amountsFor(pot.id)).toEqual([45, 10]);
+    expect(amountsFor(hdcpPot.id)).toEqual([45, 10]);
+    expect(amountsFor(otherPot.id)).toEqual([15]);
   });
 
   // -------------------------------------------------------------------------
@@ -267,10 +296,13 @@ describe("PotLastGame", () => {
 
   // -------------------------------------------------------------------------
   describe("render layout", () => {
-    it("renders the scroll container and the columns row", () => {
+    it("renders the columns row inside a box that scrolls both ways", () => {
       renderPotLastGame();
-      expect(screen.getByTestId("pots-columns-scroll")).toHaveClass("overflow-x-auto");
-      expect(screen.getByTestId("pot-columns-row")).toHaveClass(
+      const scrollBox = screen.getByTestId("pots-columns-scroll");
+      const columnsRow = screen.getByTestId("pot-columns-row");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(columnsRow);
+      expect(columnsRow).toHaveClass(
         "d-flex",
         "flex-nowrap",
         "align-items-start"
@@ -307,6 +339,40 @@ describe("PotLastGame", () => {
   });
 
   // -------------------------------------------------------------------------
+  // jsdom does no layout, so these check the styles that make the headers
+  // stick, not the scrolling itself
+  describe("sticky headers", () => {
+    // the thead is the first rowgroup in a table
+    const getThead = (table: HTMLElement) =>
+      getAt(within(table).getAllByRole("rowgroup"), 0, "rowgroup");
+
+    it("makes the 'Game $' header sticky", () => {
+      renderPotLastGame();
+      expect(getThead(getPayoutTable())).toHaveStyle({
+        position: "sticky",
+        top: "0px",
+        zIndex: "1",
+      });
+    });
+
+    it("makes the last game header sticky", () => {
+      renderPotLastGame();
+      expect(getThead(getLastGameTable())).toHaveStyle({
+        position: "sticky",
+        top: "0px",
+        zIndex: "1",
+      });
+    });
+
+    // all three are needed to keep 'Game $' in view after the last prize
+    it("makes the payout table as tall as the last game table", () => {
+      renderPotLastGame();
+      expect(getPayoutTable()).toHaveClass("d-block", "align-self-stretch");
+      expect(getThead(getPayoutTable())).toHaveStyle({ display: "block" });
+    });
+  });
+
+  // -------------------------------------------------------------------------
   describe("render payout table", () => {
     it("renders the 'Game $' header with the payout width", () => {
       renderPotLastGame();
@@ -315,20 +381,29 @@ describe("PotLastGame", () => {
       expect(header).toHaveClass("text-center", "align-middle");
     });
 
+    // the header and body do not size their columns together (d-block),
+    // so the cells need the same width as the header
+    it("renders the payout cells with the same width as the header", () => {
+      renderPotLastGame();
+      getPayoutCells().forEach((cell) => {
+        expect(cell).toHaveStyle({ width: `${potPayoutWidth}px` });
+      });
+    });
+
     it("renders the mock prize funds for the pot", () => {
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("does not render prize funds for other pots", () => {
       renderPotLastGame();
-      // pots[0] pays $75 and $35; $75 is also in pots[1], so check $35
-      expect(within(getPayoutTable()).queryByText(fmt(35))).not.toBeInTheDocument();
+      // pots[0] and pots[2] pay $15
+      expect(within(getPayoutTable()).queryByText(fmt(15))).not.toBeInTheDocument();
     });
 
-    it("renders the other pot's prize funds when given its id", () => {
+    it("renders the other pot's prize fund when given its id", () => {
       renderPotLastGame({ pot_id: otherPot.id });
-      expect(getPayoutTexts()).toEqual([fmt(75), fmt(35)]);
+      expect(getPayoutTexts()).toEqual([fmt(15)]);
       expect(mockPotLastGameResults).toHaveBeenCalledWith(
         otherPot.id,
         tmntFullData,
@@ -404,7 +479,7 @@ describe("PotLastGame", () => {
     it("shows the prize fund in position order", () => {
       mockPotLastGameResults.mockReturnValue([lastRow(p1, null), lastRow(p2, null)]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("does not split the prize fund even though every blank score is equal", () => {
@@ -414,21 +489,21 @@ describe("PotLastGame", () => {
         lastRow(p3, null),
       ]);
       renderPotLastGame();
-      // a split would be 275 / 3 = $91.66 for every player
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
-      expect(within(getPayoutTable()).queryByText(fmt(275 / 3))).not.toBeInTheDocument();
+      // a split would be 55 / 3 = $18.33 for every player
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
+      expect(within(getPayoutTable()).queryByText(fmt(55 / 3))).not.toBeInTheDocument();
     });
 
     it("shows the whole prize fund when there are fewer players than prizes", () => {
       mockPotLastGameResults.mockReturnValue([lastRow(p1, null)]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("shows the prize fund when there are no last game results", () => {
       mockPotLastGameResults.mockReturnValue([]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
   });
 
@@ -437,14 +512,14 @@ describe("PotLastGame", () => {
     it("pays each position in full when there are no ties", () => {
       mockPotLastGameResults.mockReturnValue([lastRow(p1, 230), lastRow(p2, 220)]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("splits 1st and 2nd for a tie for 1st", () => {
       mockPotLastGameResults.mockReturnValue([lastRow(p1, 230), lastRow(p2, 230)]);
       renderPotLastGame();
-      // (200 + 75) / 2
-      expect(getPayoutTexts()).toEqual(["$137.50", "$137.50"]);
+      // (45 + 10) / 2
+      expect(getPayoutTexts()).toEqual(["$27.50", "$27.50"]);
     });
 
     it("splits only the last paid position for a tie for 2nd", () => {
@@ -454,8 +529,8 @@ describe("PotLastGame", () => {
         lastRow(p3, 230),
       ]);
       renderPotLastGame();
-      // 2nd place (75) split by two; there is no 3rd prize to add
-      expect(getPayoutTexts()).toEqual(["$200.00", "$37.50", "$37.50"]);
+      // 2nd place (10) split by two; there is no 3rd prize to add
+      expect(getPayoutTexts()).toEqual(["$45.00", "$5.00", "$5.00"]);
     });
 
     it("rounds a split down to the cent (3-way tie for 1st)", () => {
@@ -464,7 +539,14 @@ describe("PotLastGame", () => {
         lastRow(p2, 230),
         lastRow(p3, 230),
       ]);
-      renderPotLastGame();
+      // not the mock amounts: 55 / 3 = 18.333... is $18.33 rounded down or to
+      // the nearest cent, so it would not show which one was used
+      renderPotLastGame({
+        potPfs: [
+          makePotPf("ppf_test_1", pot.id, 1, 200),
+          makePotPf("ppf_test_2", pot.id, 2, 75),
+        ],
+      });
       // 275 / 3 = 91.666... -> $91.66
       expect(getPayoutTexts()).toEqual(["$91.66", "$91.66", "$91.66"]);
     });
@@ -496,7 +578,7 @@ describe("PotLastGame", () => {
         lastRow(p4, 220),
       ]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("renders no row for a prize fund amount of 0", () => {
@@ -528,25 +610,23 @@ describe("PotLastGame", () => {
     });
 
     it("compares scores with handicap, not scratch scores", () => {
-      setPotDiv(hdcpDiv);
       // same scratch score, different handicap: not a tie
       mockPotLastGameResults.mockReturnValue([
-        makeRow(p2, numGames, 220, 20),
-        makeRow(p1, numGames, 220, 10),
+        makeRow(p2, numGames, 220, 20, hdcpDiv.id),
+        makeRow(p1, numGames, 220, 10, hdcpDiv.id),
       ]);
-      renderPotLastGame();
-      expect(getPayoutTexts()).toEqual([fmt(200), fmt(75)]);
+      renderPotLastGame({ pot_id: hdcpPot.id });
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
 
     it("splits a tie on score with handicap", () => {
-      setPotDiv(hdcpDiv);
       // 210 + 20 and 220 + 10 are both 230
       mockPotLastGameResults.mockReturnValue([
-        makeRow(p1, numGames, 210, 20),
-        makeRow(p2, numGames, 220, 10),
+        makeRow(p1, numGames, 210, 20, hdcpDiv.id),
+        makeRow(p2, numGames, 220, 10, hdcpDiv.id),
       ]);
-      renderPotLastGame();
-      expect(getPayoutTexts()).toEqual(["$137.50", "$137.50"]);
+      renderPotLastGame({ pot_id: hdcpPot.id });
+      expect(getPayoutTexts()).toEqual(["$27.50", "$27.50"]);
     });
 
     it("splits once any player has a last game score", () => {
@@ -556,14 +636,14 @@ describe("PotLastGame", () => {
         lastRow(p3, null),
       ]);
       renderPotLastGame();
-      expect(getPayoutTexts()).toEqual(["$137.50", "$137.50"]);
+      expect(getPayoutTexts()).toEqual(["$27.50", "$27.50"]);
     });
 
     it("splits the other pot's prize fund for a tie", () => {
       mockPotLastGameResults.mockReturnValue([lastRow(p1, 230), lastRow(p2, 230)]);
       renderPotLastGame({ pot_id: otherPot.id });
-      // (75 + 35) / 2
-      expect(getPayoutTexts()).toEqual(["$55.00", "$55.00"]);
+      // only one prize (15), split by two
+      expect(getPayoutTexts()).toEqual(["$7.50", "$7.50"]);
     });
 
     it("lines up each split with its player's row", () => {
@@ -578,10 +658,35 @@ describe("PotLastGame", () => {
         getPayoutTexts()[i],
       ]);
       expect(rows).toEqual([
-        [p1, "$200.00"],
-        [p2, "$37.50"],
-        [p3, "$37.50"],
+        [p1, "$45.00"],
+        [p2, "$5.00"],
+        [p3, "$5.00"],
       ]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe("mock tournament scores", () => {
+    // game 6 scores from mockGames for the 6 players in each last game pot
+    const getPlayerIds = () => getLastGameCells().map((cell) => cell.textContent);
+
+    it("pays the top two players in the scratch last game pot", () => {
+      const rows = mockScoreRows(pot, scratchDiv);
+      expect(rows.map((row) => row.scoreWithHdcp)).toEqual([224, 213, 207, 195, 186, 185]);
+      mockPotLastGameResults.mockReturnValue(rows);
+      renderPotLastGame();
+      expect(getPlayerIds()).toEqual([playerId5, playerId6, playerId3, playerId4, playerId2, playerId1]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
+    });
+
+    it("pays the top two players in the handicap last game pot", () => {
+      const rows = mockScoreRows(hdcpPot, hdcpDiv);
+      expect(rows.map((row) => row.scoreWithHdcp)).toEqual([234, 232, 231, 230, 204, 194]);
+      mockPotLastGameResults.mockReturnValue(rows);
+      renderPotLastGame({ pot_id: hdcpPot.id });
+      // handicap moves players 3 and 4 up
+      expect(getPlayerIds()).toEqual([playerId3, playerId5, playerId4, playerId6, playerId2, playerId1]);
+      expect(getPayoutTexts()).toEqual([fmt(45), fmt(10)]);
     });
   });
 
@@ -679,14 +784,12 @@ describe("PotLastGame", () => {
     });
 
     it("passes the handicap div when the pot is in a handicap division", () => {
-      setPotDiv(hdcpDiv);
-      renderPotLastGame();
+      renderPotLastGame({ pot_id: hdcpPot.id });
       expect(mockPlayerNameWithScore.mock.lastCall?.[0].div).toBe(hdcpDiv);
     });
 
     it("uses the handicap game width when the div has a handicap", () => {
-      setPotDiv(hdcpDiv);
-      renderPotLastGame();
+      renderPotLastGame({ pot_id: hdcpPot.id });
       getLastGameCells().forEach((cell) => {
         expect(cell).toHaveStyle({ width: `${potHdcpGameWidth}px` });
         expect(cell).toHaveClass("align-middle");

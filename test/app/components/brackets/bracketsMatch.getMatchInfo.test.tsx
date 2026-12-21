@@ -353,11 +353,20 @@ describe("BracketMatch.getMatchInfo()", () => {
           score: 0,
           hdcp: 0,
           total: 0,
-          result: "W",
+          result: undefined, // no player from the other side of the bracket
           finalMatch: false,
         },
       ]);
     });
+
+    it("does not advance the bye's opponent until their score is entered", () => {
+      byeBrktList.createGameScoresMap(
+        testGames.filter(
+          (game) => !(game.player_id === playerId2 && game.game_num === 1),
+        ),
+      );
+      expect(byeMatch?.getPlayersForPosition(4, 0)).toEqual([]);
+    });    
   });
 
   describe("getMatchInfo() - matches with more than two players", () => {
@@ -758,10 +767,10 @@ describe("BracketMatch.getMatchInfo()", () => {
       expect(partialBracketMatch).not.toBeUndefined();
       if (partialBracketMatch == null) return;
 
-      const matchPlayers = [playerId2, playerId4];
+      const matchPlayers = [playerId2, playerId8];
       const result = partialBracketMatch.getMatchInfo(matchPlayers, 3);
 
-      // player 2: playerId2, game 3. no score for player 4: playerId4
+      // Jane has a game 3 score, Terri does not
       expect(result).toEqual([
         {
           playerId: playerId2,
@@ -775,10 +784,10 @@ describe("BracketMatch.getMatchInfo()", () => {
           finalMatch: false,
         },
         {
-          playerId: playerId4,
-          first_name: 'Jill',
-          last_name: 'Doe',
-          average: 190,
+          playerId: playerId8,
+          first_name: 'Terri',
+          last_name: 'Smith',
+          average: 191,
           score: undefined,
           hdcp: 0,
           total: undefined,
@@ -786,6 +795,7 @@ describe("BracketMatch.getMatchInfo()", () => {
           finalMatch: false,
         },
       ]);
+
     });
 
   })
@@ -1652,24 +1662,98 @@ describe("BracketMatch.getMatchInfo()", () => {
 
         const result = tiesBracketMatch.getMatchInfo(matchPlayers, 3);
 
-        expect(result).toHaveLength(8);
-
-        result.forEach((matchScore) => {
-          expect(matchScore).toEqual({
-            playerId: matchScore.playerId,
-            first_name: matchScore.first_name,
-            last_name: matchScore.last_name,
-            average: matchScore.average,
-            score: 240,
-            hdcp: 0,
-            total: 240,
-            result: "T",
-            finalMatch: false,
-          });
+        expect(result.map((info) => info.playerId)).toEqual(playerIds);
+        result.forEach((info) => {
+          expect(info).toMatchObject({ score: 240, hdcp: 0, total: 240, result: "T" });
         });
+
       });
     });
   });
+
+  describe("getMatchInfo() - no players from one side of the match", () => {
+    const createMatch = (
+      games: gameType[],
+      squadGameNums: number[] = [1, 2, 3],
+    ): BracketMatch => {
+      const list = new BracketList(brktId1, 2, 3, squadGameNums, undefined, {
+        tmntFullData: mockTmntFullData,
+        divId: divId1,
+      });
+      list.createGameScoresMap(games);
+      const match = list.brackets[0].match;
+      if (match == null) throw new Error("bracket has no match");
+      return match;
+    };
+
+    const gamesWithoutGame1For = (playerId: string): gameType[] =>
+      cloneDeep(
+        mockGames.filter(
+          (game) => !(game.player_id === playerId && game.game_num === 1),
+        ),
+      );
+
+    it.each([
+      { matchNum: 4, gameNum: 2, emptyMatch: 0, missingId: playerId2, onlyId: playerId4 },
+      { matchNum: 4, gameNum: 2, emptyMatch: 1, missingId: playerId4, onlyId: playerId2 },
+      { matchNum: 5, gameNum: 2, emptyMatch: 2, missingId: playerId6, onlyId: playerId8 },
+      { matchNum: 5, gameNum: 2, emptyMatch: 3, missingId: playerId8, onlyId: playerId6 },
+      { matchNum: 6, gameNum: 3, emptyMatch: 4, missingId: playerId4, onlyId: playerId8 },
+      { matchNum: 6, gameNum: 3, emptyMatch: 5, missingId: playerId8, onlyId: playerId2 },
+    ] as const)(
+      "match $matchNum has no result when no player came from match $emptyMatch",
+      ({ matchNum, gameNum, missingId, onlyId }) => {
+        const match = createMatch(gamesWithoutGame1For(missingId));
+
+        const matchPlayers = match.getMatchPlayers(matchNum);
+        expect(matchPlayers).toEqual([onlyId]);
+
+        const [matchInfo] = match.getMatchInfo(matchPlayers, gameNum);
+
+        // score and total are still filled in
+        expect(matchInfo.score).toBeDefined();
+        expect(matchInfo.total).toBeDefined();
+        expect(matchInfo.result).toBeUndefined();
+      },
+    );
+
+    it("has no result when tied players are all from the same side", () => {
+      // John ties Jane in match 0, match 1 is incomplete
+      const games = gamesWithoutGame1For(playerId4).map((game) =>
+        game.player_id === playerId1 && game.game_num === 1
+          ? { ...game, score: 210 }
+          : game,
+      );
+      const match = createMatch(games);
+
+      const matchPlayers = match.getMatchPlayers(4);
+      expect(matchPlayers).toEqual([playerId1, playerId2]);
+
+      const result = match.getMatchInfo(matchPlayers, 2);
+      expect(result.map((info) => info.result)).toEqual([undefined, undefined]);
+    });
+
+    it("checks the sides when the bracket uses squad games 4, 5 and 6", () => {
+      const remap = (games: gameType[]): gameType[] =>
+        games.map((game) => ({ ...game, game_num: game.game_num + 3 }));
+
+      // both finalists known
+      const fullMatch = createMatch(remap(mockGames), [4, 5, 6]);
+      const fullResult = fullMatch.getMatchInfo(fullMatch.getMatchPlayers(6), 6);
+      expect(fullResult.map((info) => info.result)).toEqual(["L", "W"]);
+
+      // only one finalist known
+      const partialMatch = createMatch(
+        remap(gamesWithoutGame1For(playerId4)),
+        [4, 5, 6],
+      );
+      const partialResult = partialMatch.getMatchInfo(
+        partialMatch.getMatchPlayers(6),
+        6,
+      );
+      expect(partialResult.map((info) => info.result)).toEqual([undefined]);
+    });
+  });  
 
   describe("getMatchInfo() - edge cases", () => {
     it("returns an empty array when matchPlayers is empty", () => {
@@ -1839,6 +1923,26 @@ describe("BracketMatch.getMatchInfo()", () => {
         gameScoreMapSpy.mockRestore();
       }
     });
+
+    it("sets results for matches 4-6 in every bracket, whatever the seed order", () => {
+      expect(brktList.brackets).toHaveLength(8);
+      brktList.brackets.forEach((oneBracket) => {
+        const match = oneBracket.match;
+        if (match == null) throw new Error("bracket has no match");
+
+        ([[4, 2], [5, 2], [6, 3]] as const).forEach(([matchNum, gameNum]) => {
+          const info = match.getMatchInfo(match.getMatchPlayers(matchNum), gameNum);
+          expect(info.length).toBeGreaterThanOrEqual(2);
+          expect(info.every((one) => one.result !== undefined)).toBe(true);
+        });
+      });
+    });
+
+    it("has no result for a squad game that is not in the bracket", () => {
+      // bracket uses squad games 1-3
+      const result = bracketMatch?.getMatchInfo([playerId1, playerId2], 4);
+      expect(result?.map((info) => info.result)).toEqual([undefined, undefined]);
+    });    
   });
 
   describe("getMatchInfo() - handicap division (90% of 230)", () => {
@@ -2243,6 +2347,130 @@ describe("BracketMatch.getMatchInfo()", () => {
         },
       ]);
     });
+
+    describe("max score of 300", () => {
+      const getMaxScoreMatch = (
+        games: gameType[],
+        maxScore300: boolean,
+      ): BracketMatch => {
+        const tmntData = makeHdcpTmntData();
+        tmntData.tmnt.max_score_300 = maxScore300;
+        return getHdcpMatch(createHdcpBrktList(games, tmntData));
+      };
+
+      // Terri's full handicap is 35
+      it.each([
+        // maxScore300, score, expected hdcp, expected total
+        [true, 264, 35, 299],  // under 300
+        [true, 265, 35, 300],  // exactly 300, full hdcp
+        [true, 266, 34, 300],  // 1 over, hdcp reduced by 1
+        [true, 300, 0, 300],   // scratch 300, no hdcp
+        [false, 265, 35, 300],
+        [false, 266, 35, 301], // not capped
+        [false, 300, 35, 335], // not capped
+      ])(
+        "maxScore300 %s: score %i gets hdcp %i and total %i",
+        (maxScore300, score, expectedHdcp, expectedTotal) => {
+          const games = cloneDeep(mockGames);
+          setGameScore(games, playerId8, 1, score);
+          const match = getMaxScoreMatch(games, maxScore300);
+
+          expect(match.maxScore300).toBe(maxScore300);
+
+          const [terri] = match.getMatchInfo([playerId8], 1);
+
+          expect(terri.score).toBe(score);
+          expect(terri.hdcp).toBe(expectedHdcp);
+          expect(terri.total).toBe(expectedTotal);
+        },
+      );
+
+      it("does not cap the total when maxScore300 is undefined", () => {
+        const games = cloneDeep(mockGames);
+        setGameScore(games, playerId8, 1, 300);
+        const match = getMaxScoreMatch(games, true);
+
+        const maxScore300Spy = jest
+          .spyOn(BracketMatch.prototype, "maxScore300", "get")
+          .mockReturnValue(undefined);
+
+        try {
+          const [terri] = match.getMatchInfo([playerId8], 1);
+          expect(terri.hdcp).toBe(35);
+          expect(terri.total).toBe(335);
+        } finally {
+          maxScore300Spy.mockRestore();
+        }
+      });
+
+      it("only reduces the handicap for the game that goes over 300", () => {
+        const games = cloneDeep(mockGames);
+        setGameScore(games, playerId8, 1, 300);
+        const match = getMaxScoreMatch(games, true);
+
+        const [game1] = match.getMatchInfo([playerId8], 1);
+        const [game2] = match.getMatchInfo([playerId8], 2);
+
+        expect(game1.hdcp).toBe(0);
+        expect(game1.total).toBe(300);
+        // game 2: 231 + 35 = 266
+        expect(game2.hdcp).toBe(35);
+        expect(game2.total).toBe(266);
+        // the player's own handicap is not changed
+        expect(match.playerMap?.get(playerId8)?.hdcp).toBe(35);
+      });
+
+      it("keeps the full handicap when the score is missing", () => {
+        const game2NoJill = mockGames.filter(
+          (game) => game.game_num === 2 && game.player_id !== playerId4,
+        );
+        const match = getMaxScoreMatch(game2NoJill, true);
+
+        const [jill] = match.getMatchInfo([playerId4], 2);
+
+        expect(jill.score).toBeUndefined();
+        expect(jill.hdcp).toBe(36);
+        expect(jill.total).toBeUndefined();
+      });
+
+      describe("both match 4 players go over 300", () => {
+        // Jane 290 + 18 = 308, Jill 280 + 36 = 316
+        const makeOver300Games = (): gameType[] => {
+          const games = cloneDeep(mockGames);
+          setGameScore(games, playerId2, 2, 290);
+          setGameScore(games, playerId4, 2, 280);
+          return games;
+        };
+
+        it("ties at 300 and advances both players when maxScore300 is true", () => {
+          const match = getMaxScoreMatch(makeOver300Games(), true);
+
+          const result = match.getMatchInfo([playerId2, playerId4], 2);
+
+          expect(result).toMatchObject([
+            { playerId: playerId2, score: 290, hdcp: 10, total: 300, result: "T" },
+            { playerId: playerId4, score: 280, hdcp: 20, total: 300, result: "T" },
+          ]);
+          expect(match.getPlayersForPosition(6, 0)).toEqual([
+            playerId2,
+            playerId4,
+          ]);
+        });
+
+        it("advances only the higher total when maxScore300 is false", () => {
+          const match = getMaxScoreMatch(makeOver300Games(), false);
+
+          const result = match.getMatchInfo([playerId2, playerId4], 2);
+
+          expect(result).toMatchObject([
+            { playerId: playerId2, score: 290, hdcp: 18, total: 308, result: "L" },
+            { playerId: playerId4, score: 280, hdcp: 36, total: 316, result: "W" },
+          ]);
+          expect(match.getPlayersForPosition(6, 0)).toEqual([playerId4]);
+        });
+      });
+    });
+
   });
 
 });

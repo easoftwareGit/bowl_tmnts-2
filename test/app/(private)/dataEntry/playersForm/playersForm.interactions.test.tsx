@@ -36,6 +36,7 @@ import { calcHandicap } from "@/lib/db/helpers";
 import { maxBrackets } from "@/lib/validation/constants";
 import { SquadStage } from "@prisma/client";
 import type { tmntFullDataState } from "@/redux/features/tmntFullData/tmntFullDataSlice";
+import type { BracketList } from "@/components/brackets/bracketListClass";
 
 // ---------------------------------------------------------------------------
 // module mocks
@@ -392,6 +393,46 @@ const twoEventTmnt: tmntFullType = {
   ],
 };
 
+// bracket lists by bracket id, same as allBrktsList in the edit players page
+type AllBrktsList = Record<string, BracketList>;
+
+// a new allBrktsList record, like the one the page builds each time rows change.
+// extractData is mocked, so the lists only need to be recognizable objects
+const makeAllBrktsList = (oneByeCount = 0): AllBrktsList =>
+  Object.fromEntries(
+    mockTmntFullData.brkts.map((brkt) => [
+      brkt.id,
+      {
+        brktId: brkt.id,
+        fullCount: 1,
+        oneByeCount,
+        byePlayer: { id: "bye_from_prop" },
+      } as unknown as BracketList,
+    ]),
+  );
+
+// a tournament can have no brackets
+const noBrktsTmnt: tmntFullType = {
+  ...mockTmntFullData,
+  brkts: [],
+  brktEntries: [],
+  oneBrkts: [],
+  brktSeeds: [],
+};
+
+// a tournament can also have no pots or no eliminators
+const noPotsTmnt: tmntFullType = { ...mockTmntFullData, pots: [], potEntries: [] };
+const noElimsTmnt: tmntFullType = { ...mockTmntFullData, elims: [], elimEntries: [] };
+
+// divisions only
+const divsOnlyTmnt: tmntFullType = {
+  ...noBrktsTmnt,
+  pots: [],
+  potEntries: [],
+  elims: [],
+  elimEntries: [],
+};
+
 const makeStore = (bowls: bowlType[] = [], tmntFullData: tmntFullType = mockTmntFullData) => {
   const tmntFullDataPreloaded: tmntFullDataState = {
     tmntFullData,
@@ -420,6 +461,8 @@ const makeStore = (bowls: bowlType[] = [], tmntFullData: tmntFullType = mockTmnt
 
 const renderForm = (opts?: {
   rows?: playerEntryRow[];
+  // undefined: a default record is passed; null: the prop is not passed
+  allBrktsList?: AllBrktsList | null;
   enableEditing?: boolean;
   onNavigateAfterSave?: () => void;
   onSaved?: (savedRows: playerEntryRow[]) => void;
@@ -434,19 +477,45 @@ const renderForm = (opts?: {
     return rowsState;
   });
 
-  render(
+  const formWith = (allBrktsList: AllBrktsList | undefined) => (
     <Provider store={store}>
       <PlayersEntryForm
         rows={rowsState}
         setRows={setRows}
+        allBrktsList={allBrktsList}
         enableEditing={opts?.enableEditing}
         onNavigateAfterSave={opts?.onNavigateAfterSave}
         onSaved={opts?.onSaved}
       />
-    </Provider>,
+    </Provider>
   );
 
-  return { store, setRows, getRowsState: () => rowsState };
+  const allBrktsList =
+    opts?.allBrktsList === null
+      ? undefined
+      : (opts?.allBrktsList ?? makeAllBrktsList());
+
+  const { rerender } = render(formWith(allBrktsList));
+
+  // what the page does after setRows: rerender with the current rows and
+  // a new allBrktsList. returns the new record
+  const updateAllBrktsList = async (): Promise<AllBrktsList> => {
+    const updated = makeAllBrktsList();
+    rerender(formWith(updated)); // rerender is already wrapped in act
+    // let a pending Save finish (the save is async)
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return updated;
+  };
+  
+  return {
+    store,
+    setRows,
+    getRowsState: () => rowsState,
+    allBrktsList,
+    updateAllBrktsList,
+  };
 };
 
 const seedHappyPathExtracts = () => {
@@ -1211,14 +1280,14 @@ describe("PlayersEntryForm - interactions", () => {
     });
 
     it("passes the league night tournament to the extract on save", async () => {
-      renderForm({ tmntFullData: leagueNightTmnt });
+      const { allBrktsList } = renderForm({ tmntFullData: leagueNightTmnt });
 
       await callToolbarClick("playersGrid_save");
 
       expect(mockExtractDataFromRows).toHaveBeenCalledWith(
         expect.any(Array),
         leagueNightTmnt,
-        [],
+        allBrktsList,
       );
     });
   });
@@ -1256,17 +1325,121 @@ describe("PlayersEntryForm - interactions", () => {
       expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
     });
 
-    it("saves and navigates after a pending Save when the row save completes", async () => {
-      const onNavigateAfterSave = jest.fn();
-      renderForm({ onNavigateAfterSave });
-      gridMock.isEdit = true;
+    // Save while editing a row: the save waits until the page has recalculated
+    // allBrktsList for the committed row
+    describe("pending Save (Save clicked while editing)", () => {
 
-      await callToolbarClick("playersGrid_save");
-      await callActionComplete({ requestType: "save" });
+      it("does not save until allBrktsList is updated", async () => {
+        const onNavigateAfterSave = jest.fn();
+        renderForm({ onNavigateAfterSave });
+        gridMock.isEdit = true;
 
-      await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
-      expect(onNavigateAfterSave).toHaveBeenCalledTimes(1);
-      expect(mockPush).toHaveBeenCalledWith(runTmntUrl);
+        await callToolbarClick("playersGrid_save");
+        await callActionComplete({ requestType: "save" });
+
+        expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+        expect(onNavigateAfterSave).not.toHaveBeenCalled();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+
+      it("saves and navigates when allBrktsList is updated", async () => {
+        const onNavigateAfterSave = jest.fn();
+        const { updateAllBrktsList } = renderForm({ onNavigateAfterSave });
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_save");
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1);
+        const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+        expect(tmntToSave.stage.stage).toBe(SquadStage.ENTRIES);
+        expect(onNavigateAfterSave).toHaveBeenCalledTimes(1);
+        expect(mockPush).toHaveBeenCalledWith(runTmntUrl);
+      });
+
+      it("saves the committed rows with the updated allBrktsList", async () => {
+        const { setRows, allBrktsList, updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_save");
+        await callActionComplete({ requestType: "save" });
+        const updated = await updateAllBrktsList();
+
+        const [savedRows, , savedBrkts] = mockExtractDataFromRows.mock.calls[0];
+        // toBe: the same rows sent to the page, and the new record, not the old one
+        expect(savedRows).toBe(setRows.mock.calls[0][0]);
+        expect(savedBrkts).toBe(updated);
+        expect(savedBrkts).not.toBe(allBrktsList);
+      });
+
+      it("saves only once when allBrktsList changes again", async () => {
+        const { updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_save");
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not save when allBrktsList changes after Commit Row", async () => {
+        const { updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_commit_row");
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+
+      // a Save that did not finish must not run after a later row commit
+      it.each<[string, Record<string, unknown>]>([
+        ["first name", { first_name: "", last_name: "Smith" }],
+        ["last name", { first_name: "John", last_name: "" }],
+      ])("forgets the pending Save when the %s is blank", async (_label, names) => {
+        const { updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_save");
+        callActionBegin({ requestType: "save", data: { ...names }, cancel: false });
+        // the user fixes the name, and the row is committed (Enter key)
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+        expect(mockPush).not.toHaveBeenCalled();
+      });
+
+      it("forgets the pending Save when the row edit is cancelled", async () => {
+        const { updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        await callToolbarClick("playersGrid_save");
+        await callActionComplete({ requestType: "cancel" });
+        // a later row edit is committed
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+      });
+
+      it("forgets the pending Save when the grid's validation stops it and Commit Row is clicked", async () => {
+        const { updateAllBrktsList } = renderForm();
+        gridMock.isEdit = true;
+
+        // validation fails: endEdit is called, but no actionBegin or actionComplete
+        await callToolbarClick("playersGrid_save");
+        await callToolbarClick("playersGrid_commit_row");
+        await callActionComplete({ requestType: "save" });
+        await updateAllBrktsList();
+
+        expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+      });
     });
 
     it("saves and stays on the page when Save is clicked while not editing", async () => {
@@ -1279,17 +1452,22 @@ describe("PlayersEntryForm - interactions", () => {
       const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
 
       expect(tmntToSave.stage.stage).toBe(SquadStage.ENTRIES);
-      expect(mockExtractFullBrktsData).toHaveBeenCalledWith([]);
+      // no randomized brackets to save
+      expect(mockExtractFullBrktsData).toHaveBeenCalledWith({});
       expect(mockPush).not.toHaveBeenCalled();
     });
 
     it("builds the saved tournament from the extracted data", async () => {
-      renderForm();
+      const { allBrktsList } = renderForm();
 
       await callToolbarClick("playersGrid_save");
 
       const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
-      expect(mockExtractDataFromRows).toHaveBeenCalledWith(expect.any(Array), mockTmntFullData, []);
+      expect(mockExtractDataFromRows).toHaveBeenCalledWith(
+        expect.any(Array),
+        mockTmntFullData,
+        allBrktsList,
+      );
       expect(tmntToSave).toMatchObject({
         tmnt: mockTmntFullData.tmnt,
         players: mockTmntFullData.players,
@@ -1301,6 +1479,36 @@ describe("PlayersEntryForm - interactions", () => {
         oneBrkts: mockTmntFullData.oneBrkts,
         brktSeeds: mockTmntFullData.brktSeeds,
       });
+    });
+
+    it("extracts the entries with the allBrktsList prop", async () => {
+      const { allBrktsList } = renderForm();
+
+      await callToolbarClick("playersGrid_save");
+
+      expect(mockExtractDataFromRows.mock.calls[0][2]).toBe(allBrktsList);
+    });
+
+    it("extracts the entries with an empty record when allBrktsList is not passed", async () => {
+      renderForm({ allBrktsList: null });
+
+      await callToolbarClick("playersGrid_save");
+
+      expect(mockExtractDataFromRows).toHaveBeenCalledWith(
+        expect.any(Array),
+        mockTmntFullData,
+        {},
+      );
+      expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not add a bye player for a plain Save, even when allBrktsList has byes", async () => {
+      renderForm({ allBrktsList: makeAllBrktsList(1) });
+
+      await callToolbarClick("playersGrid_save");
+
+      const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+      expect(tmntToSave.players).toHaveLength(mockTmntFullData.players.length);
     });
 
     it("accepts toolbar ids without the grid prefix", async () => {
@@ -1474,6 +1682,26 @@ describe("PlayersEntryForm - interactions", () => {
       expect(mockPush).toHaveBeenCalledWith(runTmntUrl);
     });
 
+    it("saves the randomized bracket lists, not the allBrktsList prop", async () => {
+      const { allBrktsList } = renderForm();
+
+      await callToolbarClick("playersGrid_validate");
+      await clickConfirm("yes");
+
+      const entriesBrkts = mockExtractDataFromRows.mock.calls[0][2] as AllBrktsList;
+      const brktIds = mockTmntFullData.brkts.map((brkt) => brkt.id);
+
+      // one randomized list per bracket, by bracket id
+      expect(Object.keys(entriesBrkts).sort()).toEqual([...brktIds].sort());
+      brktIds.forEach((brktId) => {
+        expect(entriesBrkts[brktId].brktId).toBe(brktId);
+        expect(entriesBrkts[brktId]).not.toBe(allBrktsList![brktId]);
+      });
+      // entries, money and saved brackets all use the same lists
+      expect(mockExtractFullBrktsData).toHaveBeenCalledTimes(1);
+      expect(mockExtractFullBrktsData.mock.calls[0]).toEqual([entriesBrkts]);
+    });
+
     it("adds the bye player when a bracket needs one", async () => {
       mockOneByeCount = 1;
       renderForm();
@@ -1482,9 +1710,9 @@ describe("PlayersEntryForm - interactions", () => {
       await clickConfirm("yes");
 
       await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
-      const brktLists = mockExtractFullBrktsData.mock.calls[0][0] as { byePlayer: { id: string } }[];
+      const savedBrkts = mockExtractFullBrktsData.mock.calls[0][0] as AllBrktsList;
       const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
-      const byeId = brktLists[0].byePlayer.id;
+      const byeId = Object.values(savedBrkts)[0].byePlayer.id;
 
       expect(tmntToSave.players.filter((p) => p.id === byeId)).toHaveLength(1);
     });
@@ -1499,6 +1727,91 @@ describe("PlayersEntryForm - interactions", () => {
       const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
       expect(tmntToSave.players).toHaveLength(mockTmntFullData.players.length);
     });
+  });
+
+  // Validate & Save has no bracket lists to randomize, but must still move the
+  // tournament to the SCORES stage, so players cannot be edited
+  describe("tournament with no brackets", () => {
+
+    it("saves at the SCORES stage and navigates for Validate & Save", async () => {
+      const onNavigateAfterSave = jest.fn();
+      renderForm({ tmntFullData: noBrktsTmnt, allBrktsList: {}, onNavigateAfterSave });
+
+      await callToolbarClick("playersGrid_validate");
+      await clickConfirm("yes");
+
+      await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
+      const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+
+      expect(tmntToSave.stage.stage).toBe(SquadStage.SCORES);
+      expect(onNavigateAfterSave).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith(runTmntUrl);
+      expect(screen.queryByRole("dialog", { name: "error-modal" })).not.toBeInTheDocument();
+    });
+
+    it("extracts with empty bracket records and adds no bye player for Validate & Save", async () => {
+      renderForm({ tmntFullData: noBrktsTmnt, allBrktsList: {} });
+
+      await callToolbarClick("playersGrid_validate");
+      await clickConfirm("yes");
+
+      await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
+      const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+
+      expect(mockExtractDataFromRows).toHaveBeenCalledWith(expect.any(Array), noBrktsTmnt, {});
+      expect(mockExtractFullBrktsData).toHaveBeenCalledWith({});
+      expect(tmntToSave.players).toHaveLength(noBrktsTmnt.players.length);
+    });
+
+    it("stays at the ENTRIES stage for a plain Save", async () => {
+      renderForm({ tmntFullData: noBrktsTmnt, allBrktsList: {} });
+
+      await callToolbarClick("playersGrid_save");
+
+      const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+      expect(tmntToSave.stage.stage).toBe(SquadStage.ENTRIES);
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+  });
+
+  // pots, brackets and eliminators are all optional
+  describe("tournament with no pots, brackets or eliminators", () => {
+
+    const optionalTmnts: [string, tmntFullType][] = [
+      ["no pots", noPotsTmnt],
+      ["no eliminators", noElimsTmnt],
+      ["no pots, brackets or eliminators", divsOnlyTmnt],
+    ];
+
+    it.each(optionalTmnts)(
+      "Validate & Save saves at the SCORES stage and navigates with %s",
+      async (_label, tmntFullData) => {
+        renderForm({ tmntFullData });
+
+        await callToolbarClick("playersGrid_validate");
+        await clickConfirm("yes");
+
+        await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
+        const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+
+        expect(tmntToSave.stage.stage).toBe(SquadStage.SCORES);
+        expect(mockPush).toHaveBeenCalledWith(runTmntUrl);
+        expect(screen.queryByRole("dialog", { name: "error-modal" })).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(optionalTmnts)(
+      "Save stays at the ENTRIES stage with %s",
+      async (_label, tmntFullData) => {
+        renderForm({ tmntFullData });
+
+        await callToolbarClick("playersGrid_save");
+
+        const tmntToSave = mockSaveTmntEntriesData.mock.calls[0][0] as tmntFullType;
+        expect(tmntToSave.stage.stage).toBe(SquadStage.ENTRIES);
+        expect(mockPush).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("save errors", () => {
@@ -1529,11 +1842,12 @@ describe("PlayersEntryForm - interactions", () => {
     });
 
     it("does not navigate when a pending Save fails", async () => {
-      renderForm();
+      const { updateAllBrktsList } = renderForm();
       gridMock.isEdit = true;
 
       await callToolbarClick("playersGrid_save");
       await callActionComplete({ requestType: "save" });
+      await updateAllBrktsList();
 
       await waitFor(() => expect(mockSaveTmntEntriesData).toHaveBeenCalledTimes(1));
       expect(mockPush).not.toHaveBeenCalled();

@@ -1,4 +1,10 @@
-import { validateFullTmnt, exportedForTesting } from "@/lib/validation/tmnts/full/validate";
+// test/lib/valildation/validate_tmntFullData.test.tsx
+// tests for src/lib/validation/tmnts/full/validate.ts
+import {
+  validateFullTmnt,
+  sanitizeFullTmnt,
+  exportedForTesting,
+} from "@/lib/validation/tmnts/full/validate";
 import { mockTmntFullData, mockByePlayer } from "../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { ErrorCode } from "@/lib/enums/enums";
 import { cloneDeep } from "lodash";
@@ -15,6 +21,7 @@ const {
   getElimEntriesError,
   getElimsError,
   getLanesError,
+  getMoneysError,
   getOneBrktsError,
   getPlayersError,
   getPotsError,
@@ -22,6 +29,14 @@ const {
   getSquadsError,
   getStageError,
  } = exportedForTesting;
+
+// valid id formats that are not in mockTmntFullData
+const noEventId = "evt_99999999999999999999999999999999";
+const noDivId = "div_99999999999999999999999999999999";
+const noSquadId = "sqd_99999999999999999999999999999999";
+const noPotId = "pot_99999999999999999999999999999999";
+const noBrktId = "brk_99999999999999999999999999999999";
+const noElimId = "elm_99999999999999999999999999999999";
 
 describe("validate tmntFullData", () => { 
 
@@ -615,6 +630,225 @@ describe("validate tmntFullData", () => {
     });
   });
 
+  describe("getMoneysError", () => {
+    // last row, so the error index is not always 0
+    const lastIdx = mockTmntFullData.moneys.length - 1;
+
+    // sets the last money row to point at one parent (pot, brkt or elim)
+    const withLastMoneyParent = (
+      key: "pot_id" | "brkt_id" | "elim_id",
+      value: string,
+    ) => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx] = {
+        ...tmnt.moneys[lastIdx],
+        pot_id: null,
+        brkt_id: null,
+        elim_id: null,
+        [key]: value,
+      };
+      return tmnt;
+    };
+
+    it("mock data has moneys to test", () => {
+      expect(mockTmntFullData.moneys.length).toBeGreaterThan(0);
+    });
+
+    it("returns NONE for valid moneys and sanitizes in-place", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.NONE);
+      expect(err.errorTable).toBe("");
+      expect(tmnt.moneys).toEqual(mockTmntFullData.moneys);
+    });
+
+    it("returns NONE when moneys is [] (ok to have 0 moneys)", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys = [];
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.NONE);
+    });
+
+    it("returns NONE when moneys is [] and parents are empty", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys = [];
+      tmnt.divs = [];
+      tmnt.squads = [];
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.NONE);
+    });
+
+    it.each([null, undefined, "test"])(
+      "returns MISSING_DATA when moneys is %p",
+      (value) => {
+        const tmnt = cloneDeep(mockTmntFullData) as any;
+        tmnt.moneys = value;
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+        expect(err.errorTable).toBe("moneys");
+        expect(err.message).toBe("no moneys data");
+      },
+    );
+
+    it.each(["events", "divs", "squads"] as const)(
+      "returns MISSING_DATA when moneys exist but %s is []",
+      (key) => {
+        const tmnt = cloneDeep(mockTmntFullData);
+        tmnt[key] = [];
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+        expect(err.errorTable).toBe("moneys");
+        expect(err.message).toBe("no moneys parent data");
+      },
+    );
+
+    it.each(["events", "divs", "squads", "pots", "brkts", "elims"] as const)(
+      "returns MISSING_DATA when %s is not an array",
+      (key) => {
+        const tmnt = cloneDeep(mockTmntFullData) as any;
+        tmnt[key] = null;
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+        expect(err.errorTable).toBe("moneys");
+        expect(err.message).toBe("no moneys parent data");
+      },
+    );
+
+    it.each(["pots", "brkts", "elims"] as const)(
+      "returns NONE when %s is [] and no money row points to it",
+      (key) => {
+        const tmnt = cloneDeep(mockTmntFullData);
+        tmnt.moneys = tmnt.moneys.map((m) => ({
+          ...m,
+          pot_id: null,
+          brkt_id: null,
+          elim_id: null,
+        }));
+        tmnt[key] = [];
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.NONE);
+      },
+    );
+
+    it("returns INVALID_DATA when a money id is invalid", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].id = "test";
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
+      expect(err.errorTable).toBe("moneys");
+      expect(err.errorIndex).toBe(lastIdx);
+      expect(err.message).toBe(`moneys has invalid data at index ${lastIdx}`);
+    });
+
+    it("returns INVALID_DATA when a money amount is invalid", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].amount = -1;
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
+      expect(err.errorIndex).toBe(lastIdx);
+    });
+
+    it("returns MISSING_DATA when a money category is invalid (sanitized to blank)", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].category = "BAD" as any;
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+      expect(err.errorTable).toBe("moneys");
+      expect(err.errorIndex).toBe(lastIdx);
+      expect(err.message).toBe(`moneys has missing data at index ${lastIdx}`);
+    });
+
+    it("returns MISSING_DATA when a money flow is invalid (sanitized to blank)", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].flow = "BAD" as any;
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+      expect(err.errorIndex).toBe(lastIdx);
+    });
+
+    it("returns the index of the first bad row, not a later row with a bad id", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[0].amount = -1;
+      tmnt.moneys[lastIdx].id = "test";
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
+      expect(err.errorIndex).toBe(0);
+    });
+
+    it("returns INVALID_DATA when a money row has both pot_id and brkt_id", () => {
+      const tmnt = withLastMoneyParent("pot_id", mockTmntFullData.pots[0].id);
+      tmnt.moneys[lastIdx].brkt_id = mockTmntFullData.brkts[0].id;
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
+      expect(err.errorIndex).toBe(lastIdx);
+    });
+
+    it.each([
+      ["event_id", noEventId, "event"],
+      ["div_id", noDivId, "div"],
+      ["squad_id", noSquadId, "squad"],
+    ] as const)(
+      "returns MISSING_DATA when a money %s has no parent",
+      (key, value, parent) => {
+        const tmnt = cloneDeep(mockTmntFullData);
+        tmnt.moneys[lastIdx][key] = value;
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+        expect(err.errorTable).toBe("moneys");
+        expect(err.errorIndex).toBe(lastIdx);
+        expect(err.message).toBe(
+          `moneys has no parent ${parent} at index ${lastIdx}`,
+        );
+      },
+    );
+
+    it.each([
+      ["pot_id", () => mockTmntFullData.pots[0].id],
+      ["brkt_id", () => mockTmntFullData.brkts[0].id],
+      ["elim_id", () => mockTmntFullData.elims[0].id],
+    ] as const)("returns NONE when a money %s has a parent", (key, getId) => {
+      const tmnt = withLastMoneyParent(key, getId());
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.NONE);
+      expect(tmnt.moneys[lastIdx][key]).toBe(getId());
+    });
+
+    it.each([
+      ["pot_id", noPotId, "pot"],
+      ["brkt_id", noBrktId, "brkt"],
+      ["elim_id", noElimId, "elim"],
+    ] as const)(
+      "returns MISSING_DATA when a money %s has no parent",
+      (key, value, parent) => {
+        const tmnt = withLastMoneyParent(key, value);
+        const err = getMoneysError(tmnt);
+        expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+        expect(err.errorTable).toBe("moneys");
+        expect(err.errorIndex).toBe(lastIdx);
+        expect(err.message).toBe(
+          `moneys has no parent ${parent} at index ${lastIdx}`,
+        );
+      },
+    );
+
+    it("does not replace moneys when there is an error", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].amount = "85.000" as any;
+      tmnt.moneys[lastIdx].event_id = noEventId;
+      const before = cloneDeep(tmnt.moneys);
+      getMoneysError(tmnt);
+      expect(tmnt.moneys).toEqual(before);
+    });
+
+    it("replaces moneys with the sanitized moneys when there is no error", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[lastIdx].amount = "85.000" as any;
+      const err = getMoneysError(tmnt);
+      expect(err.errorCode).toBe(ErrorCode.NONE);
+      expect(tmnt.moneys[lastIdx].amount).toBe(85);
+    });
+  });
+
   describe("getPotsError", () => {
     it("returns NONE for valid pots and sanitizes in-place", () => {
       const tmnt = cloneDeep(mockTmntFullData);
@@ -772,9 +1006,37 @@ describe("validate tmntFullData", () => {
     });
   });
 
+  describe("sanitizeFullTmnt", () => {
+    it("keeps valid moneys", () => {
+      const result = sanitizeFullTmnt(cloneDeep(mockTmntFullData));
+      expect(result.moneys).toEqual(mockTmntFullData.moneys);
+    });
+
+    it("sanitizes moneys", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[0].amount = "85.000" as any;
+      tmnt.moneys[0].category = "BAD" as any;
+      tmnt.moneys[0].flow = "BAD" as any;
+      const result = sanitizeFullTmnt(tmnt);
+      expect(result.moneys[0].amount).toBe(85);
+      expect(result.moneys[0].category).toBeNull();
+      expect(result.moneys[0].flow).toBeNull();
+    });
+
+    it("does not change the tmntFullData passed in", () => {
+      const tmnt = cloneDeep(mockTmntFullData);
+      tmnt.moneys[0].amount = "85.000" as any;
+      const before = cloneDeep(tmnt);
+      sanitizeFullTmnt(tmnt);
+      expect(tmnt).toEqual(before);
+    });
+  });
+
   describe('validateFullTmnt', () => {    
     it("returns no error when all data is valid", () => {
-      const err = validateFullTmnt(mockTmntFullData);
+      // validateFullTmnt replaces arrays with sanitized arrays, so use a copy
+      const tmnt = cloneDeep(mockTmntFullData);
+      const err = validateFullTmnt(tmnt);
       expect(err.errorCode).toBe(ErrorCode.NONE);
     });
     it('returns no error when bye players in brkts', () => { 
@@ -847,7 +1109,34 @@ describe("validate tmntFullData", () => {
       expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
       expect(err.errorTable).toBe("lanes");
     });
-    it('returns error when oneBrkts are invalid', () => {
+    it('returns error when moneys are invalid', () => {
+      const badTmnt = cloneDeep(mockTmntFullData)
+      badTmnt.moneys[0].id = 'test'
+      const err = validateFullTmnt(badTmnt);
+      expect(err.errorCode).toBe(ErrorCode.INVALID_DATA);
+      expect(err.errorTable).toBe("moneys");
+    });
+    it('returns error when a money row has no parent pot', () => {
+      const badTmnt = cloneDeep(mockTmntFullData)
+      badTmnt.moneys[0] = {
+        ...badTmnt.moneys[0],
+        pot_id: noPotId,
+        brkt_id: null,
+        elim_id: null,
+      };
+      const err = validateFullTmnt(badTmnt);
+      expect(err.errorCode).toBe(ErrorCode.MISSING_DATA);
+      expect(err.errorTable).toBe("moneys");
+      expect(err.message).toBe("moneys has no parent pot at index 0");
+    });
+    it('returns pots error before moneys error (moneys checked after pots)', () => {
+      const badTmnt = cloneDeep(mockTmntFullData)
+      badTmnt.pots[0].id = 'test'
+      badTmnt.moneys[0].id = 'test'
+      const err = validateFullTmnt(badTmnt);
+      expect(err.errorTable).toBe("pots");
+    });
+    it("returns error when oneBrkts are invalid", () => {
       const badTmnt = cloneDeep(mockTmntFullData)
       badTmnt.oneBrkts[0].id = 'test'
       const err = validateFullTmnt(badTmnt);

@@ -431,13 +431,14 @@ describe("PlayerDivBrkts", () => {
       });
     });
 
-    it("player 1's entry in the first bracket is for 10 brackets, with 2 refunds and a $50 fee", () => {
+    it("player 1's entry in the first bracket is for 10 brackets, with 1 refund and a $50 fee", () => {
       const entry = mockTmntFullData.brktEntries.find(
         (e) => e.player_id === pid(1) && e.brkt_id === brktId1
       );
 
       expect(entry?.num_brackets).toBe(10);
-      expect(entry?.num_refunds).toBe(2);
+      // 66 entries make 9 brackets, so 1 of player 1's 10 entries is refunded
+      expect(entry?.num_refunds).toBe(1);
       expect(entry?.fee).toBe("50");
     });
 
@@ -2381,10 +2382,14 @@ describe("PlayerDivBrkts", () => {
     });
 
     describe("refunds", () => {
-      // player 1 is in all 8 brackets of the first list, and paid for 10
+      // player 1 is in every bracket of the first list, and paid for 10. The
+      // number of refunds comes from the mock entry
       const entry = mockTmntFullData.brktEntries.find(
         (e) => e.player_id === pid(1) && e.brkt_id === brktId1
       );
+      const numRefunds = entry?.num_refunds ?? 0;
+      const refundLabel = numRefunds === 1 ? "refund" : "refunds";
+      const refundAmount = 5 * numRefunds;
 
       it("shows player 1's unused entries and refunds from the mock entry", () => {
         const list = buildRealList();
@@ -2392,23 +2397,23 @@ describe("PlayerDivBrkts", () => {
         const earnings = earningsFor(list, pid(1));
         renderProps({ playerId: pid(1), data: mockTmntFullData, list });
 
+        expect(inCount).toBe(list.brackets.length);
         expect(screen.getByText(entriesText(inCount, 5))).toBeInTheDocument();
-        expect(screen.getByText(unusedText(2, 5))).toBeInTheDocument();
+        expect(screen.getByText(unusedText(numRefunds, 5))).toBeInTheDocument();
         expect(
-          screen.getByText(totalPaidText(5 * inCount + 10))
+          screen.getByText(totalPaidText(5 * inCount + refundAmount))
         ).toBeInTheDocument();
         expect(screen.getByText(`Earnings: ${fmt(earnings)}`)).toBeInTheDocument();
-        expect(screen.getByText(refundsText(2, "refunds", 5))).toBeInTheDocument();
         expect(
-          screen.getByText(totalReturnedText(earnings + 10))
+          screen.getByText(refundsText(numRefunds, refundLabel, 5))
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(totalReturnedText(earnings + refundAmount))
         ).toBeInTheDocument();
       });
 
-      it("the total paid equals the fee on player 1's entry: the brackets played plus the unused ones", () => {
-        const list = buildRealList();
-        const inCount = list.playerBracketIdsSorted(pid(1)).length;
-
-        expect(5 * (inCount + 2)).toBe(Number(entry?.fee));
+      it("the fee on player 1's entry is the bracket fee times the brackets entered", () => {
+        expect(Number(entry?.fee)).toBe(Number(brkt.fee) * (entry?.num_brackets ?? 0));
       });
 
       it("shows no refund lines for player 8, who has no refunds", () => {

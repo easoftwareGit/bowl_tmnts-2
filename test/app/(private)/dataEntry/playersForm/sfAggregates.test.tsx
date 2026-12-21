@@ -15,12 +15,18 @@ import {
   mockTmntFullData,
   brktId1,
   brktId2,
+  brktId3,
+  brktId4,
   divId1,
   divId2,
   elimId1,
   elimId2,
+  elimId3,
+  elimId4,
   potId1,
   potId2,
+  potId3,
+  potId4,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // ---------------------------------------------------------------------------
@@ -28,6 +34,11 @@ import {
 // ---------------------------------------------------------------------------
 
 const { divs, pots, brkts, elims } = mockTmntFullData;
+
+// ids in mockTmntFullData, in sort order
+const potIds = [potId1, potId2, potId3, potId4];
+const brktIds = [brktId1, brktId2, brktId3, brktId4];
+const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
 const buildAll = () => createAggregates(divs, pots, brkts, elims);
 
@@ -105,30 +116,32 @@ describe("createAggregates", () => {
     it("creates one currency sum per pot fee", () => {
       const aggregates = createAggregates([], pots, [], []);
 
-      expect(aggregates.slice(2)).toEqual([
-        expect.objectContaining({ field: entryFeeColName(potId1), type: "Sum", format: "C2" }),
-        expect.objectContaining({ field: entryFeeColName(potId2), type: "Sum", format: "C2" }),
-      ]);
+      expect(aggregates.slice(2)).toEqual(
+        potIds.map((id) =>
+          expect.objectContaining({ field: entryFeeColName(id), type: "Sum", format: "C2" }),
+        ),
+      );
     });
 
     it("creates a count sum and a currency sum for each bracket, count first", () => {
       const aggregates = createAggregates([], [], brkts, []);
 
-      expect(aggregates.slice(2)).toEqual([
-        expect.objectContaining({ field: entryNumBrktsColName(brktId1), type: "Sum", format: "N0" }),
-        expect.objectContaining({ field: entryFeeColName(brktId1), type: "Sum", format: "C2" }),
-        expect.objectContaining({ field: entryNumBrktsColName(brktId2), type: "Sum", format: "N0" }),
-        expect.objectContaining({ field: entryFeeColName(brktId2), type: "Sum", format: "C2" }),
-      ]);
+      expect(aggregates.slice(2)).toEqual(
+        brktIds.flatMap((id) => [
+          expect.objectContaining({ field: entryNumBrktsColName(id), type: "Sum", format: "N0" }),
+          expect.objectContaining({ field: entryFeeColName(id), type: "Sum", format: "C2" }),
+        ]),
+      );
     });
 
     it("creates one currency sum per eliminator fee", () => {
       const aggregates = createAggregates([], [], [], elims);
 
-      expect(aggregates.slice(2)).toEqual([
-        expect.objectContaining({ field: entryFeeColName(elimId1), type: "Sum", format: "C2" }),
-        expect.objectContaining({ field: entryFeeColName(elimId2), type: "Sum", format: "C2" }),
-      ]);
+      expect(aggregates.slice(2)).toEqual(
+        elimIds.map((id) =>
+          expect.objectContaining({ field: entryFeeColName(id), type: "Sum", format: "C2" }),
+        ),
+      );
     });
 
     it("returns aggregates in the expected order", () => {
@@ -139,12 +152,20 @@ describe("createAggregates", () => {
         entryFeeColName(divId2),
         entryFeeColName(potId1),
         entryFeeColName(potId2),
+        entryFeeColName(potId3),
+        entryFeeColName(potId4),
         entryNumBrktsColName(brktId1),
         entryFeeColName(brktId1),
         entryNumBrktsColName(brktId2),
         entryFeeColName(brktId2),
+        entryNumBrktsColName(brktId3),
+        entryFeeColName(brktId3),
+        entryNumBrktsColName(brktId4),
+        entryFeeColName(brktId4),
         entryFeeColName(elimId1),
         entryFeeColName(elimId2),
+        entryFeeColName(elimId3),
+        entryFeeColName(elimId4),
       ]);
     });
 
@@ -174,7 +195,8 @@ describe("createAggregates", () => {
     it("is used by every Sum aggregate", () => {
       const footers = new Set(sumAggregates().map((a) => a.footerTemplate));
 
-      expect(sumAggregates()).toHaveLength(11);
+      // feeTotal 1 + divs 2 + pots 4 + brkts 4 x 2 (count and fee) + elims 4
+      expect(sumAggregates()).toHaveLength(19);
       expect(footers.size).toBe(1);
     });
 

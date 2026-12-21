@@ -12,6 +12,7 @@ export const mockUpcoming: tmntType[] = [
     end_date_err: "",
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     bowl_id_err: "",
+    max_score_300: false,
     bowl: {
       bowl_name: "Earl Anthony's Dublin Bowl",
       city: "Dublin",
@@ -30,6 +31,7 @@ export const mockUpcoming: tmntType[] = [
     end_date_err: "",
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     bowl_id_err: "",
+    max_score_300: true,
     bowl: {
       bowl_name: "Earl Anthony's Dublin Bowl",
       city: "Dublin",

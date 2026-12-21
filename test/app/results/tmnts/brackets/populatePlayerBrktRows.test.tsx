@@ -14,6 +14,8 @@ import {
   mockGames,
   brktId1,
   brktId2,
+  brktId3,
+  brktId4,
   divId1,
   divId2,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -104,10 +106,14 @@ const listIn = (record: brktListRecord, id: string): BracketList => {
 /********************************************/
 /* fixtures built from mockTmntFullData     */
 /********************************************/
-const { players, brkts } = mockTmntFullData;
+const { players, brkts, brktEntries } = mockTmntFullData;
 const NUM_GAMES = 6;
 
-// player number (1-8) -> player from the mock
+// the mock players with a bracket entry: players 1-8. Players 9 and 10 are
+// not entered in any bracket, so a real bracket list never has them
+const brktPlayerIds = [...new Set(brktEntries.map((e) => e.player_id))];
+
+// player number (1-10) -> player from the mock
 const player = (n: number) => getAt(players, n - 1);
 const pid = (n: number) => player(n).id;
 const order = (...nums: number[]) => nums.map(pid);
@@ -157,7 +163,13 @@ const makeResult = (
   return result as unknown as tmntGameResult;
 };
 
+// every player's scratch result
 const allResults = players.map((_, i) => makeResult(i + 1));
+// every player's scratch result, then every player's handicap result
+const bothDivResults = [
+  ...allResults,
+  ...players.map((_, i) => makeResult(i + 1, divId2)),
+];
 
 // rows come back typed; the tests read them as plain records
 const run = (results: tmntGameResult[], record: brktListRecord): Row[] =>
@@ -241,14 +253,32 @@ describe("populatePlayerBrktRows", () => {
   });
 
   describe("fixture sanity check", () => {
-    it("mock tournament has two brackets and eight players", () => {
-      expect(brkts).toHaveLength(2);
-      expect(players).toHaveLength(8);
+    it("mock tournament has four brackets and ten players", () => {
+      expect(brkts.map((b) => b.id)).toEqual([brktId1, brktId2, brktId3, brktId4]);
+      expect(players).toHaveLength(10);
     });
 
-    it("both mock brackets are in the first division, which is not the second", () => {
-      expect(getAt(brkts, 0).div_id).toBe(divId1);
-      expect(getAt(brkts, 1).div_id).toBe(divId1);
+    it.each([brktId1, brktId2, brktId3, brktId4])(
+      "players 1-8 are entered in bracket %s",
+      (id) => {
+        const entered = brktEntries
+          .filter((e) => e.brkt_id === id)
+          .map((e) => e.player_id);
+
+        expect(entered.sort()).toEqual(order(1, 2, 3, 4, 5, 6, 7, 8).sort());
+      }
+    );
+
+    it("only players 1-8 are entered in the brackets", () => {
+      expect([...brktPlayerIds].sort()).toEqual(
+        order(1, 2, 3, 4, 5, 6, 7, 8).sort()
+      );
+      expect(brktPlayerIds).not.toContain(pid(9));
+      expect(brktPlayerIds).not.toContain(pid(10));
+    });
+
+    it("the mock has two scratch brackets, then two handicap brackets", () => {
+      expect(brkts.map((b) => b.div_id)).toEqual([divId1, divId1, divId2, divId2]);
       expect(divId2).not.toBe(divId1);
     });
 
@@ -448,7 +478,7 @@ describe("populatePlayerBrktRows", () => {
         [brktId1]: makeFakeList({ players: fakePlayers }),
       });
 
-      expect(rows).toHaveLength(8);
+      expect(rows).toHaveLength(players.length);
       expect(rows.map((r) => r.player_id).sort()).toEqual(
         players.map((p) => p.id).sort()
       );
@@ -480,7 +510,7 @@ describe("populatePlayerBrktRows", () => {
 
     it("copies only the game columns, not the handicap or total fields of the result", () => {
       const record = {
-        [brktId2]: makeFakeList({
+        [brktId3]: makeFakeList({
           players: { [pid(1)]: fakePlayer(1) },
           divId: divId2,
         }),
@@ -552,7 +582,7 @@ describe("populatePlayerBrktRows", () => {
         const results = getResults();
 
         const rowDiv1 = firstRow(run(results, { [brktId1]: listFor(divId1) }));
-        const rowDiv2 = firstRow(run(results, { [brktId2]: listFor(divId2) }));
+        const rowDiv2 = firstRow(run(results, { [brktId3]: listFor(divId2) }));
 
         SCORES.forEach((score, i) => {
           expect(rowDiv1[`Game ${String(i + 1)}`]).toBe(score);
@@ -574,7 +604,7 @@ describe("populatePlayerBrktRows", () => {
       const results = [scratchResult1(), hdcpResult1()];
 
       const rowsDiv1 = run(results, { [brktId1]: listFor(divId1) });
-      const rowsDiv2 = run(results, { [brktId2]: listFor(divId2) });
+      const rowsDiv2 = run(results, { [brktId3]: listFor(divId2) });
 
       expect(rowsDiv1).toHaveLength(1);
       expect(rowsDiv2).toHaveLength(1);
@@ -587,12 +617,12 @@ describe("populatePlayerBrktRows", () => {
     });
 
     it.each([
-      ["the scratch list", divId1],
-      ["the handicap list", divId2],
+      ["the scratch list", brktId1, divId1],
+      ["the handicap list", brktId3, divId2],
     ])(
       "asks calcNumGames about only the results of the division of %s",
-      (_label, divId) => {
-        run([scratchResult1(), hdcpResult1()], { [brktId1]: listFor(divId) });
+      (_label, brktId, divId) => {
+        run([scratchResult1(), hdcpResult1()], { [brktId]: listFor(divId) });
 
         const [arg] = getAt(mockedCalcNumGames.mock.calls, 0);
         expect(arg).toHaveLength(1);
@@ -617,10 +647,10 @@ describe("populatePlayerBrktRows", () => {
       const results = [scratchResult1(), hdcpResult1()];
       const scratchFirst = run(results, {
         [brktId1]: listFor(divId1),
-        [brktId2]: listFor(divId2),
+        [brktId3]: listFor(divId2),
       });
       const hdcpFirst = run(results, {
-        [brktId2]: listFor(divId2),
+        [brktId3]: listFor(divId2),
         [brktId1]: listFor(divId1),
       });
 
@@ -633,7 +663,7 @@ describe("populatePlayerBrktRows", () => {
     it("keeps the earlier list's scores when the later division has no result for the player", () => {
       const rows = run([scratchResult1()], {
         [brktId1]: listFor(divId1),
-        [brktId2]: listFor(divId2),
+        [brktId3]: listFor(divId2),
       });
 
       expect(rows).toHaveLength(1);
@@ -644,7 +674,7 @@ describe("populatePlayerBrktRows", () => {
       const results = [makeResult(1, divId1), makeResult(2, divId2)];
       const record = {
         [brktId1]: listFor(divId1, 1),
-        [brktId2]: listFor(divId2, 2),
+        [brktId3]: listFor(divId2, 2),
       };
 
       const rows = run(results, record);
@@ -659,7 +689,7 @@ describe("populatePlayerBrktRows", () => {
       const results = [hdcpResult1()];
       const record = {
         [brktId1]: listFor(divId1, 1),
-        [brktId2]: listFor(divId2, 2),
+        [brktId3]: listFor(divId2, 2),
       };
 
       const rows = run(results, record);
@@ -926,8 +956,11 @@ describe("populatePlayerBrktRows", () => {
         players.map((_, i) => [pid(i + 1), fakePlayer(i + 1)])
       );
 
-      // Jane, Jill, Joe, John Doe, then Terri, Tina, Tom, Tony Smith
-      expect(rowsInOrderOf(fakePlayers)).toEqual(order(2, 4, 3, 1, 8, 7, 5, 6));
+      // Jane, Jill, Joe, John Doe, Dave Johnson, then Terri, Tina, Tom,
+      // Tony Smith, then Dana Williams
+      expect(rowsInOrderOf(fakePlayers)).toEqual(
+        order(2, 4, 3, 1, 9, 8, 7, 5, 6, 10)
+      );
     });
 
     it("sorts by lane when the names are the same", () => {
@@ -1029,9 +1062,17 @@ describe("populatePlayerBrktRows", () => {
       );
     };
 
+    // the two scratch brackets
     const buildRecord = (): brktListRecord => ({
       [brktId1]: buildList(0),
       [brktId2]: buildList(1),
+    });
+
+    // the scratch and the handicap brackets
+    const buildAllRecord = (): brktListRecord => ({
+      ...buildRecord(),
+      [brktId3]: buildList(2),
+      [brktId4]: buildList(3),
     });
 
     // the real function, so the bracket results are decided from the mock scores
@@ -1067,19 +1108,32 @@ describe("populatePlayerBrktRows", () => {
     });
 
     it("builds lists whose bracket definition has the division the results are filtered by", () => {
-      const record = buildRecord();
+      const record = buildAllRecord();
 
       expect(listIn(record, brktId1).brkt?.div_id).toBe(divId1);
       expect(listIn(record, brktId2).brkt?.div_id).toBe(divId1);
+      expect(listIn(record, brktId3).brkt?.div_id).toBe(divId2);
+      expect(listIn(record, brktId4).brkt?.div_id).toBe(divId2);
     });
 
-    it("creates one row per mock player, even though each is in both lists", () => {
+    it("creates one row per bracket player, even though each is in both lists", () => {
       const rows = run(allResults, buildRecord());
 
       expect(rows).toHaveLength(8);
       expect(rows.map((r) => r.player_id).sort()).toEqual(
-        players.map((p) => p.id).sort()
+        [...brktPlayerIds].sort()
       );
+    });
+
+    it("creates no rows for players 9 and 10, who are in no brackets", () => {
+      // allResults has a result for every mock player, including 9 and 10
+      expect(allResults.map((r) => r.player_id)).toContain(pid(9));
+      expect(allResults.map((r) => r.player_id)).toContain(pid(10));
+
+      const rows = run(allResults, buildRecord());
+
+      expect(rows.map((r) => r.player_id)).not.toContain(pid(9));
+      expect(rows.map((r) => r.player_id)).not.toContain(pid(10));
     });
 
     it("sorts the rows by name: Jane, Jill, Joe, John, Terri, Tina, Tom, Tony", () => {
@@ -1178,8 +1232,46 @@ describe("populatePlayerBrktRows", () => {
       rows.forEach((row) => {
         expect(row.cash).toBe("");
         expect(row.in).toBe(expectedIn(record, String(row.player_id)));
-        expect(row.in).toBeGreaterThan(0);
+        expect(row.in).toBe(16); // 8 brackets in each of the 2 lists
         expect(row).not.toHaveProperty("Game 1");
+      });
+    });
+
+    describe("scratch and handicap lists together", () => {
+      it("creates one row per player, with the game scores, when each is in all four lists", () => {
+        const rows = run(bothDivResults, buildAllRecord());
+
+        expect(rows.map((r) => r.player_id)).toEqual(order(2, 4, 3, 1, 8, 7, 5, 6));
+        rows.forEach((row) => {
+          scoresFor(String(row.player_id)).forEach((score, i) => {
+            expect(row[`Game ${String(i + 1)}`]).toBe(score);
+          });
+        });
+      });
+
+      it("counts the brackets, and marks the $, from the lists of both divisions", () => {
+        const record = buildAllRecord();
+        const rows = run(bothDivResults, record);
+
+        expect(rows).toHaveLength(8);
+        rows.forEach((row) => {
+          const id = String(row.player_id);
+          expect(row.in).toBe(expectedIn(record, id));
+          expect(row.cash).toBe(expectedCash(record, id));
+        });
+      });
+
+      it("shows every player in all 32 brackets before any game is bowled", () => {
+        mockedToGameTypes.mockReturnValue([]);
+        mockedCalcNumGames.mockReturnValue(0);
+
+        const rows = run([], buildAllRecord());
+
+        expect(rows).toHaveLength(8);
+        rows.forEach((row) => {
+          expect(row.in).toBe(32); // 8 brackets in each of the 4 lists
+          expect(row.cash).toBe("");
+        });
       });
     });
   });

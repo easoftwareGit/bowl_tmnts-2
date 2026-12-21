@@ -1,10 +1,26 @@
 // test/lib/db/results/dbResults.test.tsx
 // Tests for src/lib/db/results/dbResults.ts using a mocked axios instance module.
-// No database or server needed.
+// No database or server needed. Rows are built from mockTmntFullData + mockGames.
+import { cloneDeep } from "lodash";
 import { publicApi } from "@/lib/api/axios";
 import { baseResultsApi } from "@/lib/api/apiPaths";
 import { testBaseResultsApi } from "../../../testApi";
 import { getGameResultsForTmnt } from "@/lib/db/results/dbResults";
+import type { gameType } from "@/lib/types/types";
+import type { tmntGameResult } from "@/lib/types/resultsTypes";
+import {
+  mockTmntFullData,
+  mockGames,
+  divId1,
+  divId2,
+  playerId1,
+  playerId2,
+  playerId3,
+  playerId8,
+  playerId10,
+  tmntId,
+  userId,
+} from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // Replace the axios instance with a mock function each test can control
 jest.mock("@/lib/api/axios", () => ({
@@ -18,9 +34,8 @@ const url = process.env.NODE_ENV === "test" && testBaseResultsApi
   : baseResultsApi;
 const gameTmntUrl = url + "/games/tmnt/";
 
-const userId = "usr_01234567890123456789012345678901";
-const tmntIdMultiDivs = "tmt_fe8ac53dad0f400abe6354210a8f4cd1";
-const tmntIdOneDiv = "tmt_fd99387c33d9c78aba290286576ddce5";
+// mock tmnt has max_score_300: true
+const maxScore300 = mockTmntFullData.tmnt.max_score_300;
 
 // Looks like the error axios rejects with for a non-2xx response.
 // AxiosError extends Error, and its message is
@@ -33,82 +48,95 @@ const axiosError = (status: number) =>
     response: { status, data: {} },
   });
 
-const scratchDiv = {
-  div_id: "div_f30aea2c534f4cfe87f4315531cef8ef",
-  div_name: "Scratch",
-  sort_order: 1,
-};
-const hdcpDiv = {
-  div_id: "div_fe72ab97edf8407186c8e6df7f7fb741",
-  div_name: "Hdcp",
-  sort_order: 2,
-};
+type divType = (typeof mockTmntFullData.divs)[number];
+type playerType = (typeof mockTmntFullData.players)[number];
 
-const players = [
-  {
-    player_id: "ply_88be0472be3d476ea1caa99dd05953fa",
-    full_name: "John Doe",
-    average: 200,
-    scores: [200, 210, 190, 220, 180, 200], // total 1200
-    hdcp: 15,
-  },
-  {
-    player_id: "ply_be57bef21fc64d199c2f6de4408bd136",
-    full_name: "James Bennett",
-    average: 180,
-    scores: [180, 170, 190, 160, 200, 190], // total 1090
-    hdcp: 25,
-  },
-  {
-    player_id: "ply_8bc2b34cf25e4081ba6a365e89ff49d8",
-    full_name: "Olivia Morgan",
-    average: 225,
-    scores: [220, 230, 210, 240, 200, 250], // total 1350
-    hdcp: 5,
-  },
-  {
-    player_id: "ply_8b0fd8bbd9e34d34a7fa90b4111c6e40",
-    full_name: "William Harris",
-    average: 155,
-    scores: [150, 160, 170, 140, 150, 160], // total 930
-    hdcp: 40,
-  },
-];
-
-type rowDiv = typeof scratchDiv;
-type rowPlayer = (typeof players)[number];
+// Handicap the API would send for a player in a div:
+// (hdcp_from - average) * hdcp_per, as an integer, never below 0.
+// Scratch (hdcp_per 0) is 0; HDCP div: avg 220 -> 9, 210 -> 18, ...
+const calcHdcp = (div: divType, player: playerType): number => {
+  const raw = Math.max(0, (div.hdcp_from - player.average) * div.hdcp_per);
+  return div.int_hdcp ? Math.floor(raw) : raw;
+};
 
 // One row the way the API sends it back: the game scores and total, but
 // none of the "+ Hdcp" fields, which getGameResultsForTmnt adds itself.
 const apiRow = (
-  player: rowPlayer,
-  div: rowDiv,
-  hdcp: number,
-  scores: (number | null)[] = player.scores
+  player: playerType,
+  div: divType,
+  games: gameType[]
 ) => {
   const row: Record<string, unknown> = {
-    player_id: player.player_id,
-    ...div,
-    full_name: player.full_name,
+    player_id: player.id,
+    div_id: div.id,
+    div_name: div.div_name,
+    sort_order: div.sort_order,
+    full_name: `${player.first_name} ${player.last_name}`,
     average: player.average,
-    hdcp,
+    hdcp: calcHdcp(div, player),
   };
-  scores.forEach((score, i) => {
-    row[`Game ${i + 1}`] = score;
+  const playerGames = games
+    .filter((g) => g.player_id === player.id)
+    .sort((a, b) => a.game_num - b.game_num);
+  playerGames.forEach((g) => {
+    row[`Game ${g.game_num}`] = g.score;
   });
-  row.total = scores.reduce<number>((sum, s) => sum + (s ?? 0), 0);
+  row.total = playerGames.reduce<number>((sum, g) => sum + (g.score ?? 0), 0);
   return row;
 };
 
-// getGameResultsForTmnt changes the rows it gets, so every test builds
-// fresh rows instead of sharing one array.
-const oneDivGames = () =>
-  players.map((p) => apiRow(p, scratchDiv, 0));
+// One row per div entry. getGameResultsForTmnt changes the rows it gets,
+// so every test builds fresh rows instead of sharing one array.
+const buildRows = (
+  games: gameType[] = mockGames,
+  divIds: string[] = [divId1, divId2]
+) =>
+  mockTmntFullData.divEntries
+    .filter((de) => divIds.includes(de.div_id))
+    .map((de) => {
+      const player = mockTmntFullData.players.find((p) => p.id === de.player_id)!;
+      const div = mockTmntFullData.divs.find((d) => d.id === de.div_id)!;
+      return apiRow(player, div, games);
+    });
 
-const multiDivGames = () => [
-  ...players.map((p) => apiRow(p, scratchDiv, 0)),
-  ...players.map((p) => apiRow(p, hdcpDiv, p.hdcp)),
-];
+const setScore = (
+  games: gameType[],
+  playerId: string,
+  gameNum: number,
+  score: number | null
+) => {
+  const game = games.find(
+    (g) => g.player_id === playerId && g.game_num === gameNum
+  );
+  if (!game) throw new Error(`no game ${gameNum} for ${playerId}`);
+  game.score = score as number;
+};
+
+// Temp copy of the mock games with a few scores near 300.
+// HDCP div hdcps: playerId1 9, playerId3 27, playerId8 35, playerId10 54
+//   playerId8  game 4: 290 + 35 = 325 -> capped to 300 (game hdcp 10)
+//   playerId10 game 6: 279 + 54 = 333 -> capped to 300 (game hdcp 21)
+//   playerId3  game 5: 273 + 27 = 300 -> exactly 300, not changed
+//   playerId1  game 2: 300 +  9 = 309 -> capped to 300 (game hdcp 0)
+// In the Scratch div (hdcp 0) none of these change.
+const highGames = (): gameType[] => {
+  const games = cloneDeep(mockGames);
+  setScore(games, playerId8, 4, 290);
+  setScore(games, playerId10, 6, 279);
+  setScore(games, playerId3, 5, 273);
+  setScore(games, playerId1, 2, 300);
+  return games;
+};
+
+const findRow = (
+  rows: tmntGameResult[],
+  playerId: string,
+  divId: string
+): tmntGameResult => {
+  const row = rows.find((r) => r.player_id === playerId && r.div_id === divId);
+  if (!row) throw new Error(`no row for ${playerId} in ${divId}`);
+  return row;
+};
 
 const gameResultProps = [
   "player_id",
@@ -141,40 +169,65 @@ describe("dbResults", () => {
     mockGet.mockReset();
   });
 
+  describe("test data", () => {
+    it("mock tmnt has max_score_300 set", () => {
+      expect(maxScore300).toBe(true);
+    });
+
+    it("no score + hdcp in the mock data is over 300", () => {
+      buildRows().forEach((row) => {
+        for (let g = 1; g <= 6; g++) {
+          expect((row[`Game ${g}`] as number) + (row.hdcp as number))
+            .toBeLessThanOrEqual(300);
+        }
+      });
+    });
+
+    it("highGames does not change the shared mockGames", () => {
+      highGames();
+      const game = mockGames.find(
+        (g) => g.player_id === playerId8 && g.game_num === 4
+      );
+      expect(game?.score).toBe(263);
+    });
+  });
+
   describe("getGameResultsForTmnt", () => {
     it("should return game results for tmnt with multiple divs", async () => {
-      mockGet.mockResolvedValue({ data: { games: multiDivGames() } });
+      mockGet.mockResolvedValue({ data: { games: buildRows() } });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdMultiDivs);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       expect(gameResults).toBeInstanceOf(Array);
       if (!gameResults) return;
-      expect(gameResults.length).toBe(8); // 4 players, 2 divs
+      // 9 Scratch entries + 9 HDCP entries
+      expect(gameResults.length).toBe(18);
 
       gameResultProps.forEach((prop) => {
         expect(gameResults[0]).toHaveProperty(prop);
       });
 
-      // top row: Olivia Morgan in the Hdcp div, 1350 + (5 * 6) = 1380
+      // top row: Terri Smith in the HDCP div, 1456 + (35 * 6) = 1666
       const top = gameResults[0];
-      expect(top.player_id).toBe(players[2].player_id);
-      expect(top.div_id).toBe(hdcpDiv.div_id);
-      expect(top.hdcp).toBe(5);
+      expect(top.player_id).toBe(playerId8);
+      expect(top.div_id).toBe(divId2);
+      expect(top.full_name).toBe("Terri Smith");
+      expect(top.hdcp).toBe(35);
       expect(Number.isInteger(top.hdcp)).toBe(true);
-      expect(top["Game 1 + Hdcp"]).toBe(225);
-      expect(top["Game 6 + Hdcp"]).toBe(255);
+      expect(top["Game 1 + Hdcp"]).toBe(265);
+      expect(top["Game 4 + Hdcp"]).toBe(298);
       expect(top["Game 1 + Hdcp"]).toBe(top["Game 1"] + top.hdcp);
-      expect(top.total).toBe(1350);
-      expect(top.total_hdcp).toBe(30);
+      expect(top.total).toBe(1456);
+      expect(top.total_hdcp).toBe(210);
       expect(top.total_hdcp).toBe(top.hdcp * 6);
-      expect(top["total + Hdcp"]).toBe(1380);
+      expect(top["total + Hdcp"]).toBe(1666);
       expect(top["total + Hdcp"]).toBe(top.total + top.hdcp * 6);
     });
 
     it("should add the hdcp to every game for every row", async () => {
-      mockGet.mockResolvedValue({ data: { games: multiDivGames() } });
+      mockGet.mockResolvedValue({ data: { games: buildRows() } });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdMultiDivs);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       if (!gameResults) throw new Error("expected game results");
       gameResults.forEach((row) => {
@@ -187,19 +240,22 @@ describe("dbResults", () => {
     });
 
     it("should return game results for tmnt with one div", async () => {
-      mockGet.mockResolvedValue({ data: { games: oneDivGames() } });
+      mockGet.mockResolvedValue({
+        data: { games: buildRows(mockGames, [divId1]) },
+      });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdOneDiv);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       expect(gameResults).toBeInstanceOf(Array);
       if (!gameResults) return;
-      expect(gameResults.length).toBe(4); // 4 players, 1 div
+      expect(gameResults.length).toBe(9); // 9 Scratch entries
 
       gameResultProps.forEach((prop) => {
         expect(gameResults[0]).toHaveProperty(prop);
       });
 
       const top = gameResults[0];
+      expect(top.player_id).toBe(playerId8);
       expect(top.hdcp).toBe(0);
       expect(Number.isInteger(top.hdcp)).toBe(true);
       expect(top["Game 1 + Hdcp"]).toBe(top["Game 1"] + top.hdcp);
@@ -208,71 +264,217 @@ describe("dbResults", () => {
     });
 
     it("should return sorted game results", async () => {
-      // api order: 1200, 1090, 1350, 930
-      mockGet.mockResolvedValue({ data: { games: oneDivGames() } });
+      mockGet.mockResolvedValue({
+        data: { games: buildRows(mockGames, [divId1]) },
+      });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdOneDiv);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       if (!gameResults) throw new Error("expected game results");
-      expect(gameResults.length).toBe(4);
       expect(gameResults.map((r) => r["total + Hdcp"])).toEqual([
-        1350, 1200, 1090, 930,
-      ]);
-      expect(gameResults.map((r) => r.player_id)).toEqual([
-        players[2].player_id,
-        players[0].player_id,
-        players[1].player_id,
-        players[3].player_id,
+        1456, 1312, 1301, 1286, 1280, 1225, 1193, 1182, 1150,
       ]);
     });
 
     it("should sort by total + hdcp across divs", async () => {
-      mockGet.mockResolvedValue({ data: { games: multiDivGames() } });
+      mockGet.mockResolvedValue({ data: { games: buildRows() } });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdMultiDivs);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       if (!gameResults) throw new Error("expected game results");
       expect(gameResults.map((r) => r["total + Hdcp"])).toEqual([
-        1380, 1350, 1290, 1240, 1200, 1170, 1090, 930,
+        1666, 1613, 1463, 1456, 1398, 1394, 1382, 1360, 1349,
+        1312, 1301, 1286, 1280, 1279, 1225, 1193, 1182, 1150,
       ]);
     });
 
     it("should only add the hdcp for games that have a score", async () => {
-      const games = [
-        apiRow(players[0], hdcpDiv, 10),
-        // 6th game not bowled yet: 200 * 5 = 1000
-        apiRow(players[1], hdcpDiv, 10, [200, 200, 200, 200, 200, null]),
-      ];
-      mockGet.mockResolvedValue({ data: { games } });
+      const games = cloneDeep(mockGames);
+      // playerId2 has not bowled game 6 yet: 1286 - 186 = 1100
+      setScore(games, playerId2, 6, null);
+      mockGet.mockResolvedValue({ data: { games: buildRows(games) } });
 
-      const gameResults = await getGameResultsForTmnt(tmntIdOneDiv);
+      const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
 
       if (!gameResults) throw new Error("expected game results");
-      const partial = gameResults.find(
-        (r) => r.player_id === players[1].player_id
-      );
-      if (!partial) throw new Error("expected partial row");
-      expect(partial["Game 5 + Hdcp"]).toBe(210);
+      const partial = findRow(gameResults, playerId2, divId2);
+      expect(partial.hdcp).toBe(18);
+      expect(partial["Game 5 + Hdcp"]).toBe(220); // 202 + 18
       expect(partial["Game 6 + Hdcp"]).toBeUndefined();
-      expect(partial.total).toBe(1000);
-      expect(partial.total_hdcp).toBe(50); // 10 * 5 games
-      expect(partial["total + Hdcp"]).toBe(1050);
+      expect(partial.total).toBe(1100);
+      expect(partial.total_hdcp).toBe(90); // 18 * 5 games
+      expect(partial["total + Hdcp"]).toBe(1190);
+    });
+
+    it("should give the same results with maxScore300 when no game is over 300", async () => {
+      mockGet.mockResolvedValueOnce({ data: { games: buildRows() } });
+      mockGet.mockResolvedValueOnce({ data: { games: buildRows() } });
+
+      const noMax = await getGameResultsForTmnt(tmntId, false);
+      const withMax = await getGameResultsForTmnt(tmntId, maxScore300);
+
+      expect(withMax).toEqual(noMax);
+    });
+
+    describe("maxScore300", () => {
+      it("should not cap score + hdcp when maxScore300 is false", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, false);
+
+        if (!gameResults) throw new Error("expected game results");
+        const terri = findRow(gameResults, playerId8, divId2);
+        expect(terri["Game 4 + Hdcp"]).toBe(325);
+        expect(terri.total_hdcp).toBe(210);
+        expect(terri["total + Hdcp"]).toBe(1693);
+
+        const dana = findRow(gameResults, playerId10, divId2);
+        expect(dana["Game 6 + Hdcp"]).toBe(333);
+        expect(dana.total_hdcp).toBe(324);
+
+        const john = findRow(gameResults, playerId1, divId2);
+        expect(john["Game 2 + Hdcp"]).toBe(309);
+        expect(john.total_hdcp).toBe(54);
+      });
+
+      it("should cap score + hdcp at 300 and lower the game hdcp", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        // 290 + 35 > 300, so game hdcp is 10
+        const terri = findRow(gameResults, playerId8, divId2);
+        expect(terri.hdcp).toBe(35); // row hdcp is not changed
+        expect(terri["Game 4"]).toBe(290);
+        expect(terri["Game 4 + Hdcp"]).toBe(300);
+        expect(terri["Game 3 + Hdcp"]).toBe(267); // 232 + 35, not capped
+        expect(terri.total).toBe(1483);
+        expect(terri.total_hdcp).toBe(185); // (35 * 5) + 10
+        expect(terri["total + Hdcp"]).toBe(1668);
+
+        // 279 + 54 > 300, so game hdcp is 21
+        const dana = findRow(gameResults, playerId10, divId2);
+        expect(dana["Game 6"]).toBe(279);
+        expect(dana["Game 6 + Hdcp"]).toBe(300);
+        expect(dana.total).toBe(1333);
+        expect(dana.total_hdcp).toBe(291); // (54 * 5) + 21
+        expect(dana["total + Hdcp"]).toBe(1624);
+      });
+
+      it("should give 0 game hdcp for a 300 game", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        const john = findRow(gameResults, playerId1, divId2);
+        expect(john["Game 2"]).toBe(300);
+        expect(john["Game 2 + Hdcp"]).toBe(300);
+        expect(john.total_hdcp).toBe(45); // 9 * 5, game 2 adds 0
+        expect(john["total + Hdcp"]).toBe(1323 + 45);
+      });
+
+      it("should not change score + hdcp that is exactly 300", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        const joe = findRow(gameResults, playerId3, divId2);
+        expect(joe["Game 5 + Hdcp"]).toBe(300); // 273 + 27
+        expect(joe.total_hdcp).toBe(162); // 27 * 6
+        expect(joe["total + Hdcp"]).toBe(joe.total + 162);
+      });
+
+      it("should not change scratch rows", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        gameResults
+          .filter((r) => r.div_id === divId1)
+          .forEach((row) => {
+            expect(row.total_hdcp).toBe(0);
+            expect(row["total + Hdcp"]).toBe(row.total);
+          });
+        const john = findRow(gameResults, playerId1, divId1);
+        expect(john["Game 2 + Hdcp"]).toBe(300);
+      });
+
+      it("should keep every score + hdcp at or under 300", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        gameResults.forEach((row) => {
+          let totalHdcp = 0;
+          for (let g = 1; g <= 6; g++) {
+            const plusHdcp = row[`Game ${g} + Hdcp`];
+            expect(plusHdcp).toBeLessThanOrEqual(300);
+            expect(plusHdcp).toBeGreaterThanOrEqual(row[`Game ${g}`]);
+            totalHdcp += plusHdcp - row[`Game ${g}`];
+          }
+          expect(row.total_hdcp).toBe(totalHdcp);
+          expect(row["total + Hdcp"]).toBe(row.total + totalHdcp);
+        });
+      });
+
+      it("should sort by the capped total + hdcp", async () => {
+        mockGet.mockResolvedValue({ data: { games: buildRows(highGames()) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        expect(gameResults.map((r) => r["total + Hdcp"])).toEqual([
+          1668, 1624, 1494, 1483, 1398, 1394, 1382, 1368, 1360,
+          1349, 1332, 1323, 1312, 1286, 1280, 1193, 1182, 1150,
+        ]);
+      });
+
+      it("should cap only games that have a score", async () => {
+        const games = highGames();
+        // playerId10 has not bowled game 5: 1333 - 214 = 1119
+        setScore(games, playerId10, 5, null);
+        mockGet.mockResolvedValue({ data: { games: buildRows(games) } });
+
+        const gameResults = await getGameResultsForTmnt(tmntId, maxScore300);
+
+        if (!gameResults) throw new Error("expected game results");
+        const dana = findRow(gameResults, playerId10, divId2);
+        expect(dana["Game 5 + Hdcp"]).toBeUndefined();
+        expect(dana["Game 6 + Hdcp"]).toBe(300);
+        expect(dana.total).toBe(1119);
+        expect(dana.total_hdcp).toBe(237); // (54 * 4) + 21
+        expect(dana["total + Hdcp"]).toBe(1356);
+      });
     });
 
     it("should call the games tmnt url once with the public api", async () => {
-      mockGet.mockResolvedValue({ data: { games: oneDivGames() } });
+      mockGet.mockResolvedValue({ data: { games: buildRows() } });
 
-      await getGameResultsForTmnt(tmntIdOneDiv);
+      await getGameResultsForTmnt(tmntId, maxScore300);
 
       expect(mockGet).toHaveBeenCalledTimes(1);
-      expect(mockGet).toHaveBeenCalledWith(gameTmntUrl + tmntIdOneDiv);
+      expect(mockGet).toHaveBeenCalledWith(gameTmntUrl + tmntId);
+    });
+
+    it("should call the same url when maxScore300 is false", async () => {
+      mockGet.mockResolvedValue({ data: { games: buildRows() } });
+
+      await getGameResultsForTmnt(tmntId, false);
+
+      expect(mockGet).toHaveBeenCalledTimes(1);
+      expect(mockGet).toHaveBeenCalledWith(gameTmntUrl + tmntId);
     });
 
     it("should return empty game results for tmnt with no games", async () => {
       mockGet.mockResolvedValue({ data: { games: [] } });
       const noGamesTmntId = "tmt_01234567890123456789012345678901";
 
-      const gameResults = await getGameResultsForTmnt(noGamesTmntId);
+      const gameResults = await getGameResultsForTmnt(noGamesTmntId, maxScore300);
 
       expect(gameResults).toEqual([]);
       expect(mockGet).toHaveBeenCalledWith(gameTmntUrl + noGamesTmntId);
@@ -281,7 +483,7 @@ describe("dbResults", () => {
     it("should throw when the response has no games", async () => {
       mockGet.mockResolvedValue({ data: {} });
 
-      await expect(getGameResultsForTmnt(tmntIdOneDiv)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         new Error(
           "getGameResultsForTmnt failed: Invalid API response: missing games"
         )
@@ -291,7 +493,7 @@ describe("dbResults", () => {
     it("should throw when the response has no data", async () => {
       mockGet.mockResolvedValue({});
 
-      await expect(getGameResultsForTmnt(tmntIdOneDiv)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         new Error(
           "getGameResultsForTmnt failed: Invalid API response: missing games"
         )
@@ -301,7 +503,7 @@ describe("dbResults", () => {
     it("should throw when the API call fails", async () => {
       mockGet.mockRejectedValue(axiosError(500));
 
-      await expect(getGameResultsForTmnt(tmntIdOneDiv)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         new Error(
           "getGameResultsForTmnt failed: Request failed with status code 500"
         )
@@ -309,14 +511,14 @@ describe("dbResults", () => {
     });
 
     it("should throw error if tmnt id is invalid", async () => {
-      await expect(getGameResultsForTmnt("test")).rejects.toThrow(
+      await expect(getGameResultsForTmnt("test", maxScore300)).rejects.toThrow(
         new Error("Invalid tmnt id")
       );
       expect(mockGet).not.toHaveBeenCalled();
     });
 
     it("should throw error if tmnt id is valid, but not a tmnt id", async () => {
-      await expect(getGameResultsForTmnt(userId)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(userId, maxScore300)).rejects.toThrow(
         new Error("Invalid tmnt id")
       );
       expect(mockGet).not.toHaveBeenCalled();
@@ -324,7 +526,7 @@ describe("dbResults", () => {
 
     it("should throw error if tmnt id is null", async () => {
       await expect(
-        getGameResultsForTmnt(null as unknown as string)
+        getGameResultsForTmnt(null as unknown as string, maxScore300)
       ).rejects.toThrow(new Error("Invalid tmnt id"));
       expect(mockGet).not.toHaveBeenCalled();
     });

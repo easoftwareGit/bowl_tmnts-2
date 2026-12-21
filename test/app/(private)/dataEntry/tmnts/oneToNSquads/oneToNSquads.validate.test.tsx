@@ -378,9 +378,9 @@ describe("OneToNSquads - validateSquads", () => {
     });
 
     it("uses today as both the earliest and latest date when no dates are given", () => {
-      const today = startOfDayFromString(todayStr) as Date;
+      const today = startOfDayFromString(todayStr()) as Date;
 
-      const valid = runValidate([makeSquad({ squad_date_str: todayStr })], "defaults");
+      const valid = runValidate([makeSquad({ squad_date_str: todayStr() })], "defaults");
       expect(valid.updated[0].squad_date_err).toBe("");
 
       const early = runValidate(

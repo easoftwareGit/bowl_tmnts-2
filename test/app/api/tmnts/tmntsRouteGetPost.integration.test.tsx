@@ -72,8 +72,8 @@ describe("Tmnts - API: /api/tmnts", () => {
     user_id: user1Id,
     tmnt_name: "Test Tournament",
     bowl_id: bowlId,
-    start_date_str: todayStr,
-    end_date_str: todayStr,
+    start_date_str: todayStr(),
+    end_date_str: todayStr(),
   }
 
   const deletePostedTmnt = async (tmntId: string) => {
@@ -267,7 +267,7 @@ describe("Tmnts - API: /api/tmnts", () => {
       expect(years[1].year).toBe('2022');
     })
     it('should get array of all years from today and before API: /api/tmnts/years/yyyy', async () => {
-      const yearStr = todayStr.substring(0, 4);
+      const yearStr = todayStr().substring(0, 4);
       const response = await axios.get(yearsUrl + yearStr);
       expect(response.status).toBe(200);
       expect(response.data.years.length).toBeGreaterThanOrEqual(1)

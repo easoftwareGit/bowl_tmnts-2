@@ -61,10 +61,12 @@ jest.mock("@/redux/store", () => ({}));
 jest.mock(
   "@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice",
   () => ({
-    fetchOneTmntGameResults: jest.fn((id: string) => ({
-      type: "results/fetch",
-      payload: id,
-    })),
+    fetchOneTmntGameResults: jest.fn(
+      (args: { tmntId: string; maxScore300: boolean }) => ({
+        type: "results/fetch",
+        payload: args,
+      })
+    ),
     getOneTmntGameResultsError: (s: MockState) => s.results.error,
     getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
     getOneTmntGameResultsRequestedTmntId: (s: MockState) =>
@@ -190,6 +192,21 @@ const player1: playerType = at(mockTmntFullData.players, 0);
 const { players } = mockTmntFullData;
 
 const OTHER_TMNT_ID = "tmt_differentid00000000000000000000";
+
+// mock tmnt has max_score_300: true
+const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
+// the args the page passes to fetchOneTmntGameResults
+const resultsArgs = (id: string = tmntId, maxScore300: boolean = MAX_SCORE_300) => ({
+  tmntId: id,
+  maxScore300,
+});
+
+// tmnt data for another tmnt id and max_score_300 setting
+const tmntDataFor = (id: string, maxScore300: boolean): tmntFullType => ({
+  ...mockTmntFullData,
+  tmnt: { ...mockTmntFullData.tmnt, id, max_score_300: maxScore300 },
+});
 const UNKNOWN_DIV_ID = "div_unknown000000000000000000000000";
 
 // the standings form is mocked, so a result only needs the fields the page reads
@@ -328,11 +345,11 @@ describe("TmntStandingsPage", () => {
         setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
         renderPage();
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
         expect(mockDispatch).toHaveBeenCalledWith({
           type: "results/fetch",
-          payload: tmntId,
+          payload: resultsArgs(),
         });
       });
 
@@ -340,7 +357,7 @@ describe("TmntStandingsPage", () => {
         setResultsState({ loadedTmntId: OTHER_TMNT_ID, results: [] });
         renderPage();
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       });
 
       it("does not fetch the results while a request is already loading", () => {
@@ -357,6 +374,53 @@ describe("TmntStandingsPage", () => {
         expect(mockedFetchResults).not.toHaveBeenCalled();
       });
 
+      it("passes the tournament's max_score_300 setting (true) to the results fetch", () => {
+        expect(MAX_SCORE_300).toBe(true);
+        setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+        renderPage();
+
+        expect(mockedFetchResults).toHaveBeenCalledWith({
+          tmntId,
+          maxScore300: true,
+        });
+      });
+
+      it("passes max_score_300 false when the tournament has it turned off", () => {
+        setHook({ data: tmntDataFor(tmntId, false) });
+        setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+        renderPage();
+
+        expect(mockedFetchResults).toHaveBeenCalledWith({
+          tmntId,
+          maxScore300: false,
+        });
+        expect(mockDispatch).toHaveBeenCalledWith({
+          type: "results/fetch",
+          payload: { tmntId, maxScore300: false },
+        });
+      });
+
+      it("does not fetch the results while the tournament data is for a different tournament", () => {
+        setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+        setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+        renderPage();
+
+        expect(mockedFetchResults).not.toHaveBeenCalled();
+      });
+
+      it("fetches the results once the tournament finishes loading", () => {
+        setTmntLoading();
+        setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
+        const { rerender } = renderPage();
+        expect(mockedFetchResults).not.toHaveBeenCalled();
+
+        setHook();
+        rerender(<TmntStandingsPage />);
+
+        expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
+      });
+
       it("fetches the results when a previous failure was for a different tournament", () => {
         setResultsState({
           loadedTmntId: "",
@@ -366,7 +430,7 @@ describe("TmntStandingsPage", () => {
         });
         renderPage();
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       });
     });
 
@@ -417,37 +481,47 @@ describe("TmntStandingsPage", () => {
       });
     });
 
-    it("requests results and prizes even while the tournament is still loading", () => {
+    it("requests only the prizes while the tournament is still loading", () => {
       setTmntLoading();
       setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
       setPrizesState({ loadedTmntId: "", loadStatus: "idle", divPfs: [] });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
       expect(mockedFetchDivPfs).toHaveBeenCalledWith(tmntId);
-      expect(mockDispatch).toHaveBeenCalledTimes(2);
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
-    it("requests results and prizes even when the tournament failed to load", () => {
+    it("requests only the prizes when the tournament failed to load", () => {
       setTmntFailed("Network error");
       setResultsState({ loadedTmntId: "", loadStatus: "idle", results: [] });
       setPrizesState({ loadedTmntId: "", loadStatus: "idle", divPfs: [] });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
       expect(mockedFetchDivPfs).toHaveBeenCalledWith(tmntId);
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
     });
 
-    it("fetches the new tournament's results and prizes when the route tmntId changes", () => {
+    it("fetches the new tournament's prizes, then its results once its data loads, when the route tmntId changes", () => {
       const { rerender } = renderPage();
       expect(mockDispatch).not.toHaveBeenCalled();
 
+      // route changed, but the hook still has the old tournament
       mockedUseParams.mockReturnValue({ tmntId: OTHER_TMNT_ID });
       rerender(<TmntStandingsPage />);
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(OTHER_TMNT_ID);
       expect(mockedFetchDivPfs).toHaveBeenCalledWith(OTHER_TMNT_ID);
-      expect(mockDispatch).toHaveBeenCalledTimes(2);
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+
+      // the new tournament's data arrives
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, false) });
+      rerender(<TmntStandingsPage />);
+
+      expect(mockedFetchResults).toHaveBeenCalledTimes(1);
+      expect(mockedFetchResults).toHaveBeenCalledWith(
+        resultsArgs(OTHER_TMNT_ID, false)
+      );
     });
   });
 
@@ -457,12 +531,20 @@ describe("TmntStandingsPage", () => {
         setResultsState({ stale: true });
         renderPage();
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
         expect(mockDispatch).toHaveBeenCalledWith({
           type: "results/fetch",
-          payload: tmntId,
+          payload: resultsArgs(),
         });
+      });
+
+      it("refetches stale results with the tournament's max_score_300 setting", () => {
+        setHook({ data: tmntDataFor(tmntId, false) });
+        setResultsState({ stale: true });
+        renderPage();
+
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
       });
 
       it("refetches only the results when only the results are stale", () => {
@@ -489,7 +571,7 @@ describe("TmntStandingsPage", () => {
         });
         renderPage();
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
       });
 
@@ -526,7 +608,7 @@ describe("TmntStandingsPage", () => {
         setResultsState({ stale: true });
         rerender(<TmntStandingsPage />);
 
-        expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+        expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
       });
 
@@ -631,7 +713,7 @@ describe("TmntStandingsPage", () => {
       setPrizesState({ stale: true });
       renderPage();
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockedFetchDivPfs).toHaveBeenCalledWith(tmntId);
       expect(mockDispatch).toHaveBeenCalledTimes(2);
     });
@@ -895,14 +977,36 @@ describe("TmntStandingsPage", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockedFetchDivPfs).not.toHaveBeenCalled();
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith({
         type: "results/fetch",
-        payload: tmntId,
+        payload: resultsArgs(),
       });
       expect(retryMock).not.toHaveBeenCalled();
+    });
+
+    it("Retry passes the tournament's max_score_300 setting", () => {
+      setHook({ data: tmntDataFor(tmntId, false) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Retry does not fetch while the tournament data is for a different tournament", () => {
+      setHook({ data: tmntDataFor(OTHER_TMNT_ID, true) });
+      setResultsFailed("Games service down");
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      expect(mockedFetchResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
     it("shows the wait modal, not the error, when the failure was for a different tournament", () => {
@@ -1049,7 +1153,7 @@ describe("TmntStandingsPage", () => {
       // scores saved: results marked stale, so the page refetches
       setResultsState({ results: [], stale: true });
       rerender(<TmntStandingsPage />);
-      expect(mockedFetchResults).toHaveBeenCalledWith(tmntId);
+      expect(mockedFetchResults).toHaveBeenCalledWith(resultsArgs());
 
       // refetch finished with the new scores
       setResultsState({ results: allResults });
@@ -1147,6 +1251,17 @@ describe("TmntStandingsPage", () => {
       expect(screen.queryByTestId("wait-modal")).not.toBeInTheDocument();
       expect(screen.queryByText(/Unable to load/)).not.toBeInTheDocument();
       expect(screen.queryByText(NO_RESULTS_MSG)).not.toBeInTheDocument();
+    });
+
+    // inside a centered flex column the table gets wider than a narrow window,
+    // so its left side is cut off and its horizontal scroll bar never shows.
+    // jsdom does no layout, so this checks the wrapper classes instead
+    it("does not put the standings form inside a centered flex column", () => {
+      renderPage();
+
+      const form = screen.getByTestId("standings-form");
+      // eslint-disable-next-line testing-library/no-node-access -- no query finds a parent by class
+      expect(form.closest(".align-items-center")).not.toBeInTheDocument();
     });
 
     it("renders one division button per division in the results", () => {

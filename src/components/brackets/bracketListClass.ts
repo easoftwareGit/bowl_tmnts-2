@@ -142,6 +142,7 @@ export class BracketList {
   private _fullCount: number = 0;
   private _games: number = defaultBrktGames;
   private _gameScoreMap: gameScoreMapType = new Map();
+  private _maxScore300: boolean | undefined = undefined;
   private _numBrktsName: string = "";
   private _oneByeCount: number = 0;
   private _playersMap: playerMapType | null = null;
@@ -152,6 +153,7 @@ export class BracketList {
   private _squadGameNums: number[] = defaultSquadGameNums;
   private _timeStampName: string = "";
   private _totalEntries: number = 0;
+  private _totalNumRefunds: number = 0;
 
   constructor(
     brktId: string,
@@ -182,6 +184,8 @@ export class BracketList {
 
     // if got initial data AND entering scores
     if (initialData != null) {
+      this._maxScore300 = initialData.tmntFullData.tmnt.max_score_300;
+
       const div = initialData.tmntFullData.divs.find(
         (oneDiv) => oneDiv.id === initialData.divId,
       );
@@ -257,6 +261,9 @@ export class BracketList {
   get gameScoreMap(): gameScoreMapType | null {
     return this._gameScoreMap;
   }
+  get maxScore300(): boolean | undefined {
+    return this._maxScore300;
+  }  
   get numBrktsName() {
     return this._numBrktsName;
   }
@@ -287,6 +294,9 @@ export class BracketList {
   }
   get totalEntries() {
     return this._totalEntries;
+  }
+  get totalNumRefunds() { 
+    return this._totalNumRefunds
   }
 
   getDebugShuffle(): string {
@@ -443,6 +453,7 @@ export class BracketList {
     // this._fullCount and this._oneByeCount are only set when needed
     const totalBrkts = { total: 0, full: 0, oneBye: 0 };
     let totalEntries = 0;
+    this._totalNumRefunds = 0;
 
     /**
      * adjusts the number of brackets for each player when:
@@ -453,9 +464,6 @@ export class BracketList {
      * @returns {void}
      */
     const adjustPlayersNumBrkts = (): void => {
-      // // if no full brackets, no need to adjust, exit now
-      // if (this._brktEntries.length < this.playersPerBrkt) return;
-
       // if less than 0 oneBye, calc correct full and reset one bye
       if (totalBrkts.oneBye < 0) {
         totalBrkts.full = totalBrkts.full + totalBrkts.oneBye;
@@ -502,7 +510,8 @@ export class BracketList {
                 this._brktEntries[pIndex][this._numBrktsName] - 1,
               );
             }
-            // const newVal = Math.min(newNumBrkts, this._brktEntries[pIndex][this._numBrktsName] - 1);
+            if (newVal < this._brktEntries[pIndex][this._numBrktsName])
+              this._totalNumRefunds += (this._brktEntries[pIndex][this._numBrktsName] - newVal)
             this._brktEntries[pIndex][this._numBrktsName] = newVal;
           }
           calculateNumBrackets();

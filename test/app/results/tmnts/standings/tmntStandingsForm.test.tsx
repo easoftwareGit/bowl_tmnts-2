@@ -21,6 +21,7 @@ import {
   mockDivPfs,
   tmntId,
   divPfId3,
+  divPfId4,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*************************/
@@ -61,12 +62,12 @@ const money = (amount: number) =>
 /********************************************/
 /* fixtures built from mockTmntFullData     */
 /********************************************/
-const { players } = mockTmntFullData;
+const { players, divEntries } = mockTmntFullData;
 const scratchDiv: divDataType = at(mockTmntFullData.divs, 0);
 const hdcpDiv: divDataType = at(mockTmntFullData.divs, 1);
 const GAME_NUMS = [1, 2, 3, 4, 5, 6];
 
-// player number (1-8) -> player id from the mock
+// player number (1-10) -> player id from the mock
 const pid = (n: number) => at(players, n - 1).id;
 // expected display order, written as player numbers
 const order = (...nums: number[]) => nums.map(pid);
@@ -91,21 +92,35 @@ const plusMinus = (scores: number[]) => {
 
 type RowOverrides = Record<number, Partial<tmntStandingsTableRow>>;
 
+// player number (1-10) of a mock player
+const numOf = (p: playerType) => players.indexOf(p) + 1;
+
+// the players entered in a division. Not every player enters every
+// division: player 9 is in Scratch only, player 10 is in HDCP only
+const playersIn = (div: divDataType): playerType[] =>
+  players.filter((p) =>
+    divEntries.some((e) => e.div_id === div.id && e.player_id === p.id)
+  );
+const scratchPlayers = playersIn(scratchDiv); // players 1-9
+const hdcpPlayers = playersIn(hdcpDiv); // players 1-8 and 10
+
 /**
- * Builds standings rows (one per mock player, in mock player order) from
- * the mock players and mock game scores, shaped like populateStandingsRows'
- * output. For a scratch division total_plus_total_hdcp equals total.
+ * Builds standings rows (one per player entered in the division, in mock
+ * player order) from the mock players and mock game scores, shaped like
+ * populateStandingsRows' output. For a scratch division
+ * total_plus_total_hdcp equals total.
  *
  * @param gotHdcp - true for the handicap division
  * @param prizeAmounts - prize amounts in finishing order (1st, 2nd, ...)
- * @param overrides - fields to change, by player number (1-8)
+ * @param overrides - fields to change, by player number (1-10)
  */
 const buildRows = (
   gotHdcp: boolean,
   prizeAmounts: number[],
   overrides: RowOverrides = {}
 ): tmntStandingsTableRow[] => {
-  const rows = players.map((p) => {
+  const divPlayers = gotHdcp ? hdcpPlayers : scratchPlayers;
+  const rows = divPlayers.map((p) => {
     const scores = scoresFor(p.id);
     const hdcp = gotHdcp ? hdcpPerGame(p.average) : 0;
     const total = scores.reduce((sum, s) => sum + s, 0);
@@ -142,7 +157,7 @@ const buildRows = (
 
   // apply overrides after ranking so the displayed position/prize stay put
   rows.forEach((row, i) => {
-    Object.assign(row, overrides[i + 1]);
+    Object.assign(row, overrides[numOf(at(divPlayers, i))]);
   });
   return rows;
 };
@@ -157,15 +172,14 @@ const makePf = (
   amount: number
 ): divPfType => ({ id, div_id: divId, position, amount });
 
-const scratchResults = players.map((p) => makeResult(p.id, scratchDiv.id));
-const hdcpResults = players.map((p) => makeResult(p.id, hdcpDiv.id));
+const scratchResults = scratchPlayers.map((p) => makeResult(p.id, scratchDiv.id));
+const hdcpResults = hdcpPlayers.map((p) => makeResult(p.id, hdcpDiv.id));
 const allResults = [...scratchResults, ...hdcpResults];
 
-// scratch division prize funds come straight from the mock (212, 120)
+// prize funds come straight from the mock: each division pays 3 places
+// (273, 150, 90)
 const scratchPfs = mockDivPfs.filter((pf) => pf.div_id === scratchDiv.id);
-// the mock has no prize funds for the handicap division
-const hdcpPfs = [makePf(divPfId3, hdcpDiv.id, 1, 5000)];
-const allPfs = [...mockDivPfs, ...hdcpPfs];
+const hdcpPfs = mockDivPfs.filter((pf) => pf.div_id === hdcpDiv.id);
 
 const amountsOf = (pfs: divPfType[]) => pfs.map((pf) => pf.amount ?? 0);
 
@@ -179,7 +193,7 @@ type RenderOpts = {
 const renderForm = ({
   div = scratchDiv,
   results = allResults,
-  divPfs = allPfs,
+  divPfs = mockDivPfs,
   rows,
 }: RenderOpts = {}) => {
   const isHdcp = div.hdcp_per > 0;
@@ -243,6 +257,30 @@ describe("TmntStandingsForm", () => {
       });
     });
 
+    it("puts players 1-9 in Scratch and players 1-8 and 10 in HDCP", () => {
+      expect(scratchPlayers.map((p) => p.id)).toEqual(order(1, 2, 3, 4, 5, 6, 7, 8, 9));
+      expect(hdcpPlayers.map((p) => p.id)).toEqual(order(1, 2, 3, 4, 5, 6, 7, 8, 10));
+    });
+
+    it("pays 3 places in each division: 273, 150 and 90, in position order", () => {
+      [scratchPfs, hdcpPfs].forEach((pfs) => {
+        expect(pfs.map((pf) => [pf.position, pf.amount])).toEqual([
+          [1, 273],
+          [2, 150],
+          [3, 90],
+        ]);
+      });
+    });
+
+    it("builds one row per player entered in the division", () => {
+      expect(buildRows(false, []).map((r) => r.player_id)).toEqual(
+        scratchPlayers.map((p) => p.id)
+      );
+      expect(buildRows(true, []).map((r) => r.player_id)).toEqual(
+        hdcpPlayers.map((p) => p.id)
+      );
+    });
+
     it("builds the expected totals from the mock games", () => {
       const rows = buildRows(true, []);
       const byId = (n: number) => {
@@ -260,6 +298,9 @@ describe("TmntStandingsForm", () => {
       // player 1: 201 + 202 + 203 + 252 + 182 + 185, average 220 -> 9 per game
       expect(byId(1).total).toBe(1225);
       expect(byId(1).total_plus_total_hdcp).toBe(1225 + 9 * 6);
+      // player 10: average 170 -> (230 - 170) * 0.9 = 54 per game
+      expect(byId(10).total).toBe(1289);
+      expect(byId(10).total_plus_total_hdcp).toBe(1289 + 54 * 6);
     });
   });
 
@@ -280,6 +321,27 @@ describe("TmntStandingsForm", () => {
       renderForm();
 
       expect(mockedGetGameNums).toHaveBeenCalledWith(allResults);
+    });
+  });
+
+  // jsdom does no layout, so these check the classes and styles that make the
+  // table scroll and the headers stick, not the scrolling itself
+  describe("scroll box and sticky headers", () => {
+    it("renders the table inside a box that scrolls both ways", () => {
+      renderForm();
+
+      const scrollBox = screen.getByTestId("standings-scroll");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(screen.getByRole("table"));
+    });
+
+    it("makes the column headers sticky", () => {
+      renderForm();
+
+      // the thead is the first rowgroup in the table
+      const thead = at(screen.getAllByRole("rowgroup"), 0);
+      expect(thead).toContainElement(screen.getByRole("columnheader", { name: "Prize" }));
+      expect(thead).toHaveStyle({ position: "sticky", top: "0px", zIndex: "1" });
     });
   });
 
@@ -354,8 +416,52 @@ describe("TmntStandingsForm", () => {
 
   describe("table rows", () => {
     it("renders one body row per standings row", () => {
-      renderForm();
-      expect(getBodyRows()).toHaveLength(players.length);
+      renderForm({ div: scratchDiv });
+      expect(getBodyRows()).toHaveLength(scratchPlayers.length);
+    });
+
+    it("renders a row for every HDCP entry, including player 10", () => {
+      renderForm({ div: hdcpDiv });
+      expect(getBodyRows()).toHaveLength(hdcpPlayers.length);
+      expect(getPlayerOrder()).toContain(pid(10));
+      expect(getPlayerOrder()).not.toContain(pid(9));
+    });
+
+    it("shows player 10 second in the HDCP division", () => {
+      renderForm({ div: hdcpDiv });
+
+      expect(cellTexts(getBodyRow(1))).toEqual([
+        "2",
+        "Dana Williams",
+        "217",
+        "218",
+        "202",
+        "203",
+        "214",
+        "235",
+        "1289", // scratch total
+        "1613", // 1289 + (54 * 6)
+        money(150),
+      ]);
+    });
+
+    it("shows player 9 last in the Scratch division, with a minus +/-", () => {
+      renderForm({ div: scratchDiv });
+
+      expect(getPlayerOrder()).not.toContain(pid(10));
+      expect(cellTexts(getBodyRows().at(-1) as HTMLElement)).toEqual([
+        "9",
+        "Dave Johnson",
+        "180",
+        "169",
+        "197",
+        "217",
+        "188",
+        "199",
+        "1150",
+        "-50", // 1150 - (200 * 6)
+        "",
+      ]);
     });
 
     it("renders position, name, games, total link, plus/minus and prize for a scratch division", () => {
@@ -373,7 +479,7 @@ describe("TmntStandingsForm", () => {
         "239",
         "1456", // total_plus_total_hdcp, same as total for scratch
         "+256", // 1456 - (200 * 6)
-        money(212),
+        money(273),
       ]);
     });
 
@@ -391,29 +497,30 @@ describe("TmntStandingsForm", () => {
         "239",
         "1456", // scratch total
         "1666", // 1456 + (35 * 6)
-        money(5000),
+        money(273),
       ]);
     });
 
     it("shows the formatted prize for paid places and a blank prize for the rest", () => {
       renderForm({ div: scratchDiv });
 
-      // scratch division pays 2 places: 212 and 120
+      // scratch division pays 3 places: 273, 150 and 90
       const prizeOf = (index: number) => cellTexts(getBodyRow(index)).at(-1);
-      expect(prizeOf(0)).toBe("$212.00");
-      expect(prizeOf(1)).toBe("$120.00");
-      expect(prizeOf(2)).toBe("");
-      expect(prizeOf(7)).toBe("");
+      expect(prizeOf(0)).toBe("$273.00");
+      expect(prizeOf(1)).toBe("$150.00");
+      expect(prizeOf(2)).toBe("$90.00");
+      expect(prizeOf(3)).toBe("");
+      expect(prizeOf(8)).toBe("");
     });
 
     it("shows the prize text exactly as populateStandingsRows built it", () => {
-      // a 3-way tie split: 1/3 of 332 truncated to cents
+      // a 4-way tie for 1st: 1/4 of 513 (273 + 150 + 90)
       renderForm({
         div: scratchDiv,
-        rows: buildRows(false, [], { 8: { prize: "$110.66" } }),
+        rows: buildRows(false, [], { 8: { prize: "$128.25" } }),
       });
 
-      expect(cellTexts(getBodyRow(0)).at(-1)).toBe("$110.66");
+      expect(cellTexts(getBodyRow(0)).at(-1)).toBe("$128.25");
     });
 
     it("renders a blank cell for a game that has not been bowled", () => {
@@ -443,7 +550,7 @@ describe("TmntStandingsForm", () => {
         "232",
         "1456",
         "+256",
-        money(212),
+        money(273),
       ]);
     });
 
@@ -477,16 +584,21 @@ describe("TmntStandingsForm", () => {
     // handicap division totals (scratch / scratch + handicap):
     //   p1 1225/1279  p2 1286/1394  p3 1301/1463  p4 1182/1398
     //   p5 1312/1360  p6 1280/1382  p7 1193/1349  p8 1456/1666
+    //   p10 1289/1613  (player 9 is not in the handicap division)
+    const HDCP_TOTAL_ORDER = order(8, 10, 3, 4, 2, 6, 5, 7, 1);
+    const HDCP_SCRATCH_ORDER = order(8, 5, 3, 10, 2, 6, 1, 7, 4);
+    // full_name is "First Last": Dana Williams sorts first, then the Does
+    const HDCP_NAME_ORDER = order(10, 2, 4, 3, 1, 8, 7, 5, 6);
 
     it("sorts by total_plus_total_hdcp by default", () => {
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
-      expect(getPlayerOrder()).toEqual(order(8, 3, 4, 2, 6, 5, 7, 1));
+      expect(getPlayerOrder()).toEqual(HDCP_TOTAL_ORDER);
     });
 
     it("sorts by total even when populateStandingsRows returns another order", () => {
-      // rows built in mock player order (1-8), not ranking order
+      // rows built in mock player order, not ranking order
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
-      expect(getPlayerOrder()).not.toEqual(order(1, 2, 3, 4, 5, 6, 7, 8));
+      expect(getPlayerOrder()).not.toEqual(hdcpPlayers.map((p) => p.id));
       expect(at(getPlayerOrder(), 0)).toBe(pid(8));
     });
 
@@ -496,15 +608,16 @@ describe("TmntStandingsForm", () => {
         div: hdcpDiv,
         rows: hdcpRows({ 1: { total_plus_total_hdcp: 1463 } }),
       });
-      expect(getPlayerOrder()).toEqual(order(8, 3, 1, 4, 2, 6, 5, 7));
+      expect(getPlayerOrder()).toEqual(order(8, 10, 3, 1, 4, 2, 6, 5, 7));
     });
 
     it("sorts by player name when Player is clicked", () => {
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      // Jane, Jill, Joe, John Doe, then Terri, Tina, Tom, Tony Smith
-      expect(getPlayerOrder()).toEqual(order(2, 4, 3, 1, 8, 7, 5, 6));
+      // Dana Williams, then Jane, Jill, Joe, John Doe, then Terri, Tina,
+      // Tom, Tony Smith
+      expect(getPlayerOrder()).toEqual(HDCP_NAME_ORDER);
     });
 
     it("ignores case when sorting by player name", () => {
@@ -515,19 +628,22 @@ describe("TmntStandingsForm", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      expect(getPlayerOrder()).toEqual(order(2, 4, 3, 1, 8, 7, 5, 6));
+      expect(getPlayerOrder()).toEqual(HDCP_NAME_ORDER);
     });
 
     it("keeps each player's position when sorted by player", () => {
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      // Jane Doe (player 2) is 4th by total + handicap
-      expect(at(cellTexts(getBodyRow(0)), 0)).toBe("4");
-      expect(at(cellTexts(getBodyRow(0)), 1)).toBe("Jane Doe");
+      // Dana Williams (player 10) is 2nd by total + handicap
+      expect(at(cellTexts(getBodyRow(0)), 0)).toBe("2");
+      expect(at(cellTexts(getBodyRow(0)), 1)).toBe("Dana Williams");
+      // Jane Doe (player 2) is 5th by total + handicap
+      expect(at(cellTexts(getBodyRow(1)), 0)).toBe("5");
+      expect(at(cellTexts(getBodyRow(1)), 1)).toBe("Jane Doe");
       // Terri Smith (player 8) is still 1st and keeps the prize
-      expect(cellTexts(getBodyRow(4))).toEqual(
-        expect.arrayContaining(["1", "Terri Smith", money(5000)])
+      expect(cellTexts(getBodyRow(5))).toEqual(
+        expect.arrayContaining(["1", "Terri Smith", money(273)])
       );
     });
 
@@ -539,14 +655,14 @@ describe("TmntStandingsForm", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      expect(getPlayerOrder()).toEqual(order(4, 2, 3, 1, 8, 7, 5, 6));
+      expect(getPlayerOrder()).toEqual(order(10, 4, 2, 3, 1, 8, 7, 5, 6));
     });
 
     it("sorts by scratch total when Scratch is clicked", () => {
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
 
       fireEvent.click(screen.getByRole("button", { name: "Scratch" }));
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4));
+      expect(getPlayerOrder()).toEqual(HDCP_SCRATCH_ORDER);
     });
 
     it("breaks scratch total ties by total_plus_total_hdcp", () => {
@@ -558,7 +674,7 @@ describe("TmntStandingsForm", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Scratch" }));
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4));
+      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 10, 6, 1, 7, 4));
     });
 
     it("breaks full ties on scratch by name", () => {
@@ -569,7 +685,7 @@ describe("TmntStandingsForm", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Scratch" }));
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 1, 2, 6, 7, 4));
+      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 1, 10, 2, 6, 7, 4));
     });
 
     it("sorts a player with no games bowled (total 0) last when sorting by scratch", () => {
@@ -588,10 +704,10 @@ describe("TmntStandingsForm", () => {
       renderForm({ div: hdcpDiv, rows: hdcpRows() });
 
       fireEvent.click(screen.getByRole("button", { name: "Scratch" }));
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4));
+      expect(getPlayerOrder()).toEqual(HDCP_SCRATCH_ORDER);
 
       fireEvent.click(screen.getByRole("button", { name: "Total" }));
-      expect(getPlayerOrder()).toEqual(order(8, 3, 4, 2, 6, 5, 7, 1));
+      expect(getPlayerOrder()).toEqual(HDCP_TOTAL_ORDER);
     });
 
     it("can switch straight from the player sort to the scratch sort", () => {
@@ -599,19 +715,21 @@ describe("TmntStandingsForm", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
       fireEvent.click(screen.getByRole("button", { name: "Scratch" }));
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4));
+      expect(getPlayerOrder()).toEqual(HDCP_SCRATCH_ORDER);
     });
 
     it("sorts a scratch division by total by default", () => {
+      // player 9 (Dave Johnson, 1150) is last; player 10 is not in Scratch
       renderForm({ div: scratchDiv });
-      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4));
+      expect(getPlayerOrder()).toEqual(order(8, 5, 3, 2, 6, 1, 7, 4, 9));
     });
 
     it("sorts a scratch division by player name when Player is clicked", () => {
       renderForm({ div: scratchDiv });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      expect(getPlayerOrder()).toEqual(order(2, 4, 3, 1, 8, 7, 5, 6));
+      // Dave Johnson sorts first by "First Last"
+      expect(getPlayerOrder()).toEqual(order(9, 2, 4, 3, 1, 8, 7, 5, 6));
     });
   });
 
@@ -619,12 +737,13 @@ describe("TmntStandingsForm", () => {
     it("marks the last paid row with the cut-row class", () => {
       renderForm({ div: scratchDiv });
 
-      // 2 prize funds for the scratch division: the cut line is under the 2nd row
+      // 3 prize funds for the scratch division: the cut line is under the 3rd row
       const rows = getBodyRows();
       expect(rows[0]).not.toHaveClass("cut-row");
-      expect(rows[1]).toHaveClass("cut-row");
-      expect(rows[2]).not.toHaveClass("cut-row");
-      expect(rows[7]).not.toHaveClass("cut-row");
+      expect(rows[1]).not.toHaveClass("cut-row");
+      expect(rows[2]).toHaveClass("cut-row");
+      expect(rows[3]).not.toHaveClass("cut-row");
+      expect(rows[8]).not.toHaveClass("cut-row");
     });
 
     it("marks only one row", () => {
@@ -637,7 +756,11 @@ describe("TmntStandingsForm", () => {
     });
 
     it("bases the cut row on the rendered division's prize funds only", () => {
-      renderForm({ div: hdcpDiv });
+      // both mock divisions pay 3 places, so give handicap only 1 here
+      renderForm({
+        div: hdcpDiv,
+        divPfs: [...scratchPfs, makePf(divPfId4, hdcpDiv.id, 1, 273)],
+      });
 
       // 1 prize fund for the handicap division: the cut line is under the 1st row
       const rows = getBodyRows();
@@ -646,20 +769,21 @@ describe("TmntStandingsForm", () => {
     });
 
     it("keeps the cut line under place N when places N and N+1 tie", () => {
-      // players 5 and 3 tie for 2nd of 2 paid places and split the prize;
-      // the line still shows that 2 places are paid
+      // players 2 and 3 tie for 3rd of 3 paid places and split the prize;
+      // the line still shows that 3 places are paid
       renderForm({
         div: scratchDiv,
         rows: buildRows(false, amountsOf(scratchPfs), {
-          3: { total_plus_total_hdcp: 1312, position: 2, prize: money(60) },
-          5: { prize: money(60) },
+          2: { total_plus_total_hdcp: 1301, position: 3, prize: money(45) },
+          3: { prize: money(45) },
         }),
       });
 
       const rows = getBodyRows();
-      expect(rows[1]).toHaveClass("cut-row");
-      expect(rows[2]).not.toHaveClass("cut-row");
-      expect(cellTexts(getBodyRow(2)).at(-1)).toBe(money(60));
+      expect(rows[2]).toHaveClass("cut-row");
+      expect(rows[3]).not.toHaveClass("cut-row");
+      expect(cellTexts(getBodyRow(2)).at(-1)).toBe(money(45));
+      expect(cellTexts(getBodyRow(3)).at(-1)).toBe(money(45));
     });
 
     it.each(["Player", "Scratch"])(
@@ -678,10 +802,10 @@ describe("TmntStandingsForm", () => {
       renderForm({ div: scratchDiv });
 
       fireEvent.click(screen.getByRole("button", { name: "Player" }));
-      expect(getBodyRow(1)).not.toHaveClass("cut-row");
+      expect(getBodyRow(2)).not.toHaveClass("cut-row");
 
       fireEvent.click(screen.getByRole("button", { name: "Total" }));
-      expect(getBodyRow(1)).toHaveClass("cut-row");
+      expect(getBodyRow(2)).toHaveClass("cut-row");
     });
 
     it("does not mark any row when the division has no prize funds", () => {
@@ -710,8 +834,11 @@ describe("TmntStandingsForm", () => {
     });
 
     it("ignores other divisions' prize funds when sizing the Prize column", () => {
-      // the handicap division's 5000 prize comes first in the list
-      renderForm({ div: scratchDiv, divPfs: [...hdcpPfs, ...mockDivPfs] });
+      // a handicap prize of 5000 (125px if it were used) comes first in the list
+      renderForm({
+        div: scratchDiv,
+        divPfs: [makePf(divPfId4, hdcpDiv.id, 1, 5000), ...scratchPfs],
+      });
 
       expect(screen.getByRole("columnheader", { name: "Prize" })).toHaveStyle({
         width: "85px",

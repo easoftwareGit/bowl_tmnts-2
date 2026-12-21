@@ -1976,9 +1976,12 @@ describe("Bracket Class - resolvePlayerStatus", () => {
      *   match 2: Tony (p6) beats Tom (p5)      match 6: Terri beats Jane
      *   match 3: Terri (p8) beats Tina (p7)
      */
-    const createRealBracket = (): Bracket => {
+    const createRealBracket = (
+      games = mockGames,
+      tmntFullData = mockTmntFullData,
+    ): Bracket => {
       const initData: brktListInitialDataType = {
-        tmntFullData: mockTmntFullData,
+        tmntFullData,
         divId: divId1,
       };
       const bracketList = new BracketList(
@@ -1989,7 +1992,7 @@ describe("Bracket Class - resolvePlayerStatus", () => {
         undefined,
         initData,
       );
-      bracketList.createGameScoresMap(cloneDeep(mockGames));
+      bracketList.createGameScoresMap(cloneDeep(games));
       return bracketList.brackets[0];
     };
 
@@ -2036,5 +2039,182 @@ describe("Bracket Class - resolvePlayerStatus", () => {
       expect(bracket.winnerIds.size).toBe(0);
       expect(bracket.runnerUpIds.size).toBe(0);
     });
+
+    describe("one side of a match has no players yet", () => {
+      const gamesWithoutGame1For = (playerId: string) =>
+        mockGames.filter(
+          (game) => !(game.player_id === playerId && game.game_num === 1),
+        );
+
+      it("does not make Terri the winner when match 1 is incomplete", () => {
+        // no game 1 score for Jill, so Jane has no match 4 opponent
+        // and Terri has no match 6 opponent
+        const bracket = createRealBracket(gamesWithoutGame1For(playerId4));
+
+        expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId3)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId4)).toBe(playerStatusValues.IN_BRACKET);
+
+        // completed matches are still decided
+        expect(bracket.resolvePlayerStatus(playerId1)).toBe(playerStatusValues.LOSER);
+        expect(bracket.resolvePlayerStatus(playerId6)).toBe(playerStatusValues.LOSER);
+
+        expect(bracket.winnerIds.size).toBe(0);
+        expect(bracket.runnerUpIds.size).toBe(0);
+      });
+
+      it("does not make Jane the winner when match 3 is incomplete", () => {
+        const bracket = createRealBracket(gamesWithoutGame1For(playerId8));
+
+        expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId6)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId4)).toBe(playerStatusValues.LOSER);
+        expect(bracket.winnerIds.size).toBe(0);
+        expect(bracket.runnerUpIds.size).toBe(0);
+      });
+
+      it("keeps tied match 5 players in the bracket until match 4 is decided", () => {
+        // Tony ties Terri in match 5 (231), match 1 is incomplete
+        const games = gamesWithoutGame1For(playerId4).map((game) =>
+          game.player_id === playerId6 && game.game_num === 2
+            ? { ...game, score: 231 }
+            : game,
+        );
+        const bracket = createRealBracket(games);
+
+        expect(bracket.resolvePlayerStatus(playerId6)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.IN_BRACKET);
+        expect(bracket.semiFinalTies).toEqual(new Set([playerId6, playerId8]));
+        expect(bracket.winnerIds.size).toBe(0);
+      });
+
+      it("resolves the final after the missing score is entered", () => {
+        const bracket = createRealBracket(gamesWithoutGame1For(playerId4));
+        expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.IN_BRACKET);
+
+        bracket.parent?.createGameScoresMap(cloneDeep(mockGames));
+
+        expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.WINNER);
+        expect(bracket.resolvePlayerStatus(playerId2)).toBe(playerStatusValues.RUNNER_UP);
+      });
+    });
+
+    it.each([
+      // both capped at 300, so the final is a tie
+      { maxScore300: true, janeStatus: playerStatusValues.WINNER },
+      // Jane 290 + 20 = 310, Terri 285 + 35 = 320
+      { maxScore300: false, janeStatus: playerStatusValues.RUNNER_UP },
+    ])(
+      "resolves a final with totals over 300 when maxScore300 is $maxScore300",
+      ({ maxScore300, janeStatus }) => {
+        const tmntFullData = cloneDeep(mockTmntFullData);
+        tmntFullData.tmnt.max_score_300 = maxScore300;
+        const games = mockGames.map((game) => {
+          if (game.game_num !== 3) return game;
+          if (game.player_id === playerId2) return { ...game, score: 290 };
+          if (game.player_id === playerId8) return { ...game, score: 285 };
+          return game;
+        });
+        const bracket = createRealBracket(games, tmntFullData);
+
+        const jane = bracket.parent?.playersMap?.get(playerId2);
+        const terri = bracket.parent?.playersMap?.get(playerId8);
+        if (jane == null || terri == null) {
+          throw new Error("finalists not in players map");
+        }
+        jane.hdcp = 20;
+        terri.hdcp = 35;
+
+        expect(bracket.resolvePlayerStatus(playerId2)).toBe(janeStatus);
+        expect(bracket.resolvePlayerStatus(playerId8)).toBe(playerStatusValues.WINNER);
+      },
+    ); 
+    
+    describe("semifinal ties are resolved first, whoever is resolved first", () => {
+      const { WINNER, RUNNER_UP, LOSER } = playerStatusValues;
+
+      type ScoreType = [playerId: string, gameNum: number, score: number];
+      type TieCaseType = {
+        name: string;
+        scores: ScoreType[];
+        expected: [playerId: string, status: playerStatusValues][];
+      };
+
+      const tieCases: TieCaseType[] = [
+        {
+          name: "match 5 tie, match 4 player wins",
+          scores: [
+            [playerId6, 2, 231], [playerId8, 2, 231],
+            [playerId2, 3, 240], [playerId6, 3, 230], [playerId8, 3, 220],
+          ],
+          expected: [[playerId2, WINNER], [playerId6, RUNNER_UP], [playerId8, LOSER]],
+        },
+        {
+          name: "match 4 tie, match 5 player wins",
+          scores: [
+            [playerId2, 2, 211], [playerId4, 2, 211],
+            [playerId2, 3, 220], [playerId4, 3, 210], [playerId8, 3, 232],
+          ],
+          expected: [[playerId8, WINNER], [playerId2, RUNNER_UP], [playerId4, LOSER]],
+        },
+        {
+          name: "match 5 tie, tied player wins and the other outscores match 4",
+          scores: [
+            [playerId6, 2, 231], [playerId8, 2, 231],
+            [playerId2, 3, 212], [playerId6, 3, 235], [playerId8, 3, 240],
+          ],
+          expected: [[playerId8, WINNER], [playerId2, RUNNER_UP], [playerId6, LOSER]],
+        },
+        {
+          name: "matches 4, 5 and 6 all tie",
+          scores: [
+            [playerId2, 2, 211], [playerId4, 2, 211],
+            [playerId6, 2, 231], [playerId8, 2, 231],
+            [playerId2, 3, 240], [playerId4, 3, 230],
+            [playerId6, 3, 240], [playerId8, 3, 220],
+          ],
+          expected: [
+            [playerId2, WINNER], [playerId6, WINNER],
+            [playerId4, LOSER], [playerId8, LOSER],
+          ],
+        },
+      ];
+
+      const gamesWithScores = (scores: ScoreType[]) =>
+        mockGames.map((game) => {
+          const match = scores.find(
+            ([playerId, gameNum]) =>
+              playerId === game.player_id && gameNum === game.game_num,
+          );
+          return match ? { ...game, score: match[2] } : game;
+        });
+
+      it.each(tieCases)("$name", ({ scores, expected }) => {
+        expected.forEach((first) => {
+          // new bracket each time, with a different player resolved first
+          const bracket = createRealBracket(gamesWithScores(scores));
+          const ordered = [first, ...expected.filter((one) => one !== first)];
+
+          const result = ordered.map(([playerId]) => [
+            playerId,
+            bracket.resolvePlayerStatus(playerId),
+          ]);
+
+          expect(result).toEqual(ordered);
+        });
+      });
+
+      it("does not split the runner up prize with the player who lost the tie", () => {
+        const bracket = createRealBracket(gamesWithScores(tieCases[0].scores));
+
+        bracket.resolvePlayerStatus(playerId2); // winner first
+
+        expect(bracket.runnerUpIds).toEqual(new Set([playerId6]));
+        expect(bracket.playerEarnings(playerId6)).toBe(bracket.runnerUpAmount);
+        expect(bracket.playerEarnings(playerId8)).toBe(0);
+      });
+    });
+
   });
 });

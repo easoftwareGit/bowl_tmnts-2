@@ -943,13 +943,12 @@ const getMoneysError = (tmntFullData: tmntFullType): tmntFullDataErrType => {
   const brkts: brktType[] = tmntFullData.brkts;
   const divs: divType[] = tmntFullData.divs;
   const elims: elimType[] = tmntFullData.elims;
-  const events: eventType[] = tmntFullData.events; 
+  const events: eventType[] = tmntFullData.events;
   const squads: squadType[] = tmntFullData.squads;
-  const pots: potType[] = tmntFullData.pots;  
-
+  const pots: potType[] = tmntFullData.pots;
   const moneys: tmntMoneyType[] = tmntFullData.moneys;
-  
-  // must have moneys array 
+
+  // must have moneys array
   if (!moneys || !Array.isArray(moneys)) {
     return {
       errorCode: ErrorCode.MISSING_DATA,
@@ -959,14 +958,16 @@ const getMoneysError = (tmntFullData: tmntFullType): tmntFullDataErrType => {
     };
   }
   // must have parents if have child data
+  // pots, brkts and elims may be empty, but must be arrays
   if (
-    !events ||
     !Array.isArray(events) ||
-    !divs ||
     !Array.isArray(divs) ||
-    !squads ||
     !Array.isArray(squads) ||
-    ((divs.length === 0 || squads.length === 0) && moneys.length > 0)
+    !Array.isArray(pots) ||
+    !Array.isArray(brkts) ||
+    !Array.isArray(elims) ||
+    ((events.length === 0 || divs.length === 0 || squads.length === 0) &&
+      moneys.length > 0)
   ) {
     return {
       errorTable: "moneys",
@@ -976,62 +977,53 @@ const getMoneysError = (tmntFullData: tmntFullType): tmntFullDataErrType => {
     };
   }
 
-  // ok to have 0 moneys
-  let validMoneys: validTmntMoneyType = { tmntMoneys: [], errorCode: ErrorCode.NONE };
   const moneysErr: tmntFullDataErrType = {
     ...noError,
   };
-  // ok to have 0 pots
+  // ok to have 0 moneys
   if (moneys.length === 0) return moneysErr;
 
-  validMoneys = validateTmntMoneys(moneys);
+  const validMoneys: validTmntMoneyType = validateTmntMoneys(moneys);
   if (
     validMoneys.errorCode !== ErrorCode.NONE ||
     validMoneys.tmntMoneys.length !== moneys.length
   ) {
     moneysErr.errorTable = "moneys";
     moneysErr.errorCode = validMoneys.errorCode;
-    if (validMoneys.tmntMoneys.length === 0) {
-      moneysErr.errorIndex = 0;
-    } else {
-      const errorIndex = moneys.findIndex((money) => !isValidBtDbId(money.id, "mon"));
-      if (errorIndex < 0) {
-        moneysErr.errorIndex = validMoneys.tmntMoneys.length;
-      } else {
-        moneysErr.errorIndex = errorIndex;
-      }
-    }
+    // validateTmntMoneys stops at the first bad row and returns the
+    // rows before it, so the number of rows returned is the bad row's index
+    moneysErr.errorIndex = validMoneys.tmntMoneys.length;
     moneysErr.message = advancedErrMsg(moneysErr);
     return moneysErr;
   }
-  // validateMoneys is called without parent event, div or squad data
-  // check parent/child relationships here
-  for (let i = 0; i < moneys.length; i++) {
-    const tmntMoney = moneys[i];
-    const event = events.find((e) => e.id === tmntMoney.event_id);
-    if (!event) {
-      moneysErr.errorTable = "moneys";
-      moneysErr.errorCode = ErrorCode.MISSING_DATA;
-      moneysErr.errorIndex = i;
-      moneysErr.message = "moneys has no parent event at index " + moneysErr.errorIndex;
-      return moneysErr;
+
+  // validateTmntMoneys is called without parent data
+  // check parent/child relationships here, using the sanitized rows
+  const missingParent = (index: number, parent: string): tmntFullDataErrType => ({
+    errorTable: "moneys",
+    errorCode: ErrorCode.MISSING_DATA,
+    errorIndex: index,
+    message: `moneys has no parent ${parent} at index ${index}`,
+  });
+  for (let i = 0; i < validMoneys.tmntMoneys.length; i++) {
+    const tmntMoney = validMoneys.tmntMoneys[i];
+    if (!events.some((e) => e.id === tmntMoney.event_id)) {
+      return missingParent(i, "event");
     }
-    const div = divs.find((d) => d.id === tmntMoney.div_id);
-    if (!div) {
-      moneysErr.errorTable = "moneys";
-      moneysErr.errorCode = ErrorCode.MISSING_DATA;
-      moneysErr.errorIndex = i;
-      moneysErr.message = "moneys has no parent div at index " + moneysErr.errorIndex;
-      return moneysErr;
+    if (!divs.some((d) => d.id === tmntMoney.div_id)) {
+      return missingParent(i, "div");
     }
-    const squad = squads.find((s) => s.id === tmntMoney.squad_id);
-    if (!squad) {
-      moneysErr.errorTable = "moneys";
-      moneysErr.errorCode = ErrorCode.MISSING_DATA;
-      moneysErr.errorIndex = i;
-      moneysErr.message =
-        "moneys has no parent squad at index " + moneysErr.errorIndex;
-      return moneysErr;
+    if (!squads.some((s) => s.id === tmntMoney.squad_id)) {
+      return missingParent(i, "squad");
+    }
+    if (tmntMoney.pot_id && !pots.some((p) => p.id === tmntMoney.pot_id)) {
+      return missingParent(i, "pot");
+    }
+    if (tmntMoney.brkt_id && !brkts.some((b) => b.id === tmntMoney.brkt_id)) {
+      return missingParent(i, "brkt");
+    }
+    if (tmntMoney.elim_id && !elims.some((e) => e.id === tmntMoney.elim_id)) {
+      return missingParent(i, "elim");
     }
   }
   // if got here, then no errors in moneys
@@ -1616,16 +1608,16 @@ export const validateFullTmnt = (
   fullTmntErr = getElimEntriesError(tmntFullData);
   if (fullTmntErr.errorCode !== ErrorCode.NONE) return fullTmntErr;
 
-  // validate moneys
-  fullTmntErr = getMoneysError(tmntFullData);
-  if (fullTmntErr.errorCode !== ErrorCode.NONE) return fullTmntErr;
-
   // validate pots
   fullTmntErr = getPotsError(tmntFullData);
   if (fullTmntErr.errorCode !== ErrorCode.NONE) return fullTmntErr;
 
   // validate potEntries
   fullTmntErr = getPotEntriesError(tmntFullData);
+  if (fullTmntErr.errorCode !== ErrorCode.NONE) return fullTmntErr;
+
+  // validate moneys - after pots, brkts and elims, which moneys can point to
+  fullTmntErr = getMoneysError(tmntFullData);
   if (fullTmntErr.errorCode !== ErrorCode.NONE) return fullTmntErr;
 
   // validate players

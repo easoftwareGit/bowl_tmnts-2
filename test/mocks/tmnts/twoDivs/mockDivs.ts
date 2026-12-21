@@ -192,7 +192,7 @@ export const mockSquads: squadType[] = [
     lane_count_err: "",
     starting_lane: 1,
     starting_lane_err: "",
-    squad_date_str: todayStr,
+    squad_date_str: todayStr(),
     squad_date_err: "",
     squad_time: "10:00",
     squad_time_err: "",    

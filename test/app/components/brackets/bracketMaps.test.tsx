@@ -25,12 +25,38 @@ import {
   playerId5,
   playerId6,
   playerId7,
-  playerId8,  
+  playerId8,
+  playerId9,
+  playerId10,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { calcHandicap } from "@/lib/db/helpers";
 import { populatePlayerRows } from "@/app/(private)/dataEntry/playersForm/populatePlayerRows";
 import { Bracket } from "@/components/brackets/bracketClass";
 import cloneDeep from "lodash/cloneDeep";
+import type { tmntFullType } from "@/lib/types/types";
+
+/**
+ * The mock has 10 players, but only players 1 - 8 are entered in the
+ * brackets. Player 9 (Dave Johnson) is in the Scratch division with no
+ * bracket entries, and player 10 (Dana Williams) is only in the HDCP
+ * division. createPlayersMap is given the players in a bracket, so the
+ * tests use only the player rows for players 1 - 8.
+ */
+const brktPlayerIds = [
+  playerId1,
+  playerId2,
+  playerId3,
+  playerId4,
+  playerId5,
+  playerId6,
+  playerId7,
+  playerId8,
+];
+
+const brktPlayerRows = (tmntData: tmntFullType) =>
+  populatePlayerRows(tmntData).filter((player) =>
+    brktPlayerIds.includes(player.id),
+  );
 
 
 describe("bracketMaps", () => {
@@ -123,23 +149,27 @@ describe("bracketMaps", () => {
       oneBrktId8,
     ];
 
-    const playerBrackets = [
-      playerId1,
-      playerId2,
-      playerId3,
-      playerId4,
-      playerId5,
-      playerId6,
-      playerId7,
-      playerId8,
-    ].map((playerId) => ({
+    const playerBrackets = brktPlayerIds.map((playerId) => ({
       playerId,
       bracketIds,
     }));
 
+    describe("mock data", () => {
+      it("has 10 player rows, 8 of them in the brackets", () => {
+        expect(populatePlayerRows(mockTmntFullData)).toHaveLength(10);
+        expect(brktPlayerRows(mockTmntFullData)).toHaveLength(8);
+      });
+
+      it("has no bracket player rows for players 9 and 10", () => {
+        const ids = brktPlayerRows(mockTmntFullData).map((p) => p.id);
+        expect(ids).not.toContain(playerId9);
+        expect(ids).not.toContain(playerId10);
+      });
+    });
+
     describe("scratch division", () => {
       it("creates one map entry for every player", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -152,7 +182,7 @@ describe("bracketMaps", () => {
       });
 
       it("maps every player to a handicap of 0", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -181,7 +211,7 @@ describe("bracketMaps", () => {
       hdcpDiv.hdcp_for = "Game";
 
       it("maps every player to the correct handicap", () => {
-        const playerRows = populatePlayerRows(hdcpTmntData);
+        const playerRows = brktPlayerRows(hdcpTmntData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -207,7 +237,7 @@ describe("bracketMaps", () => {
 
     describe("general tests", () => {
       it("uses the player id as the map key", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -224,7 +254,7 @@ describe("bracketMaps", () => {
       });
 
       it("maps every player to the correct player info", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -248,7 +278,7 @@ describe("bracketMaps", () => {
       });
 
       it("maps every player to the correct bracket ids", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const playerMap = createPlayersMap(
           playerRows,
@@ -265,7 +295,7 @@ describe("bracketMaps", () => {
       });
 
       it("throws an error when a player has no division entry", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const missingPlayer = playerRows[0];
 
@@ -289,7 +319,7 @@ describe("bracketMaps", () => {
       });
 
       it("throws an error when a player has no bracket ids", () => {
-        const playerRows = populatePlayerRows(mockTmntFullData);
+        const playerRows = brktPlayerRows(mockTmntFullData);
 
         const missingPlayer = playerRows[0];
 
@@ -310,6 +340,23 @@ describe("bracketMaps", () => {
         ).toThrow(
           `Bracket Ids not found for player ${missingPlayer.id}.`,
         );
+      });
+
+      it("throws an error for a player in the division who is in no brackets", () => {
+        // player 9 is in the Scratch division, but has no bracket ids
+        const playerRows = populatePlayerRows(mockTmntFullData).filter(
+          (player) =>
+            brktPlayerIds.includes(player.id) || player.id === playerId9,
+        );
+
+        expect(() =>
+          createPlayersMap(
+            playerRows,
+            mockTmntFullData.divEntries,
+            mockTmntFullData.divs[0],
+            playerBrackets,
+          ),
+        ).toThrow(`Bracket Ids not found for player ${playerId9}.`);
       });
 
       it("returns an empty map when given no players", () => {

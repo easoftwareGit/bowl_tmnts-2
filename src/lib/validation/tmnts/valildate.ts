@@ -8,87 +8,76 @@ import { blankTmnt } from "@/lib/db/initVals";
 import { validDateString } from "@/lib/dateTools";
 
 /**
- * checks for required data and returns error code if missing 
- * 
+ * checks for required data and returns error code if missing
+ *
  * @param tmnt - tournament data to check
- * @returns - {ErrorCode.MISSING_DATA, ErrorCode.NONE, ErrorCode.OtherError}
+ * @returns - {ErrorCode.MISSING_DATA, ErrorCode.NONE, ErrorCode.OTHER_ERROR}
  */
-const gotTmntData = (tmnt: tmntType): ErrorCode => { 
+const gotTmntData = (tmnt: tmntType): ErrorCode => {
   try {
-    if (!tmnt 
+    if (!tmnt
       || !tmnt.id
       || !sanitizeTournamentName(tmnt.tmnt_name)
-      || (!tmnt.start_date_str) 
-      || (!tmnt.end_date_str)  
+      || !tmnt.start_date_str
+      || !tmnt.end_date_str
       || !tmnt.bowl_id
-      || !tmnt.user_id)
+      || !tmnt.user_id
+      // missing = null/undefined. wrong type is checked in validTmntData
+      || tmnt.max_score_300 === undefined
+      || tmnt.max_score_300 === null)
     {
       return ErrorCode.MISSING_DATA
     }
-    return ErrorCode.NONE    
+    return ErrorCode.NONE
   } catch (error) {
     return ErrorCode.OTHER_ERROR
   }
 }
 
-export const validTmntName = (tmntName: string): boolean => {  
+export const validTmntName = (tmntName: string): boolean => {
   const sanitized = sanitizeTournamentName(tmntName);
   return (sanitized.length > 0 && sanitized.length <= maxTmntNameLength)
 }
 
 /**
- * checks if start and end dates are valid 
- * 
+ * checks if start and end dates are valid
+ *  - both must be valid date strings
+ *  - both must be in the range minDate to maxDate
+ *  - end cannot be before start
+ *
  * @param startDateStr - start date as string
- * @param endDateStr = end date as string
- * @returns - boolean: true if dates are valid 
+ * @param endDateStr - end date as string
+ * @returns - boolean: true if dates are valid
  */
-export const validTmntDates = (startDateStr: string, endDateStr: string): boolean => {     
-  //  - both must be valid dates
-  //  - end cannot be before start  
-  if (!startDateStr || !endDateStr) {
-    return false
-  }
-  let startDate: Date = null as any
-  let endDate: Date = null as any
-  if (typeof startDateStr === 'string') {
-    if (validDateString(startDateStr)) {
-      startDate = new Date(startDateStr)
-    } else {
-      return false
-    }
-  }
-  if (typeof endDateStr === 'string') {
-    if (validDateString(endDateStr)) {
-      endDate = new Date(endDateStr)
-    } else {
-      return false
-    }
-  }
-  if (!isValid(startDate) || !isValid(endDate)) {
-    return false
-  }       
+export const validTmntDates = (startDateStr: string, endDateStr: string): boolean => {
+  if (!startDateStr || !endDateStr) return false
+  if (typeof startDateStr !== 'string' || typeof endDateStr !== 'string') return false
+  if (!validDateString(startDateStr) || !validDateString(endDateStr)) return false
+
+  const startDate = new Date(startDateStr)
+  const endDate = new Date(endDateStr)
+  if (!isValid(startDate) || !isValid(endDate)) return false
+
   // if date not in valid range
-  if (compareAsc(startDate, minDate) < 0 || compareAsc(startDate, maxDate) > 0) { 
-    return false               
-  }
-  if (compareAsc(endDateStr, minDate) < 0 || compareAsc(endDateStr, maxDate) > 0) {
+  if (compareAsc(startDate, minDate) < 0 || compareAsc(startDate, maxDate) > 0) {
     return false
-  }   
+  }
+  if (compareAsc(endDate, minDate) < 0 || compareAsc(endDate, maxDate) > 0) {
+    return false
+  }
   // start must be before or equal to end
-  return (compareAsc(startDateStr, endDateStr) <= 0) 
+  return compareAsc(startDate, endDate) <= 0
 }
 
 /**
  * checks if foreign key is valid
- * 
- * @param FkId - foreign key 
+ *
+ * @param FkId - foreign key
  * @param idType - id type - 'usr' or 'bwl'
  * @returns boolean - true if foreign key is valid
  */
-export const validTmntFkId = (FkId: string, idType: idTypes): boolean => { 
-
-  if (!(FkId) || !isValidBtDbId(FkId, idType)) {
+export const validTmntFkId = (FkId: string, idType: idTypes): boolean => {
+  if (!FkId || !isValidBtDbId(FkId, idType)) {
     return false
   }
   return (idType === 'bwl' || idType === 'usr')
@@ -96,14 +85,13 @@ export const validTmntFkId = (FkId: string, idType: idTypes): boolean => {
 
 /**
  * checks if tournament data is valid
- * 
+ *
  * @param tmnt - tournament data to check
- * @returns - {ErrorCode.INVALID_DATA, ErrorCode.NONE, ErrorCode.OtherError}
+ * @returns - {ErrorCode.INVALID_DATA, ErrorCode.NONE, ErrorCode.OTHER_ERROR}
  */
-const validTmntData = (tmnt: tmntType): ErrorCode => { 
-
-  try {           
-    if (!tmnt) return ErrorCode.INVALID_DATA    
+const validTmntData = (tmnt: tmntType): ErrorCode => {
+  try {
+    if (!tmnt) return ErrorCode.INVALID_DATA
     if (!isValidBtDbId(tmnt.id, 'tmt')) {
       return ErrorCode.INVALID_DATA
     }
@@ -119,6 +107,9 @@ const validTmntData = (tmnt: tmntType): ErrorCode => {
     if (!validTmntFkId(tmnt.user_id, 'usr')) {
       return ErrorCode.INVALID_DATA
     }
+    if (typeof tmnt.max_score_300 !== 'boolean') {
+      return ErrorCode.INVALID_DATA
+    }
     return ErrorCode.NONE;
   } catch (error) {
     return ErrorCode.OTHER_ERROR
@@ -126,45 +117,46 @@ const validTmntData = (tmnt: tmntType): ErrorCode => {
 }
 
 /**
- * sanitizes tournament data - DOES NOT VALIDATE 
- * 
+ * sanitizes tournament data - DOES NOT VALIDATE
+ *
  * @param tmnt  - tournament data to sanitize
  * @returns tmnt object with sanitized data
  */
-export const sanitizeTmnt = (tmnt: tmntType): tmntType => { 
+export const sanitizeTmnt = (tmnt: tmntType): tmntType => {
   if (!tmnt) return null as any;
-  const sanditizedTmnt: tmntType = {
-    ...blankTmnt,      
-    start_date_str: '',
-    end_date_str: '',
-  }  
+  // blankTmnt has blank id, blank dates and max_score_300: false
+  const sanitizedTmnt: tmntType = { ...blankTmnt }
+  // max_score_300 starts as null and stays null unless the input is a boolean
+  sanitizedTmnt.max_score_300 = null as any; 
   if (tmnt.id) {
-    sanditizedTmnt.id = sanitizeBtDbId(tmnt.id);
+    sanitizedTmnt.id = sanitizeBtDbId(tmnt.id);
   }
-  sanditizedTmnt.tmnt_name = sanitizeTournamentName(tmnt.tmnt_name) 
+  sanitizedTmnt.tmnt_name = sanitizeTournamentName(tmnt.tmnt_name)
   if (typeof tmnt.start_date_str === 'string' && validDateString(tmnt.start_date_str)) {
-    sanditizedTmnt.start_date_str = tmnt.start_date_str  
+    sanitizedTmnt.start_date_str = tmnt.start_date_str
   }
   if (typeof tmnt.end_date_str === 'string' && validDateString(tmnt.end_date_str)) {
-    sanditizedTmnt.end_date_str = tmnt.end_date_str
+    sanitizedTmnt.end_date_str = tmnt.end_date_str
   }
-  if (tmnt.bowl_id) {    
-    sanditizedTmnt.bowl_id = sanitizeBtDbId(tmnt.bowl_id);
-  } 
+  if (tmnt.bowl_id) {
+    sanitizedTmnt.bowl_id = sanitizeBtDbId(tmnt.bowl_id);
+  }
   if (tmnt.user_id) {
-    sanditizedTmnt.user_id = sanitizeBtDbId(tmnt.user_id);
-  } 
-  return sanditizedTmnt
+    sanitizedTmnt.user_id = sanitizeBtDbId(tmnt.user_id);
+  }
+  if (typeof tmnt.max_score_300 === 'boolean') {
+    sanitizedTmnt.max_score_300 = tmnt.max_score_300
+  }
+  return sanitizedTmnt
 }
 
 /**
  * valildates a tournament data object
- * 
+ *
  * @param tmnt - tournament data to check
- * @returns - {ErrorCode.MISSING_DATA, ErrorCode.INVALID_DATA, ErrorCode.NONE, ErrorCode.OtherError} 
+ * @returns - {ErrorCode.MISSING_DATA, ErrorCode.INVALID_DATA, ErrorCode.NONE, ErrorCode.OTHER_ERROR}
  */
-export const validateTmnt = (tmnt: tmntType): ErrorCode => { 
-
+export const validateTmnt = (tmnt: tmntType): ErrorCode => {
   try {
     const errCode = gotTmntData(tmnt)
     if (errCode !== ErrorCode.NONE) {
@@ -210,11 +202,11 @@ export function isTmntFullType(input: unknown): input is tmntFullType {
     Array.isArray((input as any).players) &&
     Array.isArray((input as any).potEntries) &&
     Array.isArray((input as any).pots) &&
-    Array.isArray((input as any).squads) 
+    Array.isArray((input as any).squads)
   );
 }
 
 export const exportedForTesting = {
   gotTmntData,
-  validTmntData 
+  validTmntData
 }

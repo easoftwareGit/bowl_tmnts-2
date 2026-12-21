@@ -90,7 +90,7 @@ export default function ElimPrizeFundEntry() {
   const elimEntryFees =
     tmntData?.moneys?.find(
       (money) =>
-        money.descrip === "ENTRIES" &&
+        money.category === "ENTRIES" &&
         money.flow === "IN" &&
         money.pot_id === null &&
         money.brkt_id === null &&

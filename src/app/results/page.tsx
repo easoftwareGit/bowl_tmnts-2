@@ -33,7 +33,9 @@ function getShownYear(years: YearObj[], selectedYear: string): string {
 export default function TmntResultsPage() {
   const dispatch = useDispatch<AppDispatch>();
 
-  const [tmntYear, setTmntYear] = useState(todayYearStr);
+  // Read today's year once, when the page opens. The function form means
+  // todayYearStr() is not called again on every render.
+  const [tmntYear, setTmntYear] = useState(() => todayYearStr());
 
   const stateTmnts = useSelector((state: RootState) => state.tmnts);
   const tmnts: tmntsListType[] = stateTmnts.tmnts;

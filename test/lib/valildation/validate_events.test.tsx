@@ -1107,7 +1107,7 @@ describe("tests for event validation", () => {
         ...validEvent,
         team_size: 'abc' as any,
         games: ['abc', 'def'] as any,
-        sort_order: startOfDayFromString(todayStr) as Date as any,
+        sort_order: startOfDayFromString(todayStr()) as Date as any,
       };
       const sanitizedEvent = sanitizeEvent(testEvent);
       expect(sanitizedEvent.team_size).toBe(null);

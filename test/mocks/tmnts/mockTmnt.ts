@@ -19,10 +19,11 @@ export const mockTmnt: tmntType = {
   tmnt_name_err: "",
   bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
   bowl_id_err: "",
-  start_date_str: todayStr,
+  start_date_str: todayStr(),
   start_date_err: "",
-  end_date_str: todayStr,
+  end_date_str: todayStr(),
   end_date_err: "",
+  max_score_300: true,
   bowl: {
     bowl_name: "Earl Anthony's Dublin Bowl",
     city: "Dublin",

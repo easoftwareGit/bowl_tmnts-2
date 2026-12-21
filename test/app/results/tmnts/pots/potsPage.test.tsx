@@ -24,12 +24,15 @@ import { tmntGameResult } from "@/lib/types/resultsTypes";
 import { potPfType, potType, tmntFullType } from "@/lib/types/types";
 import {
   divId1,
+  divId2,
   mockPotPfs,
   mockTmntFullData,
   playerId1,
   playerId2,
   potId1,
   potId2,
+  potId3,
+  potId4,
   squadId1,
   tmntId,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -76,10 +79,12 @@ jest.mock("react-redux", () => ({
 }));
 
 jest.mock("@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice", () => ({
-  fetchOneTmntGameResults: jest.fn((id: string) => ({
-    type: "oneTmntGameResults/fetch",
-    payload: id,
-  })),
+  fetchOneTmntGameResults: jest.fn(
+    (args: { tmntId: string; maxScore300: boolean }) => ({
+      type: "oneTmntGameResults/fetch",
+      payload: args,
+    })
+  ),
   getOneTmntGameResultsRequestedTmntId: (s: MockState) => s.results.requestedTmntId,
   getOneTmntGameResultsTmntId: (s: MockState) => s.results.tmntId,
   getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
@@ -207,7 +212,16 @@ const otherTmntId = "tmt_00000000000000000000000000000000";
 const seriesPotId = "pot_99999999999999999999999999999999";
 const numGames = 6; // mock squad has 6 games
 
-const resultsAction = { type: "oneTmntGameResults/fetch", payload: tmntId };
+// mock tmnt has max_score_300: true
+const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
+// the args the page passes to fetchOneTmntGameResults
+const resultsArgs = (id: string = tmntId, maxScore300: boolean = MAX_SCORE_300) => ({
+  tmntId: id,
+  maxScore300,
+});
+
+const resultsAction = { type: "oneTmntGameResults/fetch", payload: resultsArgs() };
 const potPfsAction = { type: "potPfs/fetch", payload: tmntId };
 
 describe("PotsPage", () => {
@@ -310,17 +324,30 @@ describe("PotsPage", () => {
 
   // -------------------------------------------------------------------------
   describe("mock data", () => {
-    it("has a game pot then a last game pot in the same division", () => {
-      expect(gamePot.id).toBe(potId1);
-      expect(gamePot.pot_type).toBe(ptGame);
-      expect(lastGamePot.id).toBe(potId2);
-      expect(lastGamePot.pot_type).toBe(ptLastGame);
-      expect(lastGamePot.div_id).toBe(gamePot.div_id);
+    it("has a game pot then a last game pot for each division", () => {
+      const mockPots = mockTmntFullData.pots.map(({ id, div_id, pot_type }) => ({
+        id,
+        div_id,
+        pot_type,
+      }));
+      expect(mockPots).toEqual([
+        { id: potId1, div_id: divId1, pot_type: ptGame },
+        { id: potId2, div_id: divId1, pot_type: ptLastGame },
+        { id: potId3, div_id: divId2, pot_type: ptGame },
+        { id: potId4, div_id: divId2, pot_type: ptLastGame },
+      ]);
     });
 
-    it("has prize funds for both pots", () => {
-      expect(potPfs.filter((pf) => pf.pot_id === potId1)).toHaveLength(2);
-      expect(potPfs.filter((pf) => pf.pot_id === potId2)).toHaveLength(2);
+    it("has one prize for each game pot and two for each last game pot", () => {
+      const amountsFor = (potId: string) =>
+        potPfs.filter((pf) => pf.pot_id === potId).map((pf) => Number(pf.amount));
+
+      // game pots: 1st place only, paid each game
+      expect(amountsFor(potId1)).toEqual([15]);
+      expect(amountsFor(potId3)).toEqual([14.5]);
+      // last game pots: 1st and 2nd place
+      expect(amountsFor(potId2)).toEqual([45, 10]);
+      expect(amountsFor(potId4)).toEqual([45, 10]);
     });
   });
 
@@ -344,19 +371,77 @@ describe("PotsPage", () => {
       expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
     });
 
-    it("fetches results and prizes while the tournament data is still loading", () => {
+    it("fetches only the prizes while the tournament data is still loading", () => {
       setTmntHook({ hasData: false });
       setIdleState();
       render(<PotsPage />);
-      expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+    });
+
+    it("fetches only the prizes when the tournament failed to load", () => {
+      setTmntHook({ hasData: false, failed: true, error: "Network Error" });
+      setIdleState();
+      render(<PotsPage />);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+    });
+
+    it("fetches the results once the tournament data finishes loading", () => {
+      setTmntHook({ hasData: false });
+      setIdleState();
+      const { rerender } = render(<PotsPage />);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+
+      setTmntHook();
+      rerender(<PotsPage />);
+
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledTimes(1);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
+      expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+    });
+
+    it("does not fetch results while the tournament data is for a different tournament", () => {
+      tmntFullData.tmnt.id = otherTmntId;
+      setTmntHook();
+      setIdleState();
+      render(<PotsPage />);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      expect(mockDispatch).toHaveBeenCalledWith(potPfsAction);
+    });
+
+    it("passes the tournament's max_score_300 setting (true) to the results fetch", () => {
+      expect(MAX_SCORE_300).toBe(true);
+      setIdleState();
+      render(<PotsPage />);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: true,
+      });
+    });
+
+    it("passes max_score_300 false when the tournament has it turned off", () => {
+      tmntFullData.tmnt.max_score_300 = false;
+      setTmntHook();
+      setIdleState();
+      render(<PotsPage />);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: false,
+      });
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: "oneTmntGameResults/fetch",
+        payload: { tmntId, maxScore300: false },
+      });
     });
 
     it("fetches results when they are for a different tournament", () => {
       mockState.results.tmntId = otherTmntId;
       mockState.results.requestedTmntId = otherTmntId;
       render(<PotsPage />);
-      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
     });
@@ -429,9 +514,17 @@ describe("PotsPage", () => {
       it("refetches the results when this tournament's results are stale", () => {
         mockState.results.stale = true;
         render(<PotsPage />);
-        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
         expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      });
+
+      it("refetches stale results with the tournament's max_score_300 setting", () => {
+        tmntFullData.tmnt.max_score_300 = false;
+        setTmntHook();
+        mockState.results.stale = true;
+        render(<PotsPage />);
+        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
       });
 
       it("does not refetch stale results while a request is already loading", () => {
@@ -853,10 +946,36 @@ describe("PotsPage", () => {
       expect(mockDispatch).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole("button", { name: "Retry" }));
-      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockFetchPotPfs).not.toHaveBeenCalled();
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+    });
+
+    it("Retry passes the tournament's max_score_300 setting", async () => {
+      const user = userEvent.setup();
+      tmntFullData.tmnt.max_score_300 = false;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "failed";
+      render(<PotsPage />);
+
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Retry does not fetch while the tournament data is for a different tournament", async () => {
+      const user = userEvent.setup();
+      tmntFullData.tmnt.id = otherTmntId;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "failed";
+      render(<PotsPage />);
+
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
     it("does not build pot rows before the results are loaded", () => {
@@ -1125,4 +1244,57 @@ describe("PotsPage", () => {
       expect(screen.getByTestId("pot-last-game")).toHaveTextContent(lastGamePot.id);
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe("pots in more than one division", () => {
+    beforeEach(() => {
+      // all 4 mock pots: scratch game, scratch last game,
+      // handicap game, handicap last game
+      tmntFullData.pots = cloneDeep(mockTmntFullData.pots);
+      setTmntHook();
+    });
+
+    it("renders a button for each pot in both divisions", () => {
+      render(<PotsPage />);
+      const buttons = getPotButtons();
+      expect(buttons).toHaveLength(4);
+      tmntFullData.pots.forEach((pot, i) => {
+        expect(at(buttons, i)).toHaveTextContent(getPotShortName(pot, tmntFullData.divs));
+      });
+    });
+
+    it("selects only the first division's game pot by default", () => {
+      render(<PotsPage />);
+      expect(at(getPotButtons(), 0)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+      expect(screen.getByTestId("pot-games")).toHaveTextContent(potId1);
+    });
+
+    it("changes the pot passed to PotGames when the other division's game pot is selected", async () => {
+      const user = userEvent.setup();
+      render(<PotsPage />);
+      expect(screen.getByTestId("pot-games")).toHaveTextContent(potId1);
+
+      await user.click(at(getPotButtons(), 2));
+
+      expect(at(getPotButtons(), 0)).toHaveAttribute("aria-pressed", "false");
+      expect(at(getPotButtons(), 2)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("pot-games")).toHaveTextContent(potId3);
+      expect(lastProps(mockPotGames.mock.lastCall).pot_id).toBe(potId3);
+    });
+
+    it("changes the pot passed to PotLastGame when the other division's last game pot is selected", async () => {
+      const user = userEvent.setup();
+      render(<PotsPage />);
+      await user.click(at(getPotButtons(), 1));
+      expect(screen.getByTestId("pot-last-game")).toHaveTextContent(potId2);
+
+      await user.click(at(getPotButtons(), 3));
+
+      expect(at(getPotButtons(), 1)).toHaveAttribute("aria-pressed", "false");
+      expect(at(getPotButtons(), 3)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("pot-last-game")).toHaveTextContent(potId4);
+      expect(lastProps(mockPotLastGame.mock.lastCall).pot_id).toBe(potId4);
+    });
+  });  
 });

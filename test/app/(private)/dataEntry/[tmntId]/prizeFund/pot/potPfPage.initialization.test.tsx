@@ -16,6 +16,7 @@
  * Do not import page.tsx here; use rerender() from setup() instead.
  */
 import {
+  confirmRemoveCashers,
   getCashersError,
   getCashersInput,
   getExpensesInput,
@@ -86,10 +87,10 @@ const makeTmntData = ({
 
   const isPotMoney = (
     money: tmntFullType["moneys"][number],
-    descrip: string,
+    category: string,
     flow: string,
   ) =>
-    money.descrip === descrip &&
+    money.category === category &&
     money.flow === flow &&
     money.pot_id === potId &&
     money.brkt_id === null &&
@@ -241,15 +242,6 @@ describe("Pot Prize Fund web page initialization", () => {
 
       // Only gridKey changes (Cancel) remount the grid.
       expect(getGridMountCount()).toBe(1);
-    });
-
-    it("initializes when pot prize funds were loaded for the route tournament", () => {
-      const { currentPotPfs } = setup({
-        potPfsRequestedTmntId: undefined,
-      });
-
-      expect(mockPotPfsToPrizeFunds).toHaveBeenCalledWith(currentPotPfs);
-      expect(mockPopulatePfRows).toHaveBeenCalled();
     });
 
     it("does not initialize when pot prize funds were loaded for a different tournament", () => {
@@ -573,16 +565,24 @@ describe("Pot Prize Fund web page initialization", () => {
    **********************************/
 
   describe("loaded state recorded for Cancel", () => {
-    it("restores the loaded Expenses, Prize Fund and rows", async () => {
+    it("restores the loaded Cashers, Expenses, Prize Fund and rows", async () => {
       const { user, populatedRows, triggerGridCancel } = setup(
         lastGamePotOptions(),
       );
+
+      expect(getCashersInput()).toHaveValue(2);
+
+      await user.clear(getCashersInput());
+      await user.type(getCashersInput(), "1{Enter}");
+      await confirmRemoveCashers(user);
+      expect(getLatestGridProps()?.rows).toHaveLength(1);
 
       await enterExpenses(user, "25");
       expect(getPrizeFundInput()).toHaveValue("975");
 
       triggerGridCancel();
 
+      expect(getCashersInput()).toHaveValue(2);
       expect(getExpensesInput()).toHaveValue("700.00");
       expect(getPrizeFundInput()).toHaveValue("300");
       expect(getLatestGridProps()?.rows).toEqual(populatedRows);

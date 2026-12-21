@@ -70,3 +70,17 @@ export type brktGamesTableRow = {
 
   [key: GameNum]: number;
 };
+
+export type playerPayouts = {
+  player_id: string;  
+  div_id: string;
+  div_sort_order: number;
+  brkt_id: string;
+  brkt_sort_order: number;
+  pot_id: string;
+  pot_sort_order: number;
+  pot_game_num: number;
+  elim_id: string;
+  elim_sort_order: number;
+  amount: number;  
+}

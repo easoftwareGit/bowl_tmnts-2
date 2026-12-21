@@ -553,6 +553,7 @@ export default function EditPlayersPage() {
             <PlayersEntryForm
               rows={rows}
               setRows={setRows}
+              allBrktsList={allBrktsList}
               enableEditing={enableEditing}
               onNavigateAfterSave={() => setIsNavigatingAfterSave(true)}
               onSaved={setSavedRows}

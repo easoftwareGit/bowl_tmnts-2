@@ -60,9 +60,9 @@ export const extractBrktEntries = (brkt: unknown): brktEntryType[] => {
     (entry) => entry.brkt_refunds != null
   );
 
-  return typedBrkt.brkt_entries.map((brktEntry) => {
-    const brktFeeNum = Number(typedBrkt?.fee);
+  const brktFeeNum = Number(typedBrkt.fee);
 
+  return typedBrkt.brkt_entries.map((brktEntry) => {
     return {
       ...blankBrktEntry,
       id: brktEntry.id ?? "",
@@ -274,6 +274,8 @@ export const extractOneBrkts = (oneBrkts: any): oneBrktType[] => {
  * @returns {playerType[]} - array of players with extracted data
  */
 export const extractPlayers = (players: any): playerType[] => {
+  if (!players || !Array.isArray(players)) return [];
+
   return players.map((player: any) => ({
     ...blankPlayer,
     id: player.id,
@@ -351,21 +353,23 @@ export const extractSquads = (squads: any): squadType[] => {
  * extracts money data from GET API response
  *
  * @param {any} tmntMoneys - array of tmntMoneys from GET API response
- * @returns {tmntMoneyType[]} - array of players with extracted data
+ * @returns {tmntMoneyType[]} - array of tmntMoneys with extracted data
  */
 export const extractTmntMoneys = (tmntMoneys: any): tmntMoneyType[] => {
+  if (!tmntMoneys || !Array.isArray(tmntMoneys)) return [];
+
   return tmntMoneys.map((tmntMoney: any) => ({
     ...blankTmntMoney,
     id: tmntMoney.id,
     event_id: tmntMoney.event_id,
     squad_id: tmntMoney.squad_id,
     div_id: tmntMoney.div_id,
-    descrip: tmntMoney.descrip,
+    category: tmntMoney.category,    
     flow: tmntMoney.flow,
     amount: Number(tmntMoney.amount) || 0,
-    pot_id: tmntMoney.pot_id,
-    brkt_id: tmntMoney.brkt_id,
-    elim_id: tmntMoney.elim_id,
+    pot_id: tmntMoney.pot_id ?? null,
+    brkt_id: tmntMoney.brkt_id ?? null,
+    elim_id: tmntMoney.elim_id ?? null,
     sort_order: tmntMoney.sort_order
   }));
 };

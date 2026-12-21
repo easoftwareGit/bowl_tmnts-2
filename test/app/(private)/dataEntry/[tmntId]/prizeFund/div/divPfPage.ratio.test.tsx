@@ -8,6 +8,7 @@ import {
   enterRatio,
   getCalcCashersInput,
   getCashersInput,
+  getDivNumPlayers,
   getLatestRows,
   getRatioInput,
   mockBtDbUuid,
@@ -16,7 +17,10 @@ import {
   setup,
   standardBeforeEach,
 } from "./divPfPage.testSetup";
-import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+import {
+  divId1,
+  mockTmntFullData,
+} from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*
  * Ratio input ("Cash Ratio. 1 in"):
@@ -29,6 +33,9 @@ import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/moc
  *           fewer cashers -> "Remove Cashers" confirm; Yes removes, No restores
  *           same count    -> ratio applied, rows unchanged
  *   - calculated cashers = players / ratio (not floored)
+ *
+ * Players are the players entered in the route division, not all of the
+ * players in the tournament.
  *
  * With players = P: ratio 1 -> P cashers; ratio P -> 1 casher.
  *
@@ -48,10 +55,24 @@ const ratioErrMsg = (numPlayers: number): string =>
 
 const twoDec = (value: number): number => Number(value.toFixed(2));
 
+/**
+ * The route tournament with only numPlayers players entered in divId1.
+ * The other division keeps its players, which must not change the limits.
+ */
+const tmntDataWithDivPlayers = (numPlayers: number) => ({
+  ...mockTmntFullData,
+  divEntries: [
+    ...mockTmntFullData.divEntries
+      .filter((entry) => entry.div_id === divId1)
+      .slice(0, numPlayers),
+    ...mockTmntFullData.divEntries.filter((entry) => entry.div_id !== divId1),
+  ],
+});
+
 const setupWithRows = () => {
   const result = setup();
   const initialCashers = result.populatedRows.length;
-  const numPlayers = result.tmntData.players.length;
+  const numPlayers = getDivNumPlayers(result.tmntData, result.divId);
   return {
     ...result,
     initialCashers,
@@ -119,6 +140,48 @@ describe("Division Prize Fund web page ratio input", () => {
     expect(screen.getByTestId("dangerRatio")).toHaveTextContent("");
   });
 
+  // 8 players / 3 cashers = 2.666..., shown as 2.67. The page must compare the
+  // ratios as shown: floor(8 / 2.67) is 2, so treating 2.67 as a new ratio
+  // would ask the user to remove a casher they did not change.
+  it.each(["blur", "enter"] as const)(
+    "changes nothing when a rounded ratio is entered again (%s)",
+    async (commit) => {
+      const { user, populatedRows } = setup({
+        divId: divId1,
+        tmntData: tmntDataWithDivPlayers(8),
+      });
+      expect(populatedRows).toHaveLength(3); // mock data precondition
+      expect(getRatioInput()).toHaveValue(2.67);
+      const rowsBefore = getLatestRows();
+
+      await enterRatio(user, "2.67", commit);
+
+      expect(queryConfirmModal()).not.toBeInTheDocument();
+      expect(getLatestRows()).toBe(rowsBefore);
+      expect(getRatioInput()).toHaveValue(2.67);
+      expect(screen.getByTestId("dangerRatio")).toHaveTextContent("");
+    },
+  );
+
+  /***************
+   * Empty input *
+   ***************/
+
+  it.each(["blur", "enter"] as const)(
+    "restores the applied ratio when the input is left empty (%s)",
+    async (commit) => {
+      const { user, initialRatio } = setupWithRows();
+      const rowsBefore = getLatestRows();
+
+      await enterRatio(user, "", commit);
+
+      expect(getRatioInput()).toHaveValue(twoDec(initialRatio));
+      expect(getLatestRows()).toBe(rowsBefore);
+      expect(queryConfirmModal()).not.toBeInTheDocument();
+      expect(screen.getByTestId("dangerRatio")).toHaveTextContent("");
+    },
+  );
+
   /****************
    * More cashers *
    ****************/
@@ -158,7 +221,7 @@ describe("Division Prize Fund web page ratio input", () => {
     it("adds the first row when the division has no prize funds yet", async () => {
       // no rows: cashers 0 and ratio 0.00 on load
       const { user, divId, tmntData } = setup({ divPfs: [] });
-      const numPlayers = tmntData.players.length;
+      const numPlayers = getDivNumPlayers(tmntData, divId);
       expect(numPlayers).toBeGreaterThan(1); // precondition
 
       // ratio = players -> exactly one casher
@@ -332,6 +395,23 @@ describe("Division Prize Fund web page ratio input", () => {
       expect(getLatestRows()).toHaveLength(1);
     });
 
+    it("applies the original ratio when it is entered again after a removal", async () => {
+      const { user, initialCashers, initialRatio, numPlayers } =
+        setupWithRows();
+      expect(initialCashers).toBeGreaterThanOrEqual(2);
+
+      await enterRatio(user, String(numPlayers));
+      await confirmRemoveCashers(user);
+      expect(getLatestRows()).toHaveLength(1);
+
+      // If Yes did not save the confirmed ratio, the page would treat the
+      // original ratio as already applied and leave one row in the grid.
+      await enterRatio(user, initialRatio.toFixed(2));
+
+      expect(getLatestRows()).toHaveLength(initialCashers);
+      expect(getCashersInput()).toHaveValue(initialCashers);
+    });
+
     it("keeps the rows and restores the inputs when No is clicked", async () => {
       const { user, initialCashers, initialRatio, numPlayers } =
         setupWithRows();
@@ -415,13 +495,11 @@ describe("Division Prize Fund web page ratio input", () => {
    *****************/
 
   it.each([0, 1])(
-    "limits the ratio to 1 with %p players and says so in the error",
+    "limits the ratio to 1 with %p players in the division and says so in the error",
     async (numPlayers) => {
       const { user } = setup({
-        tmntData: {
-          ...mockTmntFullData,
-          players: mockTmntFullData.players.slice(0, numPlayers),
-        },
+        divId: divId1,
+        tmntData: tmntDataWithDivPlayers(numPlayers),
       });
 
       await enterRatio(user, "5");
@@ -429,6 +507,7 @@ describe("Division Prize Fund web page ratio input", () => {
       expect(screen.getByTestId("dangerRatio")).toHaveTextContent(
         ratioErrMsg(1),
       );
+      expect(getRatioInput()).toHaveValue(1);
     },
   );
 });

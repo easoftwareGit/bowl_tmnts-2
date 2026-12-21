@@ -1,11 +1,12 @@
 // PUBLIC route - no auth check on purpose.
 // Returns ONLY the tournament director's public contact info for one tournament.
 // Never returns ids, roles, hashes or any other user column.
+// Never returns database error details: errors are logged on the server and
+// the caller gets a generic message. All error responses use { error }.
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isValidBtDbId } from "@/lib/validation/validation";
-import { standardCatchReturn } from "@/app/api/apiCatch";
 
 export async function GET(
   request: Request,
@@ -39,6 +40,8 @@ export async function GET(
  
     return NextResponse.json({ director: tmnt.users }, { status: 200 });
   } catch (error) {
-    return standardCatchReturn(error, "Error getting tournament director");
+    // log the details on the server only; this route is public
+    console.error("Error getting tournament director", error);
+    return NextResponse.json({ error: "server error" }, { status: 500 });
   }
 }

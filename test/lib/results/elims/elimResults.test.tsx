@@ -1,3 +1,5 @@
+// test/lib/results/elims/elimResults.test.tsx
+// tests for src/lib/results/elims/elimResults.ts
 import {
   buildElimResultsRows,
   erAliveKey,
@@ -45,14 +47,17 @@ jest.mock("@/lib/results/calcResults", () => {
   };
 });
 
-type playerRow = tmntFullType["players"][number];
 type elimEntryRow = tmntFullType["elimEntries"][number];
 
 /**
  * Uses the mock tournament as is:
- * - elimId1: games 1 - 3, all 8 players entered
- * - elimId2: games 4 - 6, all 8 players entered
+ * - elimId1: games 1 - 3, players 1 - 8 entered
+ * - elimId2: games 4 - 6, players 1 - 8 entered
  * - scores from mockGames
+ *
+ * The mock has 10 players. Players 9 (Dave Johnson) and 10 (Dana Williams)
+ * have scores in mockGames, so they are in tmntResults, but they are not
+ * entered in either elim.
  *
  * Both elims are in the Scratch division, so hdcp is 0 and
  * "Game N + Hdcp" equals "Game N" unless a test sets a handicap.
@@ -165,15 +170,24 @@ const withHdcpScore = (
     return copy;
   });
 
-/** mock tournament plus the given players, each entered in elimId1 */
-const withAddedPlayers = (
-  players: playerRow[],
-  entries: elimEntryRow[],
-): tmntFullType => ({
+/**
+ * mock tournament plus the given elim entries. Players 9 and 10 are already
+ * mock players, so only their elim entries are added.
+ */
+const withAddedEntries = (entries: elimEntryRow[]): tmntFullType => ({
   ...mockTmntFullData,
-  players: [...mockTmntFullData.players, ...players],
   elimEntries: [...mockTmntFullData.elimEntries, ...entries],
 });
+
+/** returns results with the given rows replacing the rows for the same players */
+const withReplacedResults = (
+  results: tmntGameResult[],
+  replacements: tmntGameResult[],
+): tmntGameResult[] =>
+  results.map(
+    (result) =>
+      replacements.find((r) => r.player_id === result.player_id) ?? result,
+  );
 
 /**
  * Returns a copy of the mock tournament where elimId1 has only the given
@@ -238,26 +252,6 @@ const makeResult = (playerId: string, scores: number[]): tmntGameResult => {
   return result;
 };
 
-const player9: playerRow = {
-  ...mockTmntFullData.players[0],
-  id: playerId9,
-  first_name: "Bob",
-  last_name: "Jones",
-  average: 205,
-  lane: 32,
-  position: "B",
-};
-
-const player10: playerRow = {
-  ...mockTmntFullData.players[0],
-  id: playerId10,
-  first_name: "Beth",
-  last_name: "Jones",
-  average: 185,
-  lane: 32,
-  position: "C",
-};
-
 const elimEntry9: elimEntryRow = {
   ...mockTmntFullData.elimEntries[0],
   id: "een_01234ec07f824b0e93169ae78e8b4b3e",
@@ -272,6 +266,8 @@ const elimEntry10: elimEntryRow = {
   player_id: playerId10,
 };
 
+// test scores for players 9 and 10. They replace the mock scores so the
+// odd-number tests can place p9 between p5 and p2 in game 1.
 const player9Result = makeResult(playerId9, [220, 214, 240, 200, 210, 220]);
 const player10Result = makeResult(
   playerId10,
@@ -309,6 +305,14 @@ describe("buildElimResultsRows", () => {
       expect(new Set(rows.map((r) => r.player_id))).toEqual(
         new Set(allPlayerIds),
       );
+    });
+
+    it("has no rows for players 9 and 10, who have results but are not entered", () => {
+      // the mock has scores for all 10 players
+      expect(results).toHaveLength(10);
+      const ids = rows.map((r) => r.player_id);
+      expect(ids).not.toContain(playerId9);
+      expect(ids).not.toContain(playerId10);
     });
 
     it("fills player_id, full_name, hdcp and a null prize", () => {
@@ -649,6 +653,15 @@ describe("buildElimResultsRows", () => {
   });
 
   describe("which players are included", () => {
+    it("the mock enters only players 1 - 8 in each elim", () => {
+      [elimId1, elimId2].forEach((elimId) => {
+        const entered = mockTmntFullData.elimEntries
+          .filter((entry) => entry.elim_id === elimId)
+          .map((entry) => entry.player_id);
+        expect(new Set(entered)).toEqual(new Set(allPlayerIds));
+      });
+    });
+
     it("includes only players entered in this elim, not other elims", () => {
       // p7 and p8 are still entered in elimId2, but not in elimId1
       const tmnt = withElim1Entries(
@@ -855,7 +868,8 @@ describe("buildElimResultsRows", () => {
   });
 
   /**
-   * Two added players, built like the mock players and entries.
+   * Mock players 9 and 10 entered in elimId1, with test scores in place of
+   * their mock scores.
    *
    * Scores, games 1 - 6 (Scratch division, hdcp 0):
    *
@@ -909,11 +923,11 @@ describe("buildElimResultsRows", () => {
      * Game 3 (last game, 3 players, nobody out): p8 232, p5 227, p6 217
      */
     it("10 players: game 1 has 10, game 2 has 5, game 3 has 3", () => {
-      const tmnt = withAddedPlayers(
-        [player9, player10],
-        [elimEntry9, elimEntry10],
-      );
-      const allResults = [...results, player9Result, player10Result];
+      const tmnt = withAddedEntries([elimEntry9, elimEntry10]);
+      const allResults = withReplacedResults(results, [
+        player9Result,
+        player10Result,
+      ]);
 
       const rows = buildElimResultsRows(elimId1, tmnt, allResults, elim1MockPfs);
 
@@ -962,8 +976,9 @@ describe("buildElimResultsRows", () => {
      * Game 3 (last game, 3 players, nobody out): p8 232, p5 227, p6 217
      */
     it("9 players: game 1 has 9, game 2 has 5, game 3 has 3", () => {
-      const tmnt = withAddedPlayers([player9], [elimEntry9]);
-      const allResults = [...results, player9Result];
+      // p10 has results but is not entered
+      const tmnt = withAddedEntries([elimEntry9]);
+      const allResults = withReplacedResults(results, [player9Result]);
 
       const rows = buildElimResultsRows(elimId1, tmnt, allResults, elim1MockPfs);
 
@@ -981,9 +996,11 @@ describe("buildElimResultsRows", () => {
       });
       expect(rowFor(rows, playerId9)[erAliveKey(2)]).toBe(false);
       expect(rowFor(rows, playerId9)[tgrHdcpKey(3)]).toBeNull();
+      // the name comes from the mock player: Dave Johnson
       expect(rowFor(rows, playerId9).full_name).toBe(
         getPlayerName(tmnt.players, playerId9),
       );
+      expect(rows.map((r) => r.player_id)).not.toContain(playerId10);
 
       expect(rows.map((r) => r.player_id)).toEqual([
         playerId8,
@@ -1157,8 +1174,11 @@ describe("buildElimResultsRows", () => {
     });
 
     describe("10 players, 3 finalists", () => {
-      const tmnt = withAddedPlayers([player9, player10], [elimEntry9, elimEntry10]);
-      const allResults = [...results, player9Result, player10Result];
+      const tmnt = withAddedEntries([elimEntry9, elimEntry10]);
+      const allResults = withReplacedResults(results, [
+        player9Result,
+        player10Result,
+      ]);
 
       it("pays only the top two when only two places are paid", () => {
         const rows = buildElimResultsRows(elimId1, tmnt, allResults, elim1Pfs);
@@ -1447,11 +1467,11 @@ describe("buildElimResultsRows", () => {
      * eliminated: p9, p2, p4, p1, p3, p7, p10
      */
     describe("10 players, 3 finalists", () => {
-      const tmnt = withAddedPlayers(
-        [player9, player10],
-        [elimEntry9, elimEntry10],
-      );
-      const allResults = [...results, player9Result, player10Result];
+      const tmnt = withAddedEntries([elimEntry9, elimEntry10]);
+      const allResults = withReplacedResults(results, [
+        player9Result,
+        player10Result,
+      ]);
       const eliminated = [
         playerId9,
         playerId2,
@@ -1578,352 +1598,3 @@ describe("buildElimResultsRows", () => {
     );
   });
 });
-
-// /**
-//  * getElimAdvancingScores() reads the rows built by buildElimResultsRows():
-//  * for each decided game before the last, it returns the lowest handicapped
-//  * score of the players who advanced (Alive === true).
-//  *
-//  * elimId1 with the mock scores:
-//  *   game 1: p8 230, p6 229, p5 225, p2 210 advance -> 210
-//  *   game 2: p8 231, p5 226 advance                 -> 226
-//  *   game 3: last game, no entry
-//  *
-//  * elimId2 with the mock scores:
-//  *   game 4: p2 265, p3 264, p8 263, p1 252 advance -> 252
-//  *   game 5: p8 261, p3 242 advance                 -> 242
-//  *   game 6: last game, no entry
-//  */
-// describe("getElimAdvancingScores", () => {
-//   const results = buildResults();
-
-//   const getElim = (tmnt: tmntFullType, id: string): elimType => {
-//     const elim = tmnt.elims.find((e) => e.id === id);
-//     if (!elim) throw new Error(`no elim ${id}`);
-//     return elim;
-//   };
-//   const elim1 = getElim(mockTmntFullData, elimId1);
-//   const elim2 = getElim(mockTmntFullData, elimId2);
-
-//   /** builds the rows for elimId1, then gets the advancing scores */
-//   const scoresForElim1 = (
-//     tmnt: tmntFullType = mockTmntFullData,
-//     tmntResults: tmntGameResult[] = results,
-//   ): Map<number, number> => {
-//     const rows = buildElimResultsRows(elimId1, tmnt, tmntResults, elim1MockPfs);
-//     return getElimAdvancingScores(rows, getElim(tmnt, elimId1));
-//   };
-
-//   /** hand-built row with the given hdcp score and Alive value per game */
-//   const makeRow = (
-//     playerId: string,
-//     games: Record<number, [number | null, boolean | null]>,
-//   ): elimResults => {
-//     const row: elimResults = {
-//       position: null,
-//       player_id: playerId,
-//       full_name: "",
-//       hdcp: 0,
-//       prize: null,
-//     };
-//     Object.entries(games).forEach(([gameStr, [score, alive]]) => {
-//       const game = Number(gameStr);
-//       row[tgrGameKey(game)] = score;
-//       row[tgrHdcpKey(game)] = score;
-//       row[erAliveKey(game)] = alive;
-//     });
-//     return row;
-//   };
-
-//   describe("complete elims", () => {
-//     it("returns the lowest advancing score for each game before the last", () => {
-//       const scores = scoresForElim1();
-
-//       expect(scores.get(1)).toBe(210);
-//       expect(scores.get(2)).toBe(226);
-//     });
-
-//     it("has no entry for the last game", () => {
-//       const scores = scoresForElim1();
-
-//       expect(scores.has(3)).toBe(false);
-//       expect(scores.size).toBe(2);
-//     });
-
-//     it("has keys in game order", () => {
-//       expect([...scoresForElim1().keys()]).toEqual([1, 2]);
-//     });
-
-//     it("uses the elim's own game numbers for an elim that starts at game 4", () => {
-//       const rows = buildElimResultsRows(
-//         elimId2,
-//         mockTmntFullData,
-//         results,
-//         elim2MockPfs,
-//       );
-//       const scores = getElimAdvancingScores(rows, elim2);
-
-//       expect([...scores.entries()]).toEqual([
-//         [4, 252],
-//         [5, 242],
-//       ]);
-//       expect(scores.has(1)).toBe(false);
-//       expect(scores.has(6)).toBe(false);
-//     });
-
-//     it("does not change the rows", () => {
-//       const rows = buildElimResultsRows(
-//         elimId1,
-//         mockTmntFullData,
-//         results,
-//         elim1MockPfs,
-//       );
-//       const before = cloneDeep(rows);
-
-//       getElimAdvancingScores(rows, elim1);
-
-//       expect(rows).toEqual(before);
-//     });
-//   });
-
-//   describe("number of players", () => {
-//     it("5 players: 205 then 211", () => {
-//       // game 1: p5 225, p2 210, p4 205 advance
-//       // game 2: p5 226, p2 211 advance
-//       const tmnt = withElim1Entries([
-//         playerId1,
-//         playerId2,
-//         playerId3,
-//         playerId4,
-//         playerId5,
-//       ]);
-
-//       expect([...scoresForElim1(tmnt).entries()]).toEqual([
-//         [1, 205],
-//         [2, 211],
-//       ]);
-//     });
-
-//     it("7 players: 210 then 226", () => {
-//       const tmnt = withElim1Entries(
-//         allPlayerIds.filter((id) => id !== playerId7),
-//       );
-
-//       expect([...scoresForElim1(tmnt).entries()]).toEqual([
-//         [1, 210],
-//         [2, 226],
-//       ]);
-//     });
-
-//     it("9 players: 210 then 216", () => {
-//       // game 1: p8, p6, p5, p9 220, p2 210 advance
-//       // game 2: p8 231, p5 226, p6 216 advance
-//       const tmnt = withAddedPlayers([player9], [elimEntry9]);
-
-//       expect([
-//         ...scoresForElim1(tmnt, [...results, player9Result]).entries(),
-//       ]).toEqual([
-//         [1, 210],
-//         [2, 216],
-//       ]);
-//     });
-
-//     it("10 players: 210 then 216", () => {
-//       const tmnt = withAddedPlayers(
-//         [player9, player10],
-//         [elimEntry9, elimEntry10],
-//       );
-//       const allResults = [...results, player9Result, player10Result];
-
-//       expect([...scoresForElim1(tmnt, allResults).entries()]).toEqual([
-//         [1, 210],
-//         [2, 216],
-//       ]);
-//     });
-
-//     it("1 player: that player's own score each game", () => {
-//       // p1: 201, 202
-//       const tmnt = withElim1Entries([playerId1]);
-
-//       expect([...scoresForElim1(tmnt).entries()]).toEqual([
-//         [1, 201],
-//         [2, 202],
-//       ]);
-//     });
-//   });
-
-//   describe("ties", () => {
-//     it("tie for the last spot in game 1: the tied score is the advancing score", () => {
-//       // p4 scores 210, tying p2. game 2: p8 231, p5 226 advance
-//       const tiedResults = withHdcpScore(results, playerId4, 1, 210);
-
-//       expect([...scoresForElim1(mockTmntFullData, tiedResults).entries()]).toEqual([
-//         [1, 210],
-//         [2, 226],
-//       ]);
-//     });
-
-//     it("tie for the last spot in game 2: the tied score is the advancing score", () => {
-//       // p6 scores 226 in game 2, tying p5
-//       const tiedResults = withHdcpScore(results, playerId6, 2, 226);
-
-//       expect(scoresForElim1(mockTmntFullData, tiedResults).get(2)).toBe(226);
-//     });
-
-//     it("everyone ties: the tied score every game", () => {
-//       let allTied = results;
-//       allPlayerIds.forEach((id) => {
-//         [1, 2, 3].forEach((game) => {
-//           allTied = withHdcpScore(allTied, id, game, 200);
-//         });
-//       });
-
-//       expect([...scoresForElim1(mockTmntFullData, allTied).entries()]).toEqual([
-//         [1, 200],
-//         [2, 200],
-//       ]);
-//     });
-//   });
-
-//   describe("handicap", () => {
-//     it("returns handicapped scores, not scratch scores", () => {
-//       // p7 has 50 hdcp: game 1 190 + 50 = 240, game 2 191 + 50 = 241
-//       // game 1: p7 240, p8 230, p6 229, p5 225 advance -> 225
-//       // game 2: p7 241, p8 231 advance                 -> 231
-//       const hdcpResults = buildResults({ [playerId7]: 50 });
-
-//       expect([
-//         ...scoresForElim1(mockTmntFullData, hdcpResults).entries(),
-//       ]).toEqual([
-//         [1, 225],
-//         [2, 231],
-//       ]);
-//     });
-//   });
-
-//   describe("partial scores", () => {
-//     it("returns an empty map when game 1 is not complete", () => {
-//       const partialResults = withNullScores(results, [playerId1], [1, 2, 3]);
-
-//       expect(scoresForElim1(mockTmntFullData, partialResults).size).toBe(0);
-//     });
-
-//     it("returns only game 1 when game 2 is not complete", () => {
-//       const partialResults = withNullScores(
-//         results,
-//         [playerId2, playerId5],
-//         [2, 3],
-//       );
-
-//       expect([
-//         ...scoresForElim1(mockTmntFullData, partialResults).entries(),
-//       ]).toEqual([[1, 210]]);
-//     });
-
-//     it("returns games 1 and 2 when only the last game is not complete", () => {
-//       const partialResults = withNullScores(results, [playerId5], [3]);
-
-//       expect([
-//         ...scoresForElim1(mockTmntFullData, partialResults).entries(),
-//       ]).toEqual([
-//         [1, 210],
-//         [2, 226],
-//       ]);
-//     });
-
-//     it("returns only game 4 for elimId2 when game 5 is not complete", () => {
-//       const partialResults = withNullScores(results, [playerId3], [5, 6]);
-//       const rows = buildElimResultsRows(
-//         elimId2,
-//         mockTmntFullData,
-//         partialResults,
-//         elim2MockPfs,
-//       );
-
-//       expect([...getElimAdvancingScores(rows, elim2).entries()]).toEqual([
-//         [4, 252],
-//       ]);
-//     });
-//   });
-
-//   describe("hand-built rows", () => {
-//     it("ignores rows that are eliminated (false) or not decided (null)", () => {
-//       const rows = [
-//         makeRow(playerId1, { 1: [220, true], 2: [210, true], 3: [200, true] }),
-//         makeRow(playerId2, { 1: [215, true], 2: [190, false], 3: [null, null] }),
-//         makeRow(playerId3, { 1: [150, false], 2: [null, null], 3: [null, null] }),
-//       ];
-
-//       expect([...getElimAdvancingScores(rows, elim1).entries()]).toEqual([
-//         [1, 215],
-//         [2, 210],
-//       ]);
-//     });
-
-//     it("stops at the first game with no advancing players", () => {
-//       // game 1 undecided, so game 2 is ignored even if marked alive
-//       const rows = [
-//         makeRow(playerId1, { 1: [220, null], 2: [210, true], 3: [200, null] }),
-//       ];
-
-//       expect(getElimAdvancingScores(rows, elim1).size).toBe(0);
-//     });
-
-//     it("treats a null score on an advancing row as 0", () => {
-//       const rows = [
-//         makeRow(playerId1, { 1: [220, true], 2: [null, null], 3: [null, null] }),
-//         makeRow(playerId2, { 1: [null, true], 2: [null, null], 3: [null, null] }),
-//       ];
-
-//       expect(getElimAdvancingScores(rows, elim1).get(1)).toBe(0);
-//     });
-
-//     it("returns an empty map for a one-game elim", () => {
-//       const rows = [makeRow(playerId1, { 1: [220, true] })];
-
-//       expect(getElimAdvancingScores(rows, { ...elim1, games: 1 }).size).toBe(0);
-//     });
-//   });
-
-//   describe("data guards", () => {
-//     it("returns an empty map for empty rows", () => {
-//       expect(getElimAdvancingScores([], elim1).size).toBe(0);
-//     });
-
-//     it.each([undefined, null, {}, "not an array"])(
-//       "returns an empty map for invalid rows: %p",
-//       (badRows) => {
-//         expect(
-//           getElimAdvancingScores(badRows as unknown as elimResults[], elim1).size,
-//         ).toBe(0);
-//       },
-//     );
-
-//     it.each([undefined, null])(
-//       "returns an empty map for a missing elim: %p",
-//       (badElim) => {
-//         const rows = buildElimResultsRows(
-//           elimId1,
-//           mockTmntFullData,
-//           results,
-//           elim1MockPfs,
-//         );
-
-//         expect(
-//           getElimAdvancingScores(rows, badElim as unknown as elimType).size,
-//         ).toBe(0);
-//       },
-//     );
-
-//     it("returns an empty map for the rows of an invalid elim id", () => {
-//       const rows = buildElimResultsRows(
-//         unknownElimId,
-//         mockTmntFullData,
-//         results,
-//         elim1MockPfs,
-//       );
-
-//       expect(getElimAdvancingScores(rows, elim1).size).toBe(0);
-//     });
-//   });
-// });

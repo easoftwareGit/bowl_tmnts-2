@@ -17,6 +17,7 @@ const reports: reportOption[] = [
   { id: "recapsPerTeam", label: "Recaps - per Team" },
   { id: "scoreGrid", label: "Scores Grid" },
   { id: "balanceSheet", label: "Balance Sheet" },
+  { id: "dirExpenses", label: "Director Expenses" },
   // { id: "standings", label: "Standings" },
 ];
 
@@ -63,6 +64,7 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
       case "recapsPerPair":
       case "recapsPerTeam":
       case "balanceSheet":
+      case "dirExpenses":
         return stage === SquadStage.ENTRIES || stage === SquadStage.SCORES;
       
       case "scoreGrid":

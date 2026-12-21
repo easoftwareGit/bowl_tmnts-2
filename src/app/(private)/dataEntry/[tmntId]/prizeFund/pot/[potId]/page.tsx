@@ -28,11 +28,11 @@ import { getPotName } from "@/lib/getName";
 import { potPfsToPrizeFunds } from "@/app/(private)/dataEntry/prizeFunds/prizeFundGrid/convertPfTypes";
 import { ptGame } from "@/lib/validation/constants";
 import { truncateToTwoDecimals } from "@/lib/currency/convert";
-import "@/app/(private)/dataEntry/prizeFunds/prizeFund.css";
 import { getRunTmntUrl } from "../../../runTmnt/runTmntUrl";
+import "@/app/(private)/dataEntry/prizeFunds/prizeFund.css";
 
 // src/app/(private)/dataEntry/[tmntId]/prizeFund/pot/[potId]/page.tsx
-// http://localhost:3000/dataEntry/<tmntId>/prizeFund/pot/<potId>
+// http://localhost:3000/dataEntry/[tmntId]/prizeFund/pot/[potId]
 //
 // The tournament (tmntFullData) is loaded by dataEntry/[tmntId]/layout.tsx,
 // which also shows the tournament's loading state and errors, and renders
@@ -93,7 +93,7 @@ export default function PotPrizeFundEntry() {
   const potEntryFees =
     tmntData?.moneys?.find(
       (money) =>
-        money.descrip === "ENTRIES" &&
+        money.category === "ENTRIES" &&
         money.flow === "IN" &&
         money.pot_id === potId &&
         money.brkt_id === null &&
@@ -107,7 +107,7 @@ export default function PotPrizeFundEntry() {
   const potExpenses =
     tmntData?.moneys?.find(
       (money) =>
-        money.descrip === "EXPENSES" &&
+        money.category === "EXPENSES" &&
         money.flow === "OUT" &&
         money.pot_id === potId &&
         money.brkt_id === null &&

@@ -27,6 +27,7 @@ import {
 } from "./potPfPage.testSetup";
 import { act, screen, waitFor } from "@testing-library/react";
 import type { prizeFundEntryRow } from "@/lib/types/types";
+import { potId2 } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 describe("Pot Prize Fund web page grid callbacks", () => {
   beforeEach(standardBeforeEach);
@@ -238,15 +239,21 @@ describe("Pot Prize Fund web page grid callbacks", () => {
    ******************/
 
   describe("onSaveComplete", () => {
-    it("updates the rows and clears page data changes", async () => {
+    it("updates the rows and clears page and grid changes", async () => {
       const { user, populatedRows } = setup();
 
       await user.type(getExpensesInput(), "1");
+      triggerGridDataChanged();
       expect(mockUseUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
 
-      triggerSaveComplete(populatedRows);
+      // different amounts, so the rows must change to pass
+      const savedRows = populatedRows.map((row) => ({
+        ...row,
+        amount: row.amount + 5,
+      }));
+      triggerSaveComplete(savedRows);
 
-      expect(getLatestGridProps()?.rows).toEqual(populatedRows);
+      expect(getLatestGridProps()?.rows).toEqual(savedRows);
       expect(getLatestGridProps()?.gridDataWasChanged).toBe(false);
 
       await waitFor(() => {
@@ -344,7 +351,8 @@ describe("Pot Prize Fund web page grid callbacks", () => {
      * (which updates the saved count, not the input).
      */
     it("does not change the Cashers count", () => {
-      const { populatedRows, expected } = setup();
+      // pot 2 has more than one saved prize fund; pot 1 has only one
+      const { populatedRows, expected } = setup({ potId: potId2 });
 
       // Precondition: there is a row to drop.
       expect(populatedRows.length).toBeGreaterThan(1);

@@ -1,15 +1,16 @@
 // test/app/(private)/dataEntry/tmnts/tmntForm.modals.test.tsx
-// Tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx with the REAL
+// modal tests for src/app/(private)/dataEntry/tmntForm/tmntForm.tsx with the REAL
 // ConfirmModal, ErrorModalMsg and WaitModal. Only react-bootstrap's Modal
 // shell is replaced, so the modals render without portals or animation.
 //
 // tmntForm.interactions.test.tsx covers the save and cancel logic in detail
-// (every error type, double saves, stage failures) with mocked modals.
+// (every error type, double saves, stage failures, date blur, the max 300
+// checkbox) with mocked modals.
 // This file checks that the form and the real modals work together:
 // the right modal opens, with the right title, text and buttons, and the
 // buttons do the right thing.
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { Provider } from "react-redux";
 import userEvent from "@testing-library/user-event";
@@ -181,6 +182,15 @@ const newTmntData = () => {
   return data;
 };
 
+// tournament data with known dates
+const datedTmntData = (start: string, end: string) => {
+  const data = cloneDeep(mockTmntFullData);
+  data.tmnt.start_date_str = start;
+  data.tmnt.end_date_str = end;
+  data.squads = [{ ...data.squads[0], squad_date_str: start }];
+  return data;
+};
+
 const renderForm = (
   overrides: Partial<tmntFormDataType> = {},
   store = makeStore(),
@@ -197,10 +207,14 @@ const renderForm = (
   return { user, ...utils };
 };
 
-// handleSave only runs when the Save button itself has focus
+// handleSave only runs when the Save button itself has focus.
+// Focusing the button blurs whatever had focus (like a date input),
+// which can update state, so the focus is wrapped in act.
 const clickSave = async (user: ReturnType<typeof userEvent.setup>) => {
   const saveBtn = screen.getByRole("button", { name: /save tournament/i });
-  saveBtn.focus();
+  act(() => {
+    saveBtn.focus();
+  });
   await user.click(saveBtn);
 };
 
@@ -257,6 +271,45 @@ describe("TmntDataForm - modals", () => {
 
       await expectNoDialog();
       expect(mockPush).toHaveBeenCalledWith("/user/tmnts");
+    });
+
+    // leaving the start date (by focusing Save) moves the end date up,
+    // so validation passes and the save goes through
+    it("opens after saving straight from a start date that was set after the end date", async () => {
+      const { user } = renderForm({
+        tmntFullData: datedTmntData("2025-01-01", "2025-01-10"),
+      });
+      const startInput = screen.getByTestId("inputStartDate");
+
+      act(() => {
+        startInput.focus();
+      });
+      fireEvent.change(startInput, {
+        target: { name: "start_date", value: "2025-01-20" },
+      });
+      await clickSave(user);
+
+      expect(
+        await screen.findByRole("heading", { name: "Tournament Saved" }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("dangerEndDate")).toBeEmptyDOMElement();
+    });
+  });
+
+  describe("validation errors", () => {
+    // field errors show under the inputs, not in a modal
+    it("shows no modal and does not save when the tournament info is invalid", async () => {
+      const { user } = renderForm({
+        tmntFullData: datedTmntData("2025-01-10", "2025-01-01"),
+      });
+
+      await clickSave(user);
+
+      expect(screen.getByTestId("dangerEndDate")).toHaveTextContent(
+        "End date cannot be before start date",
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockSave).not.toHaveBeenCalled();
     });
   });
 
@@ -361,6 +414,18 @@ describe("TmntDataForm - modals", () => {
 
       await expectNoDialog();
       expect(mockPush).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("cancel without a modal", () => {
+    // nothing can be changed, so there is nothing to lose
+    it("goes straight back to the list when the stage is not DEFINE", async () => {
+      const { user } = renderForm({ stage: SquadStage.ENTRIES });
+
+      await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockPush).toHaveBeenCalledWith("/user/tmnts");
     });
   });
 

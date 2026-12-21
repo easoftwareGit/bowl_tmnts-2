@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useParams } from "next/navigation";
 import WaitModal from "@/components/modal/waitModal";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import TmntHomeHeader, { tmntPageBtnType } from "@/app/results/tmntHeader/tmntHomeHeader";
 import { useTmntFullData } from "@/hooks/useTmntFullData";
 
@@ -240,9 +241,10 @@ const TmntPlayersPage = () => {
     <>
       <TmntHomeHeader tmntFullData={tmntFullData} selectedTmntPageBtn={tmntPageBtn} />
       <div className="d-flex justify-content-center">
-        <div className="overflow-x-auto">
+        {/* scrolls both ways when the table does not fit the window */}
+        <FitWindowScroll testId="players-scroll">
           <table className="table table-sm table-striped table-hover w-auto">
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th
                   className="text-start align-middle"
@@ -305,7 +307,7 @@ const TmntPlayersPage = () => {
               ))}
             </tbody>
           </table>
-        </div>
+        </FitWindowScroll>
       </div>
     </>
   );

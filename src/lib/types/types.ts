@@ -1,5 +1,5 @@
 import type { BracketList } from "@/components/brackets/bracketListClass";
-import type { SquadStage, MoneyDescrip, MoneyFlow } from "@prisma/client";
+import type { SquadStage, MoneyCategory, MoneyFlow } from "@prisma/client";
 import { ErrorCode, tmntFormParent } from "@/lib/enums/enums";
 import { idTypesArray } from "../validation/validation";
 import type { ReactNode } from "react";
@@ -12,6 +12,8 @@ import {
 export type roleTypes = "ADMIN" | "DIRECTOR" | "USER"
 
 export type idTypes = typeof idTypesArray[number];
+
+export type monetCatTypes = typeof MoneyCategory[keyof typeof MoneyCategory];
 
 export type registerUserType = {  
   email: string
@@ -80,6 +82,7 @@ export type tmntType = {
   start_date_err: string,
   end_date_str: string,
   end_date_err: string,
+  max_score_300: boolean,
 }
 
 export type tmntDataType = {
@@ -88,6 +91,7 @@ export type tmntDataType = {
   start_date: Date
   end_date: Date
   user_id: string
+  max_score_300: boolean
   bowl_id: string      
 }
 
@@ -673,7 +677,7 @@ export type gameType = {
   squad_id: string,
   player_id: string,
   game_num: number,
-  score: number
+  score: number,
 }
 
 export type validGamesType = {
@@ -686,7 +690,7 @@ export type tmntMoneyType = {
   event_id: string,
   squad_id: string,
   div_id: string,
-  descrip: MoneyDescrip,  
+  category: MoneyCategory,  
   flow: MoneyFlow,
   amount: number | null,
   pot_id: string | null,
@@ -700,7 +704,7 @@ export type tmntMoneyDataType = {
   event_id: string,
   squad_id: string,
   div_id: string,
-  descrip: MoneyDescrip,
+  category: MoneyCategory,
   flow: MoneyFlow,
   amount: number,
   pot_id: string | null,

@@ -5,13 +5,17 @@ import { screen } from "@testing-library/react";
 import {
   getCalcCashersInput,
   getCashersInput,
+  getDivNumPlayers,
   getPlayersInput,
   getRatioInput,
   mockPush,
   setup,
   standardBeforeEach,
 } from "./divPfPage.testSetup";
-import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+import {
+  divId1,
+  mockTmntFullData
+} from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*
  * What the page renders:
@@ -86,18 +90,22 @@ describe("Division Prize Fund web page render", () => {
       expect(getCashersInput()).toBeEnabled();
     });
 
-    it("limits the Cashers input to the number of players", () => {
-      const { tmntData } = setup();
+    it("limits the Cashers input to the number of players in the division", () => {
+      const { tmntData, divId } = setup();
 
       expect(getCashersInput()).toHaveAttribute("min", "1");
       expect(getCashersInput()).toHaveAttribute(
         "max",
-        String(tmntData.players.length),
+        String(getDivNumPlayers(tmntData, divId)),
       );
     });
 
-    it("limits the Cashers input to 1 when there are no players", () => {
-      setup({ tmntData: { ...mockTmntFullData, players: [] } });
+    it("limits the Cashers input to 1 when the division has no players", () => {
+      // players are still entered in the other division
+      const divEntries = mockTmntFullData.divEntries.filter(
+        (entry) => entry.div_id !== divId1,
+      );
+      setup({ divId: divId1, tmntData: { ...mockTmntFullData, divEntries } });
 
       expect(getCashersInput()).toHaveAttribute("max", "1");
     });

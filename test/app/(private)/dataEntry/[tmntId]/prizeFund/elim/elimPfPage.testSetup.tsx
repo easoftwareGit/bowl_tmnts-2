@@ -2,11 +2,16 @@
 // setup for tests for src/app/(private)/dataEntry/[tmntId]/prizeFund/elim/[elimId]/page.tsx
 // (ElimPrizeFundGrid is mocked here; elimPrizeFundGrid.test.tsx tests the real wrapper)
 //
-// The page is rendered without dataEntry/[tmntId]/layout.tsx. In the app the
-// layout fetches the tournament, shows its loading state and errors, and
-// renders the page only after the tournament has loaded. Here the mocked
-// Redux state stands in for what the layout leaves behind: by default the
-// route tournament with loadStatus "succeeded".
+// The page is rendered without its layouts. In the app:
+// - dataEntry/[tmntId]/layout.tsx validates tmntId, fetches the tournament,
+//   shows its loading state and errors, and renders the page only after the
+//   tournament has loaded
+// - prizeFund/elim/[elimId]/layout.tsx validates elimId
+// Invalid IDs never reach the page, so they are tested with the layouts:
+// see dataEntryLayout.test, prizeFundIdLayout.test and elimPfLayout.test.
+//
+// Here the mocked Redux state stands in for what the layouts leave behind:
+// by default the route tournament with loadStatus "succeeded".
 //
 // IMPORTANT: page test files must NOT import page.tsx, elimPrizeFundGrid or
 // prizeFundGrid directly. The jest.mock() calls below take effect when this
@@ -119,8 +124,9 @@ export type SetupOptions = {
 
   /*
    * Route eliminator id. Defaults to elimId1, an eliminator in
-   * mockTmntFullData. An elimId that is not in tmntData.elims shows
-   * "Eliminator not found".
+   * mockTmntFullData. A valid elimId that is not in tmntData.elims shows
+   * "Eliminator not found". The format of elimId is checked by the layout,
+   * not the page.
    */
   elimId?: string;
 
@@ -369,16 +375,10 @@ jest.mock("react-redux", () => ({
   useSelector: jest.fn(),
 }));
 
-export const mockNotFound = jest.fn();
-
 jest.mock("next/navigation", () => ({
   __esModule: true,
   useParams: jest.fn(),
   useRouter: jest.fn(),
-  notFound: (...args: unknown[]) => {
-    mockNotFound(...args);
-    throw new Error("NEXT_NOT_FOUND"); // the real notFound() throws too
-  },    
 }));
 
 jest.mock(
@@ -780,7 +780,7 @@ const isElimEntriesMoney = (
   money: TmntMoney,
   elimId: string,
 ): boolean =>
-  money.descrip === "ENTRIES" &&
+  money.category === "ENTRIES" &&
   money.flow === "IN" &&
   money.pot_id === null &&
   money.brkt_id === null &&

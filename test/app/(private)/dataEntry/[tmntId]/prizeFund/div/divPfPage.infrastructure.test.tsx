@@ -7,8 +7,7 @@ import {
   getLatestGridProps,
   mockDispatch,
   mockFetchDivPfs,
-  mockFetchTmntFullData,
-  mockNotFound,
+  mockFetchTmntFullData,  
   mockUseUnsavedChangesGuard,
   setup,
   standardBeforeEach,
@@ -108,22 +107,6 @@ describe("Division Prize Fund web page infrastructure", () => {
       expect(mockFetchDivPfs).toHaveBeenCalledWith(otherTmntId);
       expect(mockFetchTmntFullData).not.toHaveBeenCalled();
     });
-
-    it("shows the not-found page without a tournament id", () => {
-      // React logs the error thrown during render; keep the output clean
-      const consoleSpy = jest
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
-
-      expect(() => setup({ tmntId: "" })).toThrow("NEXT_NOT_FOUND");
-      expect(mockNotFound).toHaveBeenCalled();
-
-      expect(mockFetchDivPfs).not.toHaveBeenCalled();
-      expect(mockFetchTmntFullData).not.toHaveBeenCalled();
-      expect(mockDispatch).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
-    });    
 
     it("does not fetch again when the page re-renders", async () => {
       const { user, populatedRows } = setup();

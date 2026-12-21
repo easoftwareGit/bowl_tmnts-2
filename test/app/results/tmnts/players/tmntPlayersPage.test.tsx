@@ -152,19 +152,23 @@ const genericErrMsg = `An error occurred while loading the tournament with id: $
 const missingDataMsg = `Tournament with id: ${tmntId} is missing data.`;
 
 /*
- * Expected rows for the mock players. Each mock player has a unique
- * lane-position (29-A through 32-B), so lane ties are tested separately
- * with extra players built by makePlayer.
+ * Expected rows for the 10 mock players. Each mock player has a unique
+ * lane-position (29-A to 32-B, plus 29-C and 31-C for players 9 and 10),
+ * so lane ties are tested separately with extra players built by makePlayer.
  */
+const MOCK_PLAYER_COUNT = 10;
+
 const byLastName = [
   "Doe|Jane|210|29-B",
   "Doe|Jill|190|30-B",
   "Doe|Joe|200|30-A",
   "Doe|John|220|29-A",
+  "Johnson|Dave|180|29-C",
   "Smith|Terri|191|32-B",
   "Smith|Tina|201|32-A",
   "Smith|Tom|221|31-A",
   "Smith|Tony|211|31-B",
+  "Williams|Dana|170|31-C",
 ];
 
 const byAverage = [
@@ -176,17 +180,34 @@ const byAverage = [
   "Doe|Joe|200|30-A",
   "Smith|Terri|191|32-B",
   "Doe|Jill|190|30-B",
+  "Johnson|Dave|180|29-C",
+  "Williams|Dana|170|31-C",
 ];
 
 const byLane = [
   "Doe|John|220|29-A",
   "Doe|Jane|210|29-B",
+  "Johnson|Dave|180|29-C",
   "Doe|Joe|200|30-A",
   "Doe|Jill|190|30-B",
   "Smith|Tom|221|31-A",
   "Smith|Tony|211|31-B",
+  "Williams|Dana|170|31-C",
   "Smith|Tina|201|32-A",
   "Smith|Terri|191|32-B",
+];
+
+const byFirstName = [
+  "Williams|Dana|170|31-C",
+  "Johnson|Dave|180|29-C",
+  "Doe|Jane|210|29-B",
+  "Doe|Jill|190|30-B",
+  "Doe|Joe|200|30-A",
+  "Doe|John|220|29-A",
+  "Smith|Terri|191|32-B",
+  "Smith|Tina|201|32-A",
+  "Smith|Tom|221|31-A",
+  "Smith|Tony|211|31-B",
 ];
 
 describe("TmntPlayersPage", () => {
@@ -197,8 +218,8 @@ describe("TmntPlayersPage", () => {
   });
 
   describe("fixture sanity check", () => {
-    it("mock data has eight real players and no bye players", () => {
-      expect(mockTmntFullData.players).toHaveLength(8);
+    it("mock data has ten real players and no bye players", () => {
+      expect(mockTmntFullData.players).toHaveLength(MOCK_PLAYER_COUNT);
       expect(
         mockTmntFullData.players.every((p) => p.id.startsWith("ply"))
       ).toBe(true);
@@ -363,14 +384,15 @@ describe("TmntPlayersPage", () => {
 
     it("renders one row per player plus the header row", () => {
       renderPage();
-      expect(within(getTable()).getAllByRole("row")).toHaveLength(9);
+      expect(within(getTable()).getAllByRole("row")).toHaveLength(MOCK_PLAYER_COUNT + 1);
     });
 
     it("shows last name, first name, average and lane-position for each player", () => {
       renderPage();
 
       const firstPlayer = getPlayer(0); // John Doe, 220, lane 29 A
-      const row = screen.getByRole("row", { name: /John/ });
+      // \b: "John" as a whole word, so Dave Johnson's row does not match
+      const row = screen.getByRole("row", { name: /\bJohn\b/ });
       const cells = within(row).getAllByRole("cell");
       expect(cells.map((c) => c.textContent)).toEqual([
         firstPlayer.last_name,
@@ -380,6 +402,26 @@ describe("TmntPlayersPage", () => {
       ]);
     });
 
+    it("shows players 9 and 10 the same way", () => {
+      renderPage();
+
+      const dave = getPlayer(8); // Dave Johnson, 180, lane 29 C
+      const dana = getPlayer(9); // Dana Williams, 170, lane 31 C
+      [dave, dana].forEach((player) => {
+        const row = screen.getByRole("row", {
+          name: new RegExp(`\\b${player.last_name}\\b`),
+        });
+        expect(
+          within(row).getAllByRole("cell").map((c) => c.textContent)
+        ).toEqual([
+          player.last_name,
+          player.first_name,
+          String(player.average),
+          `${String(player.lane)}-${player.position}`,
+        ]);
+      });
+    });
+
     it("does not render bye players", () => {
       setHook({
         data: withPlayers([...mockTmntFullData.players, mockByePlayer]),
@@ -387,7 +429,7 @@ describe("TmntPlayersPage", () => {
       renderPage();
 
       expect(screen.queryByText("Bye")).not.toBeInTheDocument();
-      expect(within(getTable()).getAllByRole("row")).toHaveLength(9);
+      expect(within(getTable()).getAllByRole("row")).toHaveLength(MOCK_PLAYER_COUNT + 1);
       expect(getDisplayedPlayerRows()).toEqual(byLastName);
     });
 
@@ -408,15 +450,49 @@ describe("TmntPlayersPage", () => {
     });
   });
 
+  // jsdom does no layout, so these check the classes and styles that make the
+  // table scroll and the headers stick, not the scrolling itself
+  describe("scroll box and sticky headers", () => {
+    it("renders the table inside a box that scrolls both ways", () => {
+      renderPage();
+
+      const scrollBox = screen.getByTestId("players-scroll");
+      expect(scrollBox).toHaveClass("overflow-auto");
+      expect(scrollBox).toContainElement(getTable());
+    });
+
+    it("makes the column headers sticky", () => {
+      renderPage();
+
+      // the thead is the first rowgroup in the table
+      const thead = within(getTable()).getAllByRole("rowgroup")[0];
+      expect(thead).toContainElement(screen.getByRole("button", { name: "Lane" }));
+      expect(thead).toHaveStyle({ position: "sticky", top: "0px", zIndex: "1" });
+    });
+
+    it("keeps the sort buttons working inside the sticky header", () => {
+      renderPage();
+      clickSort("Ave");
+      expect(getDisplayedPlayerRows()).toEqual(byAverage);
+    });
+  });
+
   describe("sorting", () => {
     it("initially sorts players by last name, then first name", () => {
       renderPage();
       expect(getDisplayedPlayerRows()).toEqual(byLastName);
     });
 
+    it("sorts the mock players by first name when First Name is clicked", () => {
+      renderPage();
+      clickSort("First Name");
+      // Dana and Dave sort ahead of the Does by first name
+      expect(getDisplayedPlayerRows()).toEqual(byFirstName);
+    });
+
     it("sorts players by first name, then last name, when First Name is clicked", () => {
-      // with the mock players alone, the first name order equals the last
-      // name order, so add players whose first and last names flip the order
+      // add players whose first and last names put them at opposite ends of
+      // the two sorts
       setHook({
         data: withPlayers([
           ...mockTmntFullData.players,
@@ -439,14 +515,7 @@ describe("TmntPlayersPage", () => {
       expect(getDisplayedPlayerRows()).toEqual([
         "Baker|Al|160|33-B",
         "Zed|Al|180|32-B",
-        "Doe|Jane|210|29-B",
-        "Doe|Jill|190|30-B",
-        "Doe|Joe|200|30-A",
-        "Doe|John|220|29-A",
-        "Smith|Terri|191|32-B",
-        "Smith|Tina|201|32-A",
-        "Smith|Tom|221|31-A",
-        "Smith|Tony|211|31-B",
+        ...byFirstName,
         "Abel|Zack|170|33-A",
       ]);
     });

@@ -73,8 +73,18 @@ const TmntStandingsPage = () => {
     retry: retryTmnt,
   } = useTmntFullData(tmntId);
 
-  // get tmnt results 
+  // the tmnt data is loaded, and it is for this route's tmnt
+  const tmntDataReady = hasTmntData && tmntFullData.tmnt.id === tmntId;
+  // only read when tmntDataReady; before that tmntFullData is a blank tmnt
+  const maxScore300 = tmntFullData.tmnt.max_score_300;
+
+  // get tmnt results. Waits for this tmnt's data, because the results need
+  // its max_score_300 setting. Once results are loaded for tmntId they are
+  // not refetched (unless stale), so fetching with a blank tmnt's setting
+  // would keep the wrong handicap scores.
   useEffect(() => {
+    if (!tmntDataReady) return;
+
     const needTmntGames = (resultsTmntId !== tmntId || resultsStale);
 
     const failedForThisTmntGames =
@@ -85,9 +95,11 @@ const TmntStandingsPage = () => {
       resultsLoadStatus !== "loading" &&
       (!failedForThisTmntGames || resultsStale)
     ) {
-      void dispatch(fetchOneTmntGameResults(tmntId));
+      void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
     }
   }, [
+    tmntDataReady,
+    maxScore300,
     tmntId,
     resultsTmntId,
     resultsLoadStatus,    
@@ -96,8 +108,7 @@ const TmntStandingsPage = () => {
     dispatch
   ]);
 
-  // get division prizes
-  // get division prizes
+  // get division prizes (does not need the tmnt data)
   useEffect(() => {
     const needsDivPrizes = (prizesTmntId !== tmntId || prizesStale);
 
@@ -126,11 +137,7 @@ const TmntStandingsPage = () => {
     tmntDivs: divDataType[];
     missingDivIds: string[];
   }>(() => {
-    if (
-      !hasTmntData ||
-      tmntFullData.tmnt.id !== tmntId ||
-      resultsTmntId !== tmntId
-    ) {
+    if (!tmntDataReady || resultsTmntId !== tmntId) {
       return { tmntDivs: [], missingDivIds: [] };
     }
 
@@ -144,7 +151,7 @@ const TmntStandingsPage = () => {
       missingDivIds: [...resultDivIds].filter((divId) => !tmntDivIds.has(divId)),
     };
   }, [
-    hasTmntData,
+    tmntDataReady,
     tmntResults,
     resultsTmntId,
     tmntId,
@@ -227,7 +234,8 @@ const TmntStandingsPage = () => {
           type="button"
           className="btn btn-primary"
           onClick={() => {
-            void dispatch(fetchOneTmntGameResults(tmntId));
+            if (!tmntDataReady) return;
+            void dispatch(fetchOneTmntGameResults({ tmntId, maxScore300 }));
           }}
         >
           Retry
@@ -297,21 +305,22 @@ const TmntStandingsPage = () => {
     <>
       <TmntHomeHeader tmntFullData={tmntFullData} selectedTmntPageBtn={tmntPageBtn} />      
      
-      <div className="d-flex flex-column justify-content-center align-items-center">
-        <div className="d-flex flex-column justify-content-center align-items-center">
-          <TmntDivHeader
-            divs={tmntDivs}
-            selectedDivId={activeDivId}
-            onSelectDiv={setSelectedDivId}
-          />
-          <TmntStandingsForm
-            tmntId={tmntId}
-            div={activeDiv}
-            tmntResults={tmntResults}
-            divPfs={divPfs}
-          />
-        </div>          
+      <div className="d-flex flex-column align-items-center">
+        <TmntDivHeader
+          divs={tmntDivs}
+          selectedDivId={activeDivId}
+          onSelectDiv={setSelectedDivId}
+        />
       </div>
+      {/* not inside the centered div above: there the table would be wider
+          than a narrow window, and its horizontal scroll bar would not show.
+          TmntStandingsForm centers and scrolls the table itself */}
+      <TmntStandingsForm
+        tmntId={tmntId}
+        div={activeDiv}
+        tmntResults={tmntResults}
+        divPfs={divPfs}
+      />
     </>
   );
 };

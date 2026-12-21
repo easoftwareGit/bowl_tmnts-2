@@ -104,10 +104,12 @@ jest.mock("react-redux", () => ({
 }));
 
 jest.mock("@/redux/features/oneTmntGameResults/oneTmntGameResultsSlice", () => ({
-  fetchOneTmntGameResults: jest.fn((id: string) => ({
-    type: "oneTmntGameResults/fetch",
-    payload: id,
-  })),
+  fetchOneTmntGameResults: jest.fn(
+    (args: { tmntId: string; maxScore300: boolean }) => ({
+      type: "oneTmntGameResults/fetch",
+      payload: args,
+    })
+  ),
   getOneTmntGameResultsRequestedTmntId: (s: MockState) => s.results.requestedTmntId,
   getOneTmntGameResultsTmntId: (s: MockState) => s.results.tmntId,
   getOneTmntGameResultsLoadStatus: (s: MockState) => s.results.loadStatus,
@@ -212,17 +214,30 @@ const findDiv = (hasHdcp: boolean): divType => {
 
 const otherTmntId = "tmt_00000000000000000000000000000000";
 
-const resultsAction = { type: "oneTmntGameResults/fetch", payload: tmntId };
+// mock tmnt has max_score_300: true
+const MAX_SCORE_300 = mockTmntFullData.tmnt.max_score_300;
+
+// the args the page passes to fetchOneTmntGameResults
+const resultsArgs = (id: string = tmntId, maxScore300: boolean = MAX_SCORE_300) => ({
+  tmntId: id,
+  maxScore300,
+});
+
+const resultsAction = { type: "oneTmntGameResults/fetch", payload: resultsArgs() };
 const elimPfsAction = { type: "elimPfs/fetch", payload: tmntId };
 
 const scratchDiv = findDiv(false);
 const hdcpDiv = findDiv(true);
 
-// mock elims[0]: games 1-3, pays $25 and $10; mock elims[1]: games 4-6
+// mock elims: [0] scratch games 1-3, [1] scratch games 4-6,
+//             [2] handicap games 1-3, [3] handicap games 4-6
+// each elim pays $25 and $10
 const mockElim1 = at(mockTmntFullData.elims, 0);
 const mockElim2 = at(mockTmntFullData.elims, 1);
+const mockHdcpElim = at(mockTmntFullData.elims, 2);
 const elim1Pfs = mockElimPfs.filter((pf) => pf.elim_id === mockElim1.id);
 const elim2Pfs = mockElimPfs.filter((pf) => pf.elim_id === mockElim2.id);
+const hdcpElimPfs = mockElimPfs.filter((pf) => pf.elim_id === mockHdcpElim.id);
 
 // 8 players from the mock data
 const players: playerType[] = mockTmntFullData.players.slice(0, 8);
@@ -476,23 +491,26 @@ describe("ElimsPage", () => {
 
   // -------------------------------------------------------------------------
   describe("mock data the tests rely on", () => {
-    it("has 2 elims in the scratch division, games 1-3 and 4-6", () => {
-      expect(elim1.id).not.toBe(elim2.id);
-      expect([elim1.div_id, elim2.div_id]).toEqual([scratchDiv.id, scratchDiv.id]);
-      expect([elim1.start, elim1.games]).toEqual([1, 3]);
-      expect([elim2.start, elim2.games]).toEqual([4, 3]);
+    it("has 2 scratch and 2 handicap elims, games 1-3 and 4-6 in each", () => {
+      const { elims } = mockTmntFullData;
+      expect(new Set(elims.map((e) => e.id)).size).toBe(4);
+      expect(elims.map((e) => [e.div_id, e.start, e.games])).toEqual([
+        [scratchDiv.id, 1, 3],
+        [scratchDiv.id, 4, 3],
+        [hdcpDiv.id, 1, 3],
+        [hdcpDiv.id, 4, 3],
+      ]);
       expect(hdcpDiv.hdcp_per).toBeGreaterThan(0);
     });
 
     it("has 2 prize funds per elim, $25 and $10, in position order", () => {
-      expect(elim1Pfs.map((pf) => [pf.position, pf.amount])).toEqual([
-        [1, 25],
-        [2, 10],
-      ]);
-      expect(elim2Pfs.map((pf) => [pf.position, pf.amount])).toEqual([
-        [1, 25],
-        [2, 10],
-      ]);
+      mockTmntFullData.elims.forEach((elim) => {
+        const pfs = mockElimPfs.filter((pf) => pf.elim_id === elim.id);
+        expect(pfs.map((pf) => [pf.position, pf.amount])).toEqual([
+          [1, 25],
+          [2, 10],
+        ]);
+      });
     });
 
     it("has at least 8 players", () => {
@@ -540,11 +558,61 @@ describe("ElimsPage", () => {
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
+    it("passes the tournament's max_score_300 setting (true) to the results fetch", () => {
+      expect(MAX_SCORE_300).toBe(true);
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "idle";
+      render(<ElimsPage />);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: true,
+      });
+    });
+
+    it("passes max_score_300 false when the tournament has it turned off", () => {
+      tmntFullData.tmnt.max_score_300 = false;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "idle";
+      render(<ElimsPage />);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith({
+        tmntId,
+        maxScore300: false,
+      });
+      expect(mockDispatch).toHaveBeenCalledWith({
+        type: "oneTmntGameResults/fetch",
+        payload: { tmntId, maxScore300: false },
+      });
+    });
+
+    it("fetches the results once the tournament data finishes loading", () => {
+      setTmntHook({ hasData: false });
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "idle";
+      const { rerender } = render(<ElimsPage />);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+
+      setTmntHook();
+      rerender(<ElimsPage />);
+
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledTimes(1);
+      expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+    });
+
+    it("does not fetch results while the tournament data is for a different tournament", () => {
+      tmntFullData.tmnt.id = otherTmntId;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "idle";
+      render(<ElimsPage />);
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+    });
+
     it("fetches results when they are for a different tournament", () => {
       mockState.results.tmntId = otherTmntId;
       mockState.results.requestedTmntId = otherTmntId;
       render(<ElimsPage />);
-      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
     });
@@ -609,9 +677,17 @@ describe("ElimsPage", () => {
       it("refetches the results when this tournament's results are stale", () => {
         mockState.results.stale = true;
         render(<ElimsPage />);
-        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(tmntId);
+        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs());
         expect(mockDispatch).toHaveBeenCalledTimes(1);
         expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
+      });
+
+      it("refetches stale results with the tournament's max_score_300 setting", () => {
+        tmntFullData.tmnt.max_score_300 = false;
+        setTmntHook();
+        mockState.results.stale = true;
+        render(<ElimsPage />);
+        expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
       });
 
       it("does not refetch stale results while a request is already loading", () => {
@@ -1010,6 +1086,32 @@ describe("ElimsPage", () => {
       expect(mockDispatch).toHaveBeenCalledTimes(1);
       expect(mockDispatch).toHaveBeenCalledWith(resultsAction);
     });
+
+    it("Retry passes the tournament's max_score_300 setting", async () => {
+      const user = userEvent.setup();
+      tmntFullData.tmnt.max_score_300 = false;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "failed";
+      render(<ElimsPage />);
+
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockFetchOneTmntGameResults).toHaveBeenCalledWith(resultsArgs(tmntId, false));
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Retry does not fetch while the tournament data is for a different tournament", async () => {
+      const user = userEvent.setup();
+      tmntFullData.tmnt.id = otherTmntId;
+      setTmntHook();
+      mockState.results.tmntId = "";
+      mockState.results.loadStatus = "failed";
+      render(<ElimsPage />);
+
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockFetchOneTmntGameResults).not.toHaveBeenCalled();
+      expect(mockDispatch).not.toHaveBeenCalled();
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -1130,7 +1232,7 @@ describe("ElimsPage", () => {
     it("renders a button for each elim using its name", () => {
       render(<ElimsPage />);
       const buttons = getElimButtons();
-      expect(buttons).toHaveLength(2);
+      expect(buttons).toHaveLength(tmntFullData.elims.length);
       tmntFullData.elims.forEach((elim, i) => {
         expect(at(buttons, i)).toHaveTextContent(getBrktOrElimName(elim, tmntFullData.divs));
         expect(at(buttons, i)).toHaveClass("btn", "btn-outline-primary");
@@ -1143,10 +1245,13 @@ describe("ElimsPage", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("selects the first elim by default", () => {
+    it("selects only the first elim by default", () => {
       render(<ElimsPage />);
-      expect(at(getElimButtons(), 0)).toHaveClass("active");
-      expect(at(getElimButtons(), 1)).not.toHaveClass("active");
+      const [first, ...others] = getElimButtons();
+      expect(first).toHaveClass("active");
+      others.forEach((button) => {
+        expect(button).not.toHaveClass("active");
+      });
     });
 
     it("shows the table with no body rows when no one entered the elim", () => {
@@ -1154,6 +1259,40 @@ describe("ElimsPage", () => {
       render(<ElimsPage />);
       expect(screen.getByRole("table")).toBeInTheDocument();
       expect(getBodyRows()).toHaveLength(0);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // jsdom does no layout, so these check the classes and styles that make the
+  // table scroll and the headers stick, not the scrolling itself
+  describe("scroll box and sticky headers", () => {
+    const getScrollBox = () => screen.getByTestId("elims-scroll");
+
+    it("renders the table inside a box that scrolls both ways", () => {
+      render(<ElimsPage />);
+      expect(getScrollBox()).toHaveClass("overflow-auto");
+      expect(getScrollBox()).toContainElement(screen.getByRole("table"));
+    });
+
+    it("makes the column headers sticky", () => {
+      render(<ElimsPage />);
+      // the thead is the first rowgroup in the table
+      const thead = at(screen.getAllByRole("rowgroup"), 0);
+      expect(thead).toContainElement(screen.getByRole("columnheader", { name: "Prize" }));
+      expect(thead).toHaveStyle({ position: "sticky", top: "0px", zIndex: "1" });
+    });
+
+    it("keeps the advancing score markers in the sticky header", () => {
+      render(<ElimsPage />);
+      const thead = at(screen.getAllByRole("rowgroup"), 0);
+      expect(within(thead).getByLabelText("Advancing score 205 or more")).toBeInTheDocument();
+    });
+
+    it("keeps the elim buttons outside the scroll box", () => {
+      render(<ElimsPage />);
+      expect(getScrollBox()).not.toContainElement(
+        screen.getByRole("group", { name: "Select elim" })
+      );
     });
   });
 
@@ -1527,5 +1666,40 @@ describe("ElimsPage", () => {
       expect(at(getElimButtons(), 0)).toHaveClass("active");
       expect(getBodyRows()).toHaveLength(elim1Rows.length);
     });
+
+    it("uses the handicap division when a handicap elim is selected", async () => {
+      const user = userEvent.setup();
+      const hdcpRows = buildRows(finalExample, true, 15);
+      mockBuildElimResultsRows.mockImplementation((elimId) =>
+        elimId === mockHdcpElim.id ? hdcpRows : elim1Rows
+      );
+      render(<ElimsPage />);
+      // starts on a scratch elim
+      expect(getHeader(2)).toHaveStyle({ width: "60px" });
+      expect(getCell(0, 2)).toHaveTextContent(/^245$/);
+
+      await user.click(at(getElimButtons(), 2));
+
+      expect(at(getElimButtons(), 2)).toHaveClass("active");
+      expect(at(getElimButtons(), 0)).not.toHaveClass("active");
+      expect(mockBuildElimResultsRows).toHaveBeenLastCalledWith(
+        mockHdcpElim.id,
+        tmntFullData,
+        tmntResults,
+        hdcpElimPfs
+      );
+
+      // wider game columns, and scores shown with their handicap
+      expect(getHeader(2)).toHaveStyle({ width: "135px" });
+      expect(getCell(0, 2)).toHaveTextContent(/^260 \(245 \+ 15\)$/);
+      expect(mockElimGame.mock.lastCall?.[0].elimDiv).toEqual(hdcpDiv);
+
+      // player links go to the handicap standings
+      const firstRow = at(hdcpRows, 0);
+      expect(screen.getByRole("link", { name: firstRow.full_name })).toHaveAttribute(
+        "href",
+        `/results/tmnt/${tmntId}/standings/div/${hdcpDiv.id}/player/${firstRow.player_id}`
+      );
+    });    
   });
 });

@@ -80,8 +80,8 @@ export const validateSquads = (
   setSquads: (squads: squadType[]) => void,
   events: eventType[],
   setAcdnErr: (objAcdnErr: AcdnErrType) => void,
-  minDate: Date = startOfDayFromString(todayStr) as Date,
-  maxDate: Date = startOfDayFromString(todayStr) as Date,
+  minDate: Date = startOfDayFromString(todayStr()) as Date,
+  maxDate: Date = startOfDayFromString(todayStr()) as Date,
 ): boolean => {
   let areSquadsValid = true;
   let eventIdErr = "";
@@ -514,7 +514,7 @@ const OneToNSquads: React.FC<ChildProps> = ({
               if (ymd.year === 0 || ymd.month === 0 || ymd.days === 0) {
                 return {
                   ...squad,
-                  squad_date_str: todayStr,
+                  squad_date_str: todayStr(),
                   // squad_date: new Date(Date.UTC(ymd.year, ymd.month, ymd.days)),
                   squad_date_err: "",
                 };                

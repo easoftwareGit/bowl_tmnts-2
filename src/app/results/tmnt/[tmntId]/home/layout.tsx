@@ -1,4 +1,4 @@
-// src/app/results/tmnt/[tmntId]/layout.tsx
+// src/app/results/tmnt/[tmntId]/home/layout.tsx
 //
 // Sets the browser tab and history title for the tournament's results home page:
 // "Bowl Tmnts DB | Results - Home".

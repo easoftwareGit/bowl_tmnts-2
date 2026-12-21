@@ -2,7 +2,7 @@
 
 import "@/lib/syncfusion-license";
 
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/redux/store";
 import type { syncfusionStackedColDef, tmntFullType } from "@/lib/types/types";
@@ -75,6 +75,8 @@ import { getRunTmntUrl } from "../[tmntId]/runTmnt/runTmntUrl";
 interface ChildProps {
   rows: playerEntryRow[];
   setRows: React.Dispatch<React.SetStateAction<playerEntryRow[]>>;
+  // bracket lists by brkt.id, calculated by the parent from rows. Read only
+  allBrktsList?: Record<string, BracketList>;
   enableEditing?: boolean;
   onNavigateAfterSave?: () => void;
   // called after a save that stays on the page, with the rows that were saved
@@ -84,6 +86,7 @@ interface ChildProps {
 const PlayersEntryForm: React.FC<ChildProps> = ({
   rows,
   setRows,
+  allBrktsList,
   enableEditing = true,
   onNavigateAfterSave,
   onSaved,
@@ -99,6 +102,8 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
   const gridRef = useRef<GridComponent | null>(null);
   const hasPendingChangesRef = useRef(false);
   const pendingSaveAllRef = useRef(false);
+  // rows waiting to be saved once the parent has recalculated allBrktsList
+  const pendingSaveRowsRef = useRef<playerEntryRow[] | null>(null);
   const editFocusFieldRef = useRef<string | null>(null);
   const navigatingAfterSaveRef = useRef(false);
     
@@ -202,7 +207,8 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       }
 
       // save and go back to run tournament page
-      await doSave(rows, ramdomizedBrkts, true);
+      // ramdomizedBrkts is [] when the tournament has no brackets
+      await doSave(rows, ramdomizedBrkts, true, SquadStage.SCORES);
     }
   };
 
@@ -933,14 +939,17 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
    * Does the save
    *
    * @param {playerEntryRow[]} rowsToSave - The rows to save
-   * @param {BracketList[]} brktLists - The bracket lists
+   * @param {BracketList[]} brktLists - The randomized bracket lists (Validate & Save), or [] for Save.
+   *   also [] for Validate & Save when the tournament has no brackets
    * @param {boolean} navigateAfter - go to the Run Tournament page after a successful save
+   * @param {SquadStage} updatedStage - stage to save: ENTRIES for Save, SCORES for Validate & Save
    * @return {Promise<boolean>} - true if the save worked
    */
   const doSave = async (
     rowsToSave: playerEntryRow[],
     brktLists: BracketList[],
     navigateAfter: boolean,
+    updatedStage: SquadStage,
   ): Promise<boolean> => {
     if (!tmntData) return false;
 
@@ -951,13 +960,21 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       }
       setSaving(true);
 
-      // update the stage
-      const updatedStage: SquadStage =
-        brktLists.length === 0 ? SquadStage.ENTRIES : SquadStage.SCORES;
-
       // extract the data from the rows
-      const entriesData = extractDataFromRows(rowsToSave, tmntData, brktLists);
-      const brktsData = extractFullBrktsData(brktLists);
+      // Validate & Save: use the randomized lists, so entries and money match
+      // the brackets being saved. Save: use the parent's current lists
+      const randomizedBrkts: Record<string, BracketList> = Object.fromEntries(
+        brktLists.map((brktList) => [brktList.brktId, brktList]),
+      );
+      const entriesData = extractDataFromRows(
+        rowsToSave,
+        tmntData,
+        brktLists.length > 0 ? randomizedBrkts : (allBrktsList ?? {}),
+      );
+      // only randomized lists have brackets to save
+      const brktsData = extractFullBrktsData(
+        randomizedBrkts,        
+      );
 
       // create the tmnt to save
       const tmntToSave: tmntFullType = {
@@ -1011,6 +1028,16 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     }
   };
 
+  // finish a Save that was clicked while a row was being edited.
+  // runs after the parent has recalculated allBrktsList for the committed row
+  useEffect(() => {
+    const rowsToSave = pendingSaveRowsRef.current;
+    if (!rowsToSave) return;
+    pendingSaveRowsRef.current = null;
+    void doSave(rowsToSave, [], true, SquadStage.ENTRIES);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allBrktsList]); // only run when the parent updates the bracket lists
+
   /******************
    * event handlers *
    ******************/
@@ -1057,6 +1084,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       if (!hasNameValue(row.first_name)) {
         args.cancel = true;
+        pendingSaveAllRef.current = false; // the save did not happen
         editFocusFieldRef.current = "first_name";
         focusEditorByField("first_name");
         return;
@@ -1064,6 +1092,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       if (!hasNameValue(row.last_name)) {
         args.cancel = true;
+        pendingSaveAllRef.current = false; // the save did not happen
         editFocusFieldRef.current = "last_name";
         focusEditorByField("last_name");
         return;
@@ -1078,7 +1107,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     }
   };
 
-  const handleActionComplete = async (args: ActionEventArgs): Promise<void> => {
+  const handleActionComplete = (args: ActionEventArgs): void => {
     if (args.requestType === "beginEdit" || args.requestType === "add") {
       setCommitRowEnabled(true);
 
@@ -1099,6 +1128,7 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
     }
 
     if (args.requestType === "cancel") {
+      pendingSaveAllRef.current = false; // the row was not saved
       setCommitRowEnabled(false);
       return;
     }
@@ -1112,7 +1142,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
 
       if (pendingSaveAllRef.current) {
         pendingSaveAllRef.current = false;
-        await doSave(normalizedRows, [], true);
+        // allBrktsList does not include this edit yet.
+        // the useEffect after doSave saves once the parent updates it
+        pendingSaveRowsRef.current = normalizedRows;
       }
 
       return;
@@ -1176,6 +1208,9 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       clickedId.endsWith("_" + COMMIT_ROW_ID)
     ) {
       if (isEditing) {
+        // Commit Row only commits. clears a Save that did not finish, for
+        // example when the grid's validation stopped it
+        pendingSaveAllRef.current = false;
         grid.endEdit();
       }
       return;
@@ -1189,7 +1224,12 @@ const PlayersEntryForm: React.FC<ChildProps> = ({
       }
 
       const normalizedRows = syncRowsToParent();
-      const saved = await doSave(normalizedRows, [], false);
+      const saved = await doSave(
+        normalizedRows,
+        [],
+        false,
+        SquadStage.ENTRIES,
+      );
       if (saved) {
         markPendingChanges(false);
         onSaved?.(normalizedRows);

@@ -14,7 +14,7 @@ import {
 
 import { fetchBowls } from "@/redux/features/bowls/bowlsSlice";
 
-import { yyyyMMdd_To_MMddyyyy } from "@/lib/dateTools";
+import { todayStr, yyyyMMdd_To_MMddyyyy } from "@/lib/dateTools";
 
 // ---------- Mocks ----------
 
@@ -46,9 +46,13 @@ jest.mock("next/link", () => ({
   ),
 }));
 
-// must mock the SAME function name the page imports
+// Mock only the function the page imports; keep the rest of dateTools real.
+// The real slices (jest.requireActual below) load modules that call
+// todayStr() when they load. A mock with only yyyyMMdd_To_MMddyyyy would
+// make todayStr undefined, so loading this file would throw before any test ran.
 jest.mock("@/lib/dateTools", () => ({
   __esModule: true,
+  ...jest.requireActual<typeof import("@/lib/dateTools")>("@/lib/dateTools"),
   yyyyMMdd_To_MMddyyyy: jest.fn(),
 }));
 
@@ -183,6 +187,17 @@ const loadedState = (userTmnts: any[] = twoTmnts): MockState =>
     userTmnts: { userTmnts, status: "succeeded", error: null },
     bowls: { status: "succeeded", error: null },
   });
+
+describe("dateTools mock", () => {
+  it("keeps the real todayStr, so modules that call it when they load still work", () => {
+    expect(typeof todayStr).toBe("function");
+    expect(todayStr()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("replaces yyyyMMdd_To_MMddyyyy with a mock", () => {
+    expect(jest.isMockFunction(yyyyMMdd_To_MMddyyyy)).toBe(true);
+  });
+});
 
 describe("UserTmntsPage", () => {
   const mockDispatch = jest.fn();

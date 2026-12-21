@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { SquadStage } from "@prisma/client";
 import { tmntFullType } from "@/lib/types/types";
 import { getBrktOrElimName, getPotShortName } from "@/lib/getName";
-// import "../popupOptions.css";
 import "../popupOptions.css"
 
 type prizeFundOption = {

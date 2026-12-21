@@ -1,9 +1,8 @@
 // test/app/dataEntry/dataEntryRouteTitles.test.tsx
 // tests the title layouts under src/app/(private)/dataEntry
 //
-// Each data entry page is a client component, which cannot export metadata,
-// so a small server layout next to it sets the title with pageTitle().
-// The tests only import the layouts, not the pages, so no mocks are needed.
+// The tests only import the layouts, not the pages. The only mock needed is
+// PrizeFundIdLayout, which the div, elim and pot prize fund layouts use.
 //
 // Other title tests:
 //   test/app/mainRouteTitles.test.tsx           (top level pages)
@@ -38,6 +37,17 @@ import ScoresLayout, {
 import NewTmntLayout, {
   metadata as newTmntMetadata,
 } from "@/app/(private)/dataEntry/newTmnt/layout";
+
+// The div, elim and pot layouts wrap their page in PrizeFundIdLayout, which
+// uses useRouter() and useParams(). Those need a running Next.js app, so it is
+// replaced here with a component that only renders its children.
+jest.mock(
+  "@/app/(private)/dataEntry/[tmntId]/prizeFund/prizeFundIdLayout",
+  () => ({
+    __esModule: true,
+    default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  })
+);
 
 type TitleLayout = (props: { children: React.ReactNode }) => React.ReactNode;
 

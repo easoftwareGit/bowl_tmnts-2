@@ -18,6 +18,8 @@ import {
   divId2,
   playerId1,
   playerId2,
+  playerId9,
+  playerId10,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import type { divEntryType, playerType, tmntFullType } from "@/lib/types/types";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
@@ -109,7 +111,30 @@ const games = mockTmntFullData.events[0].games; // 6
 
 const player1 = players.find((p) => p.id === playerId1)!;
 const player2 = players.find((p) => p.id === playerId2)!;
+const player9 = players.find((p) => p.id === playerId9)!;
+const player10 = players.find((p) => p.id === playerId10)!;
 const hdcpDiv = divs.find((d) => d.id === divId2)!;
+
+// mockTmntFullData division entries:
+// players 1-8 in Scratch and HDCP, player 9 in Scratch only,
+// player 10 in HDCP only: 9 Scratch + 9 HDCP = 18 recaps
+const scratchEntries = divEntries.filter((de) => de.div_id === divId1);
+const hdcpEntries = divEntries.filter((de) => de.div_id === divId2);
+
+// recaps in mockTmntFullData order: by lane and position, then division
+// sort order (S = Scratch, H = HDCP)
+const MOCK_RECAPS: [string, "S" | "H"][] = [
+  ["John Doe", "S"], ["John Doe", "H"],       // 29 A
+  ["Jane Doe", "S"], ["Jane Doe", "H"],       // 29 B
+  ["Dave Johnson", "S"],                      // 29 C
+  ["Joe Doe", "S"], ["Joe Doe", "H"],         // 30 A
+  ["Jill Doe", "S"], ["Jill Doe", "H"],       // 30 B
+  ["Tom Smith", "S"], ["Tom Smith", "H"],     // 31 A
+  ["Tony Smith", "S"], ["Tony Smith", "H"],   // 31 B
+  ["Dana Williams", "H"],                     // 31 C
+  ["Tina Smith", "S"], ["Tina Smith", "H"],   // 32 A
+  ["Terri Smith", "S"], ["Terri Smith", "H"], // 32 B
+];
 
 const tmntTitle = `Mock Tournament ${dateTo_MMddyyyy("2025-09-01")}`;
 
@@ -135,15 +160,25 @@ const withDivEntries = (
   return data;
 };
 
-/** every player in the HDCP division only */
+/** every player in the HDCP division only (10 recaps) */
 const allHdcpTmnt = () =>
   withDivEntries(
     players.map((p, i) => makeDivEntry(100 + i, p.id, divId2)),
     true,
   );
 
-/** player 1 in both divisions, everyone else in Scratch only */
-const mixedTmnt = () => withDivEntries([makeDivEntry(100, playerId1, divId2)]);
+/** only the mock's Scratch entries: players 1-9 (9 recaps) */
+const scratchOnlyTmnt = () => withDivEntries(scratchEntries, true);
+
+/**
+ * player 1 in both divisions, players 2-9 in Scratch only (10 recaps).
+ * Recap 0 is player 1 Scratch, recap 1 is player 1 HDCP.
+ */
+const mixedTmnt = () =>
+  withDivEntries(
+    [...scratchEntries, makeDivEntry(100, playerId1, divId2)],
+    true,
+  );
 
 const nameText = (player: playerType) =>
   `Name: ${fullName(player.first_name, player.last_name)}`;
@@ -323,7 +358,7 @@ describe("RecapsPerTeamReport", () => {
       const data = cloneDeep(mockTmntFullData);
       data.players.push(mockByePlayer);
       expect(() => renderReport(data)).not.toThrow();
-      expect(getRecaps()).toHaveLength(8);
+      expect(getRecaps()).toHaveLength(MOCK_RECAPS.length);
     });
   });
 
@@ -361,28 +396,46 @@ describe("RecapsPerTeamReport", () => {
   });
 
   describe("recaps with mockTmntFullData", () => {
-    it("makes one recap per division entry (8 players in Scratch)", () => {
-      renderReport();
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(8);
+    it("the mock has 9 Scratch and 9 HDCP division entries", () => {
+      expect(divEntries).toHaveLength(18);
+      expect(scratchEntries).toHaveLength(9);
+      expect(hdcpEntries).toHaveLength(9);
+      expect(scratchEntries.some((de) => de.player_id === playerId10)).toBe(false);
+      expect(hdcpEntries.some((de) => de.player_id === playerId9)).toBe(false);
     });
 
-    it("orders the recaps by lane and position", () => {
+    it("makes one recap per division entry", () => {
       renderReport();
-      const names = screen.getAllByText(/^Name: /);
-      // lane 29 A, 29 B, 30 A, 30 B, 31 A, 31 B, 32 A, 32 B
-      expect(names[0]).toHaveTextContent("Name: John Doe");
-      expect(names[1]).toHaveTextContent("Name: Jane Doe");
-      expect(names[2]).toHaveTextContent("Name: Joe Doe");
-      expect(names[3]).toHaveTextContent("Name: Jill Doe");
-      expect(names[4]).toHaveTextContent("Name: Tom Smith");
-      expect(names[5]).toHaveTextContent("Name: Tony Smith");
-      expect(names[6]).toHaveTextContent("Name: Tina Smith");
-      expect(names[7]).toHaveTextContent("Name: Terri Smith");
+      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length);
+      expect(screen.getAllByText("+/-")).toHaveLength(9);
+      expect(screen.getAllByText("Hdcp")).toHaveLength(9);
+    });
+
+    it("orders the recaps by lane and position, then division", () => {
+      renderReport();
+      const recaps = getRecaps();
+      expect(recaps).toHaveLength(MOCK_RECAPS.length);
+      MOCK_RECAPS.forEach(([name, div], i) => {
+        const { heading, middle } = getRecap(i);
+        expect(within(heading).getByText(`Name: ${name}`)).toBeInTheDocument();
+        expect(
+          within(middle).getByText(div === "S" ? "+/-" : "Hdcp"),
+        ).toBeInTheDocument();
+      });
+    });
+
+    it("makes only a Scratch recap for player 9 and only an HDCP recap for player 10", () => {
+      renderReport();
+      expect(screen.getAllByText(nameText(player9))).toHaveLength(1);
+      expect(screen.getAllByText(nameText(player10))).toHaveLength(1);
+      // Dave Johnson is recap 4 (Scratch), Dana Williams is recap 13 (HDCP)
+      expect(within(getRecap(4).middle).getByText("+/-")).toBeInTheDocument();
+      expect(within(getRecap(13).middle).getByText("Hdcp")).toBeInTheDocument();
     });
 
     it("shows the tournament name and date at the top of every recap", () => {
       renderReport();
-      expect(screen.getAllByText(tmntTitle)).toHaveLength(8);
+      expect(screen.getAllByText(tmntTitle)).toHaveLength(MOCK_RECAPS.length);
       expect(within(getRecap(0).heading).getByText(tmntTitle)).toHaveStyle({
         fontSize: "16px",
       });
@@ -400,8 +453,17 @@ describe("RecapsPerTeamReport", () => {
     });
 
     it("does not show the average for a scratch division", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       expect(screen.queryByText(/^Ave: /)).not.toBeInTheDocument();
+    });
+
+    it("shows the average only on the HDCP recaps", () => {
+      renderReport();
+      expect(screen.getAllByText(/^Ave: /)).toHaveLength(9);
+      expect(within(getRecap(0).heading).queryByText(/^Ave: /)).not.toBeInTheDocument();
+      expect(
+        within(getRecap(1).heading).getByText(`Ave: ${player1.average}`),
+      ).toBeInTheDocument();
     });
   });
 
@@ -498,7 +560,7 @@ describe("RecapsPerTeamReport", () => {
     });
 
     it("does not show a handicap row", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       expect(screen.queryByText("Hdcp")).not.toBeInTheDocument();
     });
   });
@@ -575,6 +637,27 @@ describe("RecapsPerTeamReport", () => {
       renderReport(allHdcpTmnt());
       expect(screen.queryByText("+/-")).not.toBeInTheDocument();
     });
+
+    it("shows player 10's handicap from the mock data", () => {
+      const hdcp10 = calcHandicap(
+        player10.average,
+        hdcpDiv.hdcp_from,
+        hdcpDiv.hdcp_per,
+        hdcpDiv.int_hdcp,
+      );
+      renderReport();
+      // Dana Williams, recap 13
+      const { heading, middle } = getRecap(13);
+      expect(within(heading).getByText(nameText(player10))).toBeInTheDocument();
+      expect(
+        within(heading).getByText(`Ave: ${player10.average}`),
+      ).toBeInTheDocument();
+      expectCellTexts(getRows(middle)[0], [
+        "Hdcp",
+        ...Array.from({ length: games }, () => hdcp10.toFixed(0)),
+        (hdcp10 * games).toFixed(0),
+      ]);
+    });
   });
 
   describe("blank and cut lines", () => {
@@ -609,7 +692,7 @@ describe("RecapsPerTeamReport", () => {
     it("makes a recap for each division a player entered, in division order", () => {
       renderReport(mixedTmnt());
       const names = screen.getAllByText(/^Name: /);
-      expect(names).toHaveLength(9);
+      expect(names).toHaveLength(10);
       expect(names[0]).toHaveTextContent(nameText(player1));
       expect(names[1]).toHaveTextContent(nameText(player1));
       expect(names[2]).toHaveTextContent(nameText(player2));
@@ -633,7 +716,8 @@ describe("RecapsPerTeamReport", () => {
         true,
       );
       renderReport(data);
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(7);
+      // player 1 had a Scratch and an HDCP recap
+      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length - 2);
       expect(screen.queryByText(nameText(player1))).not.toBeInTheDocument();
     });
 
@@ -642,43 +726,45 @@ describe("RecapsPerTeamReport", () => {
         makeDivEntry(100, playerId1, "div_00000000000000000000000000000000"),
       ]);
       renderReport(data);
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(8);
+      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length);
     });
   });
 
   // maxLineCount is 32: a scratch recap uses 8 lines, a handicap recap 10
   describe("paging", () => {
     it("fits 4 scratch recaps on a page", () => {
-      renderReport();
+      // 9 scratch recaps: 4 + 4 + 1
+      renderReport(scratchOnlyTmnt());
       const pages = getPages();
-      expect(pages).toHaveLength(2);
-      expect(recapCount(pages[0])).toBe(4);
-      expect(recapCount(pages[1])).toBe(4);
+      expect(pages.map(recapCount)).toEqual([4, 4, 1]);
     });
 
     it("fits 3 handicap recaps on a page", () => {
+      // 10 handicap recaps: 3 + 3 + 3 + 1
       renderReport(allHdcpTmnt());
       const pages = getPages();
-      expect(pages).toHaveLength(3);
-      expect(recapCount(pages[0])).toBe(3);
-      expect(recapCount(pages[1])).toBe(3);
-      expect(recapCount(pages[2])).toBe(2);
+      expect(pages.map(recapCount)).toEqual([3, 3, 3, 1]);
     });
 
     it("starts a new page when the next recap does not fit", () => {
       // 8 + 10 + 8 = 26 lines, the next scratch recap would make 34
       renderReport(mixedTmnt());
       const pages = getPages();
-      expect(pages).toHaveLength(3);
-      expect(recapCount(pages[0])).toBe(3);
-      expect(recapCount(pages[1])).toBe(4);
-      expect(recapCount(pages[2])).toBe(2);
+      expect(pages.map(recapCount)).toEqual([3, 4, 3]);
+    });
+
+    it("pages the mock data 3 recaps a page", () => {
+      // each page holds 3 recaps (26 or 28 lines); a 4th never fits, since
+      // the smallest would make 34. 18 recaps make 6 pages of 3
+      renderReport();
+      const pages = getPages();
+      expect(pages.map(recapCount)).toEqual([3, 3, 3, 3, 3, 3]);
     });
 
     it("wraps each recap in one View with wrap={false} so it is never split", () => {
       renderReport(mixedTmnt());
       const recaps = getRecaps();
-      expect(recaps).toHaveLength(9);
+      expect(recaps).toHaveLength(10);
       recaps.forEach((recap) => {
         expect(recap).toHaveAttribute("data-wrap", "false");
         expect(within(recap).getAllByTestId("pdf-block")).toHaveLength(3);

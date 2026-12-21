@@ -4,7 +4,7 @@ import { baseBowlsApi, baseDivsApi, baseEventsApi, baseTmntsApi, baseUsersApi } 
 import { testBaseBowlsApi, testBaseDivsApi, testBaseEventsApi, testBaseTmntsApi, testBaseUsersApi } from "../../../testApi";
 import type { bowlType, brktSeedType, tmntType, userDataType } from "@/lib/types/types";
 import { blankBrktSeed, initTmnt } from "@/lib/db/initVals";
-import { dateTo_yyyyMMdd, removeTimeFromISODateStr, todayStr } from "@/lib/dateTools";
+import { dateTo_yyyyMMdd, removeTimeFromISODateStr } from "@/lib/dateTools";
 import { getTmntFullData } from "@/lib/db/tmnts/dbTmnts";
 import {
   mockBowl,

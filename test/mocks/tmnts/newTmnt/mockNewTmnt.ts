@@ -37,8 +37,9 @@ export const mockTmnt: tmntType = {
   user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
   tmnt_name: "Test Tournament",
   bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
-  start_date_str: todayStr,
-  end_date_str: todayStr,
+  start_date_str: todayStr(),
+  end_date_str: todayStr(),
+  max_score_300: true,
 };
 
 export const mockEvents: eventType[] = [
@@ -96,7 +97,7 @@ export const mockSquads: squadType[] = [
     event_id: "evt_1234b73cb538418ab993fc867f860510",
     squad_name: "Squad 1",
     tab_title: "Squad 1",
-    squad_date_str: todayStr,
+    squad_date_str: todayStr(),
     squad_time: null,
     games: 6,
     lane_count: 12,

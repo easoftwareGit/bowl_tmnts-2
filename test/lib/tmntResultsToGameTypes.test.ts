@@ -1,6 +1,9 @@
+// test/lib/tmntResultsToGameTypes.test.ts
+// tests for src/lib/tmntResultsToGameTypes.ts
 import { tmntResultsToGameTypes } from "@/lib/tmntResultsToGameTypes";
 import type { tmntGameResult } from "@/lib/types/resultsTypes";
 import type { gameType } from "@/lib/types/types";
+import { dummySquadId } from "@/lib/validation/constants";
 import {
   divId1,
   mockTmntFullData,
@@ -29,6 +32,8 @@ describe("tmntResultsToGameTypes", () => {
       "Game 2 + Hdcp": 225,
       "Game 3": 220,
       "Game 3 + Hdcp": 230,
+      "total_hdcp": 30,
+      "total + Hdcp": 675
     },
     {
       player_id: playerId2,
@@ -49,123 +54,103 @@ describe("tmntResultsToGameTypes", () => {
       "Game 2 + Hdcp": 215,
       "Game 3": 210,
       "Game 3 + Hdcp": 225,
+      "total_hdcp": 45,
+      "total + Hdcp": 645
     },
   ];
 
   /**
-   * Remove id and squad_id because tmntResultsToGameType()
-   * generates placeholder values for these fields.
-   *
-   * The values relevant to the conversion are:
-   * player_id, game_num, and score.
+   * Returns a copy of the mock results with some of player 2's values replaced.
+   * Player 1 is left complete, so the number of games is always 3.
    */
-  const getTestableGameValues = (
-    games: gameType[],
-  ) => {
-    return games.map((game) => ({
-      player_id: game.player_id,
-      game_num: game.game_num,
-      score: game.score,
-    }));
-  };
+  const withPlayer2Values = (
+    values: Record<string, number | null | undefined>,
+  ): tmntGameResult[] => [
+    mockTmntResults[0],
+    { ...mockTmntResults[1], ...values } as unknown as tmntGameResult,
+  ];
 
-  it("returns an empty array when tmntResults is empty", () => {
-    const result = tmntResultsToGameTypes([]);
+  const getPlayerScores = (games: gameType[], playerId: string) =>
+    games
+      .filter((game) => game.player_id === playerId)
+      .map((game) => game.score);
 
-    expect(result).toEqual([]);
+  describe("conversion", () => {
+    it("creates one gameType item per game per player, in order", () => {
+      const result = tmntResultsToGameTypes(mockTmntResults);
+
+      // id is generated, so it is tested separately
+      expect(result).toEqual([
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId1, game_num: 1, score: 220 },
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId1, game_num: 2, score: 225 },
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId1, game_num: 3, score: 230 },
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId2, game_num: 1, score: 205 },
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId2, game_num: 2, score: 215 },
+        { id: expect.any(String), squad_id: dummySquadId, player_id: playerId2, game_num: 3, score: 225 },
+      ]);
+    });
+
+    it("creates a unique game id for each item", () => {
+      const result = tmntResultsToGameTypes(mockTmntResults);
+      const ids = result.map((game) => game.id);
+
+      expect(new Set(ids).size).toBe(6);
+      ids.forEach((id) => expect(id).toMatch(/^gam/));
+    });
   });
 
-  it("creates one gameType item for each game for each player", () => {
-    const result = tmntResultsToGameTypes(mockTmntResults);
+  describe("score selection", () => {
+    it("uses the score with handicap when both scores exist", () => {
+      const result = tmntResultsToGameTypes(mockTmntResults);
 
-    // 2 players x 3 games = 6 gameType items
-    expect(result).toHaveLength(6);
-  });
+      expect(getPlayerScores(result, playerId1)).toEqual([220, 225, 230]);
+      expect(getPlayerScores(result, playerId2)).toEqual([205, 215, 225]);
+    });
 
-  it("converts the tournament results to gameType values", () => {
-    const result = tmntResultsToGameTypes(mockTmntResults);
+    it.each([undefined, null])(
+      "falls back to the score without handicap when the handicap score is %s",
+      (missing) => {
+        const result = tmntResultsToGameTypes(
+          withPlayer2Values({ "Game 2 + Hdcp": missing }),
+        );
 
-    expect(getTestableGameValues(result)).toEqual([
-      {
-        player_id: playerId1,
-        game_num: 1,
-        score: 210,
+        expect(getPlayerScores(result, playerId2)).toEqual([205, 200, 225]);
       },
-      {
-        player_id: playerId1,
-        game_num: 2,
-        score: 215,
-      },
-      {
-        player_id: playerId1,
-        game_num: 3,
-        score: 220,
-      },
-      {
-        player_id: playerId2,
-        game_num: 1,
-        score: 190,
-      },
-      {
-        player_id: playerId2,
-        game_num: 2,
-        score: 200,
-      },
-      {
-        player_id: playerId2,
-        game_num: 3,
-        score: 210,
-      },
-    ]);
-  });
-
-  it("does not use the handicap game scores", () => {
-    const result = tmntResultsToGameTypes(mockTmntResults);
-
-    const scores = result.map((game) => game.score);
-
-    expect(scores).toEqual([
-      210,
-      215,
-      220,
-      190,
-      200,
-      210,
-    ]);
-
-    expect(scores).not.toContain(225);
-    expect(scores).not.toContain(230);
-  });
-});
-
-describe("data guard", () => {
-  it("returns an empty array when tmntResults is undefined", () => {
-    const result = tmntResultsToGameTypes(
-      undefined as unknown as tmntGameResult[],
     );
 
-    expect(result).toEqual([]);
-  });
+    it.each([undefined, null])(
+      "sets the score to null when both scores are %s",
+      (missing) => {
+        const result = tmntResultsToGameTypes(
+          withPlayer2Values({ "Game 2": missing, "Game 2 + Hdcp": missing }),
+        );
 
-  it("returns an empty array when tmntResults is null", () => {
-    const result = tmntResultsToGameTypes(
-      null as unknown as tmntGameResult[],
+        expect(getPlayerScores(result, playerId2)).toEqual([205, null, 225]);
+      },
     );
 
-    expect(result).toEqual([]);
+    it("keeps a handicap score of 0 instead of falling back", () => {
+      // "Game 2" stays 200, so using || instead of ?? would return 200
+      const result = tmntResultsToGameTypes(
+        withPlayer2Values({ "Game 2 + Hdcp": 0 }),
+      );
+
+      expect(getPlayerScores(result, playerId2)).toEqual([205, 0, 225]);
+    });
   });
 
-  it("returns an empty array when tmntResults is not an array", () => {
-    const result = tmntResultsToGameTypes(
-      {} as unknown as tmntGameResult[],
-    );
+  describe("data guard", () => {
+    it.each([
+      ["undefined", undefined],
+      ["null", null],
+      ["not an array", {}],
+      ["an empty array", []],
+    ])("returns an empty array when tmntResults is %s", (_label, value) => {
+      const result = tmntResultsToGameTypes(
+        value as unknown as tmntGameResult[],
+      );
 
-    expect(result).toEqual([]);
-  });
-
-  it("returns an empty array when tmntResults is an empty array", () => {
-    const result = tmntResultsToGameTypes([]);
-
-    expect(result).toEqual([]);
+      expect(result).toEqual([]);
+    });
   });
 });

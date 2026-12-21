@@ -14,6 +14,8 @@ import {
   divId2,
   playerId1,
   playerId4,
+  playerId9,
+  playerId10,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import type { divEntryType, tmntFullType } from "@/lib/types/types";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
@@ -96,7 +98,31 @@ const { players, divs, divEntries } = mockTmntFullData;
 const games = mockTmntFullData.events[0].games; // 6
 
 const player1 = players.find((p) => p.id === playerId1)!;
+const player10 = players.find((p) => p.id === playerId10)!;
 const hdcpDiv = divs.find((d) => d.id === divId2)!;
+
+// mockTmntFullData division entries:
+// players 1-8 in Scratch and HDCP, player 9 (Dave Johnson, 29 C) in Scratch
+// only, player 10 (Dana Williams, 31 C) in HDCP only
+const scratchEntries = divEntries.filter((de) => de.div_id === divId1);
+const hdcpEntries = divEntries.filter((de) => de.div_id === divId2);
+
+// the row set names on each page of the mock data report, in order
+// (one entry per player row: a player in two divisions has two)
+const MOCK_PAGE1_NAMES = [
+  "John Doe", "John Doe", // 29 A
+  "Jane Doe", "Jane Doe", // 29 B
+  "Dave Johnson",         // 29 C, Scratch only
+  "Joe Doe", "Joe Doe",   // 30 A
+  "Jill Doe", "Jill Doe", // 30 B
+];
+const MOCK_PAGE2_NAMES = [
+  "Tom Smith", "Tom Smith",     // 31 A
+  "Tony Smith", "Tony Smith",   // 31 B
+  "Dana Williams",              // 31 C, HDCP only
+  "Tina Smith", "Tina Smith",   // 32 A
+  "Terri Smith", "Terri Smith", // 32 B
+];
 
 const tmntTitle = `Mock Tournament ${dateTo_MMddyyyy("2025-09-01")}`;
 
@@ -120,8 +146,23 @@ const withDivEntries = (
   return data;
 };
 
-/** player 1 in both divisions, everyone else in Scratch only */
-const mixedTmnt = () => withDivEntries([makeDivEntry(100, playerId1, divId2)]);
+/**
+ * only the mock's Scratch entries: players 1-9, one +/- row set each.
+ * Page 1 (lanes 29 & 30): John, Jane, Dave, Joe, Jill
+ * Page 2 (lanes 31 & 32): Tom, Tony, Tina, Terri
+ */
+const scratchOnlyTmnt = () => withDivEntries(scratchEntries, true);
+
+/**
+ * player 1 in both divisions, players 2-9 in Scratch only.
+ * page 1: [1] John (Scratch), [2] +/-, [3] John (HDCP), [4] Hdcp, [5] Total,
+ * [6] Jane, [7] +/- ...
+ */
+const mixedTmnt = () =>
+  withDivEntries(
+    [...scratchEntries, makeDivEntry(100, playerId1, divId2)],
+    true,
+  );
 
 /** every player in the HDCP division only */
 const allHdcpTmnt = () =>
@@ -158,6 +199,22 @@ const expectCellTexts = (row: HTMLElement, texts: string[]) => {
 };
 
 const blanks = (count: number) => Array.from({ length: count }, () => "");
+
+/**
+ * the name in a row's first cell, with whitespace normalized the way
+ * toHaveTextContent and getByText do (non-breaking spaces become spaces,
+ * runs of spaces collapse, the ends are trimmed), so a name cell can be
+ * compared with === and toEqual
+ */
+const nameCellText = (row: HTMLElement): string =>
+  (getCells(row)[0].textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** index of a player's row in a page's rows; throws if the player is not there */
+const playerRowIndex = (rows: HTMLElement[], name: string): number => {
+  const i = rows.findIndex((row) => nameCellText(row) === name);
+  if (i < 0) throw new Error(`no row for ${name}`);
+  return i;
+};
 
 /** player rows are the rows whose second cell says "Score" */
 const getPlayerRows = (page: HTMLElement) =>
@@ -292,8 +349,8 @@ describe("RecapsPerPairReport", () => {
       renderReport(data);
       const pages = getPages();
       expect(pages).toHaveLength(2);
-      expect(getPlayerRows(pages[0])).toHaveLength(4);
-      expect(getPlayerRows(pages[1])).toHaveLength(4);
+      expect(getPlayerRows(pages[0])).toHaveLength(MOCK_PAGE1_NAMES.length);
+      expect(getPlayerRows(pages[1])).toHaveLength(MOCK_PAGE2_NAMES.length);
       expect(screen.queryByText(/^Bye/)).not.toBeInTheDocument();
     });
 
@@ -302,7 +359,10 @@ describe("RecapsPerPairReport", () => {
       data.players.push(mockByePlayer);
       renderReport(data);
       const rows = getPageRows(getPages()[1]);
-      getCells(rows[8]).forEach((cell) => {
+      // the last row is Terri Smith's HDCP Total row
+      const lastRow = rows[rows.length - 1];
+      expect(lastRow).toHaveTextContent("Total");
+      getCells(lastRow).forEach((cell) => {
         expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
       });
     });
@@ -360,16 +420,18 @@ describe("RecapsPerPairReport", () => {
     });
 
     it("puts the players of each pair on their page, in lane and position order", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       const [page1, page2] = getPages();
 
       const page1Rows = getPlayerRows(page1);
-      expect(page1Rows).toHaveLength(4);
+      expect(page1Rows).toHaveLength(5);
       expect(page1Rows[0]).toHaveTextContent("John Doe"); // 29 A
       expect(page1Rows[1]).toHaveTextContent("Jane Doe"); // 29 B
-      expect(page1Rows[2]).toHaveTextContent("Joe Doe"); // 30 A
-      expect(page1Rows[3]).toHaveTextContent("Jill Doe"); // 30 B
+      expect(page1Rows[2]).toHaveTextContent("Dave Johnson"); // 29 C
+      expect(page1Rows[3]).toHaveTextContent("Joe Doe"); // 30 A
+      expect(page1Rows[4]).toHaveTextContent("Jill Doe"); // 30 B
 
+      // Dana Williams (31 C) is in HDCP only, so she has no Scratch row set
       const page2Rows = getPlayerRows(page2);
       expect(page2Rows).toHaveLength(4);
       expect(page2Rows[0]).toHaveTextContent("Tom Smith"); // 31 A
@@ -379,7 +441,7 @@ describe("RecapsPerPairReport", () => {
     });
 
     it("pairs an even lane with the odd lane before it", () => {
-      const data = cloneDeep(mockTmntFullData);
+      const data = scratchOnlyTmnt();
       data.players = data.players.filter((p) => p.lane === 30);
       renderReport(data);
       const pages = getPages();
@@ -508,38 +570,41 @@ describe("RecapsPerPairReport", () => {
 
   describe("scratch division", () => {
     it("follows each player row with a +/- row", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       const rows = getPageRows(getPages()[0]);
       // [0] header, [1] John, [2] John +/-, [3] Jane, [4] Jane +/- ...
-      expect(rows).toHaveLength(1 + 4 * 2);
+      // 5 players on lanes 29 & 30
+      expect(rows).toHaveLength(1 + 5 * 2);
       expectCellTexts(rows[2], ["", "+/-", ...blanks(games + 1)]);
-      expectCellTexts(rows[8], ["", "+/-", ...blanks(games + 1)]);
+      expectCellTexts(rows[10], ["", "+/-", ...blanks(games + 1)]);
     });
 
     it("does not show handicap rows", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       expect(screen.queryByText("Hdcp")).not.toBeInTheDocument();
       expect(screen.queryByText(/^Average: /)).not.toBeInTheDocument();
     });
 
     it("draws a thick bottom border only under the last +/- row of the pair", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       getPages().forEach((page) => {
         const rows = getPageRows(page);
-        // +/- rows are rows 2, 4, 6 and 8; row 8 is the last player
-        [2, 4, 6].forEach((i) => {
+        // +/- rows are the even rows; the last row is the last player's
+        const last = rows.length - 1;
+        for (let i = 2; i < last; i += 2) {
           getCells(rows[i]).forEach((cell) => {
             expect(cell).not.toHaveStyle({ borderBottomWidth: "2px" });
           });
-        });
-        getCells(rows[8]).forEach((cell) => {
+        }
+        expect(rows[last]).toHaveTextContent("+/-");
+        getCells(rows[last]).forEach((cell) => {
           expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
         });
       });
     });
 
     it("keeps the thick left and right outer borders on the +/- row", () => {
-      renderReport();
+      renderReport(scratchOnlyTmnt());
       const cells = getCells(getPageRows(getPages()[0])[2]);
       expect(cells[0]).toHaveStyle({ borderLeftWidth: "2px" });
       expect(cells[0]).not.toHaveStyle({ borderTopWidth: "1px" });
@@ -562,7 +627,8 @@ describe("RecapsPerPairReport", () => {
     it("gives a player in two divisions a row set for each, in division order", () => {
       renderReport(mixedTmnt());
       const rows = getPageRows(getPages()[0]);
-      expect(getPlayerRows(getPages()[0])).toHaveLength(5);
+      // John twice, then Jane, Dave, Joe and Jill
+      expect(getPlayerRows(getPages()[0])).toHaveLength(6);
       expectCellTexts(rows[1], ["John Doe", "Score", ...blanks(games + 1)]);
       expect(rows[2]).toHaveTextContent("+/-");
       expectCellTexts(rows[3], ["John Doe", "Score", ...blanks(games + 1)]);
@@ -618,8 +684,9 @@ describe("RecapsPerPairReport", () => {
       renderReport(allHdcpTmnt());
       const rows = getPageRows(getPages()[0]);
       // [0] header, then 3 rows per player: player, Hdcp, total
-      expect(rows).toHaveLength(1 + 4 * 3);
-      getCells(rows[12]).forEach((cell) => {
+      // 5 players on lanes 29 & 30
+      expect(rows).toHaveLength(1 + 5 * 3);
+      getCells(rows[15]).forEach((cell) => {
         expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
       });
       getCells(rows[3]).forEach((cell) => {
@@ -656,40 +723,58 @@ describe("RecapsPerPairReport", () => {
     };
 
     it("closes the grid when only the odd lane of a pair has players", () => {
-      const data = cloneDeep(mockTmntFullData);
+      const data = scratchOnlyTmnt();
       data.players = data.players.filter((p) => p.lane !== 30);
       renderReport(data);
       const rows = getPageRows(getPages()[0]);
-      // [0] header, [1] John, [2] +/-, [3] Jane, [4] +/-
-      expect(rows).toHaveLength(5);
+      // [0] header, [1] John, [2] +/-, [3] Jane, [4] +/-, [5] Dave, [6] +/-
+      expect(rows).toHaveLength(7);
       expectNotThick(rows[2]);
-      expectThick(rows[4]);
+      expectNotThick(rows[4]);
+      expectThick(rows[6]);
     });
 
     it("closes the grid only after the last division when the last player is in two divisions", () => {
-      // Jill (30 B) is in Scratch and HDCP
-      renderReport(withDivEntries([makeDivEntry(100, playerId4, divId2)]));
+      // Jill (30 B) is in Scratch and HDCP, everyone else Scratch only
+      renderReport(
+        withDivEntries(
+          [...scratchEntries, makeDivEntry(100, playerId4, divId2)],
+          true,
+        ),
+      );
       const rows = getPageRows(getPages()[0]);
-      // [7] Jill (Scratch), [8] +/-, [9] Jill (HDCP), [10] Hdcp, [11] Total
-      expect(rows).toHaveLength(12);
-      expect(rows[8]).toHaveTextContent("+/-");
-      expectNotThick(rows[8]);
-      expect(rows[11]).toHaveTextContent("Total");
-      expectThick(rows[11]);
+      // [9] Jill (Scratch), [10] +/-, [11] Jill (HDCP), [12] Hdcp, [13] Total
+      expect(rows).toHaveLength(14);
+      expect(rows[10]).toHaveTextContent("+/-");
+      expectNotThick(rows[10]);
+      expect(rows[13]).toHaveTextContent("Total");
+      expectThick(rows[13]);
     });
 
     it("closes the grid on the previous player when the last player has no entries", () => {
       renderReport(
         withDivEntries(
-          divEntries.filter((de) => de.player_id !== playerId4),
+          scratchEntries.filter((de) => de.player_id !== playerId4),
           true,
         ),
       );
       const rows = getPageRows(getPages()[0]);
-      // [1..6] John, Jane and Joe; Jill has no rows
-      expect(rows).toHaveLength(7);
-      expectThick(rows[6]);
-      expectNotThick(rows[4]);
+      // [1..8] John, Jane, Dave and Joe; Jill has no rows
+      expect(rows).toHaveLength(9);
+      expectThick(rows[8]);
+      expectNotThick(rows[6]);
+    });
+
+    it("closes each page of the mock data under the last player's HDCP Total row", () => {
+      renderReport();
+      getPages().forEach((page) => {
+        const rows = getPageRows(page);
+        const lastRow = rows[rows.length - 1];
+        expect(lastRow).toHaveTextContent("Total");
+        expectThick(lastRow);
+        // the row before it is the Hdcp row, not thick
+        expectNotThick(rows[rows.length - 2]);
+      });
     });
   });
 
@@ -701,7 +786,8 @@ describe("RecapsPerPairReport", () => {
       );
       renderReport(data);
       const playerRows = getPlayerRows(getPages()[0]);
-      expect(playerRows).toHaveLength(3);
+      // John had two row sets
+      expect(playerRows).toHaveLength(MOCK_PAGE1_NAMES.length - 2);
       expect(screen.queryByText("John Doe")).not.toBeInTheDocument();
     });
 
@@ -711,7 +797,53 @@ describe("RecapsPerPairReport", () => {
           makeDivEntry(100, playerId1, "div_00000000000000000000000000000000"),
         ]),
       );
-      expect(getPlayerRows(getPages()[0])).toHaveLength(4);
+      expect(getPlayerRows(getPages()[0])).toHaveLength(MOCK_PAGE1_NAMES.length);
+    });
+  });
+
+  describe("mockTmntFullData", () => {
+    it("has 9 Scratch and 9 HDCP division entries", () => {
+      expect(scratchEntries).toHaveLength(9);
+      expect(hdcpEntries).toHaveLength(9);
+      expect(scratchEntries.some((de) => de.player_id === playerId10)).toBe(false);
+      expect(hdcpEntries.some((de) => de.player_id === playerId9)).toBe(false);
+    });
+
+    it("gives every division entry a row set, in lane, position and division order", () => {
+      renderReport();
+      const [page1, page2] = getPages();
+      expect(getPlayerRows(page1).map(nameCellText)).toEqual(MOCK_PAGE1_NAMES);
+      expect(getPlayerRows(page2).map(nameCellText)).toEqual(MOCK_PAGE2_NAMES);
+      expect(screen.getAllByText("+/-")).toHaveLength(9);
+      expect(screen.getAllByText("Hdcp")).toHaveLength(9);
+    });
+
+    it("gives player 9 only a Scratch row set", () => {
+      renderReport();
+      const rows = getPageRows(getPages()[0]);
+      const i = playerRowIndex(rows, "Dave Johnson");
+      expect(rows[i + 1]).toHaveTextContent("+/-");
+      expect(screen.getAllByText("Dave Johnson")).toHaveLength(1);
+    });
+
+    it("gives player 10 only an HDCP row set, with her average and handicap", () => {
+      const hdcp10 = calcHandicap(
+        player10.average,
+        hdcpDiv.hdcp_from,
+        hdcpDiv.hdcp_per,
+        hdcpDiv.int_hdcp,
+      );
+      renderReport();
+      const rows = getPageRows(getPages()[1]);
+      const i = playerRowIndex(rows, "Dana Williams");
+      expect(screen.getAllByText("Dana Williams")).toHaveLength(1);
+      expectCellTexts(rows[i + 1], [
+        `Average: ${player10.average}`,
+        "Hdcp",
+        ...Array.from({ length: games }, () => hdcp10.toFixed(0)),
+        (hdcp10 * games).toFixed(0),
+      ]);
+      expectCellTexts(rows[i + 2], ["", "Total", ...blanks(games + 1)]);
     });
   });
 });

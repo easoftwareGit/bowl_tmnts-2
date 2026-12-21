@@ -1,5 +1,5 @@
 "use client";
-import React, { ChangeEvent, useRef, useState } from "react";
+import React, { ChangeEvent, FocusEvent, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch, RootState } from "@/redux/store";
 import { Accordion, AccordionItem } from "react-bootstrap";
@@ -110,6 +110,79 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
     });
   };
 
+  const handleMax300Change = (e: ChangeEvent<HTMLInputElement>) => {
+    const { checked } = e.target;
+
+    markPendingChanges?.(true);
+
+    setTmnt({
+      ...tmnt,
+      max_score_300: checked,
+    });
+  };
+  
+  /**
+   * move any squad date that is missing or outside start..end to the start date
+   *
+   * @param {string} startStr - start date string
+   * @param {string} endStr - end date string
+   */
+  const fitSquadDates = (startStr: string, endStr: string) => {
+    const startDate = startOfDayFromString(startStr) as Date;
+    const endDate = startOfDayFromString(endStr) as Date;
+    setSquads((prev) =>
+      prev.map((squad) => {
+        if (!squad.squad_date_str || !validDateString(squad.squad_date_str)) {
+          return { ...squad, squad_date_str: startStr };
+        }
+        const squadDate = startOfDayFromString(squad.squad_date_str) as Date;
+        if (
+          compareAsc(startDate, squadDate) > 0 ||
+          compareAsc(endDate, squadDate) < 0
+        ) {
+          return { ...squad, squad_date_str: startStr };
+        }
+        return squad;
+      }),
+    );
+  };
+
+  const handleStartDateBlur = (e: FocusEvent<HTMLInputElement>) => {
+    const startStr = e.target.value;
+    if (!validDateString(startStr) || !validDateString(tmnt.end_date_str)) return;
+
+    const startDate = startOfDayFromString(startStr) as Date;
+    const endDate = startOfDayFromString(tmnt.end_date_str) as Date;
+    if (compareAsc(startDate, endDate) <= 0) return; // already in order
+
+    // start is after end: move end up to start
+    setTmnt((prev) => ({
+      ...prev,
+      end_date_str: startStr,
+      start_date_err: "",
+      end_date_err: "",
+    }));
+    fitSquadDates(startStr, startStr);
+  };
+
+  const handleEndDateBlur = (e: FocusEvent<HTMLInputElement>) => {
+    const endStr = e.target.value;
+    if (!validDateString(endStr) || !validDateString(tmnt.start_date_str)) return;
+
+    const startDate = startOfDayFromString(tmnt.start_date_str) as Date;
+    const endDate = startOfDayFromString(endStr) as Date;
+    if (compareAsc(endDate, startDate) >= 0) return; // already in order
+
+    // end is before start: move start back to end
+    setTmnt((prev) => ({
+      ...prev,
+      start_date_str: endStr,
+      start_date_err: "",
+      end_date_err: "",
+    }));
+    fitSquadDates(endStr, endStr);
+  };
+
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     const nameErr = name + "_err";
@@ -117,68 +190,42 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
     markPendingChanges?.(true);
 
     if (name === "tmnt_name" || name === "bowl_id") {
-      setTmnt({
-        ...tmnt,
+      setTmnt((prev) => ({
+        ...prev,
         [name]: value,
         [nameErr]: "",
-      });
+      }));
     } else if (name === "start_date" || name === "end_date") {
       if (!e.target.valueAsDate) return;
-      let startDate: Date;
-      let startDateStr = "";
-      let endDate: Date;
-      // let endDateStr = "";
+
+      // the start and end dates after this change
+      const newStartStr = name === "start_date" ? value : tmnt.start_date_str;
+      const newEndStr = name === "end_date" ? value : tmnt.end_date_str;
+
       if (name === "start_date") {
-        setTmnt({
-          ...tmnt,
+        setTmnt((prev) => ({
+          ...prev,
           start_date_str: value,
           start_date_err: "",
-        });
-        startDate = startOfDayFromString(value) as Date;
-        startDateStr = value;
-        // endDateStr = tmnt.end_date_str
-        endDate = startOfDayFromString(tmnt.end_date_str) as Date;
+        }));
       } else {
-        setTmnt({
-          ...tmnt,
+        setTmnt((prev) => ({
+          ...prev,
           end_date_str: value,
           end_date_err: "",
-        });
-        endDate = startOfDayFromString(value) as Date;
-        // endDateStr = value
-        startDateStr = tmnt.start_date_str;
-        startDate = startOfDayFromString(tmnt.start_date_str) as Date;
+        }));
       }
-      // make sure squad dates are within the start and end dates for the event
-      setSquads(
-        squads.map((squad) => {
-          // if no squad date, use start date
-          if (!squad.squad_date_str || !validDateString(squad.squad_date_str)) {
-            return {
-              ...squad,
-              squad_date_str: startDateStr,
-            };
-          } else {
-            const squadDate = startOfDayFromString(
-              squad.squad_date_str,
-            ) as Date;
-            // if start date is at or before and date AND
-            // squad date is NOT between start date and end date
-            if (
-              compareAsc(startDate, endDate) <= 0 &&
-              (compareAsc(startDate, squadDate) > 0 ||
-                compareAsc(endDate, squadDate) < 0)
-            ) {
-              // set squad date to start date
-              return {
-                ...squad,
-                squad_date_str: startDateStr,
-              };
-            }
-          }
-          return squad;
-        }),
-      );
+
+      // keep squad dates inside the range when the range is in order.
+      // if start is after end, the onBlur handlers fix the range and
+      // then fit the squad dates.
+      if (validDateString(newStartStr) && validDateString(newEndStr)) {
+        const startDate = startOfDayFromString(newStartStr) as Date;
+        const endDate = startOfDayFromString(newEndStr) as Date;
+        if (compareAsc(startDate, endDate) <= 0) {
+          fitSquadDates(newStartStr, newEndStr);
+        }
+      }
     }
   };
 
@@ -483,6 +530,7 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
               name="start_date"
               data-testid="inputStartDate"
               value={tmnt.start_date_str}
+              onBlur={handleStartDateBlur}
               onChange={handleInputChange}
               disabled={isDisabled}
             />
@@ -501,6 +549,7 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
               name="end_date"
               data-testid="inputEndDate"
               value={tmnt.end_date_str}
+              onBlur={handleEndDateBlur}
               onChange={handleInputChange}
               disabled={isDisabled}
             />
@@ -527,6 +576,23 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
               </button>
             </div>
           ) : null}
+        </div>
+        <div className="row g-3 mb-3">
+          <div className="col-md-6">
+            <input
+              type="checkbox"
+              name="max300CheckBox"
+              id="max300CheckBox"
+              data-testid="max300CheckBox"
+              className="form-check-input"
+              checked={tmnt.max_score_300}
+              onChange={handleMax300Change}
+              disabled={isDisabled}
+            />
+            <label htmlFor="max300CheckBox" className="form-check-label">
+              &nbsp;&nbsp;Maximum score with Handicap 300
+            </label>
+          </div>
         </div>
         <Accordion>
           <AccordionItem eventKey="events">

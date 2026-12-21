@@ -6,6 +6,7 @@ import { formatValueSymbSep2Dec } from "@/lib/currency/formatValue";
 import { IntlConfig } from "@/lib/currency/components/CurrencyInputProps";
 import { getLocaleConfig } from "@/lib/currency/components/utils";
 import { calcPrizes } from "@/lib/results/calcResults";
+import FitWindowScroll from "@/components/scroll/fitWindowScroll";
 import PlayerNameWithScore from "./playerNameWithScore";
 import { potHdcpGameWidth, potNoHdcpGameWidth, potPayoutWidth, hasAmount } from "./potGames";
 
@@ -77,17 +78,19 @@ const PotLastGame = ({
 
   return (
     <div className="d-flex justify-content-center">
-      {/* scrolls sideways when the pot columns do not fit the page */}
-      <div className="overflow-x-auto" data-testid="pots-columns-scroll">
+      {/* scrolls both ways when the pot columns do not fit the window */}
+      <FitWindowScroll testId="pots-columns-scroll">
         <div
           className="d-flex flex-nowrap align-items-start gap-2 pb-2"
           data-testid="pot-columns-row"
         >
+          {/* d-block + align-self-stretch: makes this table as tall as the other
+              tables, so its sticky header stays in view after the last prize */}
           <table
-            className="table table-sm table-striped table-hover w-auto flex-shrink-0"
+            className="table table-sm table-striped table-hover w-auto flex-shrink-0 d-block align-self-stretch"
             data-testid="pot-payouts"
           >
-            <thead>
+            <thead style={{ display: "block", position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th
                   className="text-center align-middle"
@@ -100,7 +103,10 @@ const PotLastGame = ({
             <tbody className="table-group-divider small">
               {paidPrizes.map((prize, index) => (
                 <tr key={`payout-${String(index)}`}>
-                  <td className="text-center align-middle text-success">
+                  <td
+                    className="text-center align-middle text-success"
+                    style={{ width: potPayoutWidth }}
+                  >
                     {formatValueSymbSep2Dec(prize.toString(), localConfig)}
                   </td>
                 </tr>
@@ -112,14 +118,14 @@ const PotLastGame = ({
             className="table table-sm table-striped table-hover w-auto flex-shrink-0"
             data-testid="pot-last-game"
           >
-            <thead>
+            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
               <tr>
                 <th className="text-center align-middle">Game {numGames}</th>
               </tr>
             </thead>
             <tbody className="table-group-divider small">
               {lastGameResults.map((row) => (
-                <tr key={row.player_id}>
+                <tr key={row.player_id + '-Game-' + row.gameNum + '-' + row.div_id}>
                   <td
                     className="align-middle"
                     style={{ width: gameWidth }}
@@ -135,7 +141,7 @@ const PotLastGame = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </FitWindowScroll>
     </div>
   );
 };

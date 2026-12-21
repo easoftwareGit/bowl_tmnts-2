@@ -18,7 +18,7 @@ export enum playerStatusValues {
 
 type playerMatchInfoType = {
   brktGameNum: number;
-  playerId: string;  
+  playerId: string;
   matchInfo: matchSeedInfoType[];
   matchNumber: matchNumberType;
   matchPlayers: string[];
@@ -115,16 +115,16 @@ export class Bracket {
   }
   get runnerUpAmount(): number {
     return this._runnerUpAmount;
-  }  
+  }
   get runnerUpIds(): Set<string> {
     return this._runnerUpIds;
-  }  
+  }
   get semiFinalTies(): Set<string> {
     return this._semiFinalTies;
   }
-  get winnerAmount(): number {    
+  get winnerAmount(): number {
     return this._winnerAmount;
-  }    
+  }
   get winnerIds(): Set<string> {
     return this._winnerIds;
   }
@@ -144,8 +144,8 @@ export class Bracket {
   /**
    * calculate winner and runner up amounts
    */
-  private calcPrizeAmounts(): void {  
-    if (this._parent && this._parent.brkt && isNumber(this._parent.brkt.fee)) {            
+  private calcPrizeAmounts(): void {
+    if (this._parent && this._parent.brkt && isNumber(this._parent.brkt.fee)) {
       const brktFeeAmount = Number(this._parent.brkt.fee);
       // 8 players in bracket,
       // 1 fee -> admin
@@ -156,7 +156,7 @@ export class Bracket {
       const feeToWinnerMultiplier = this.hasByePlayer() ? 4 : 5;
       this._winnerAmount = brktFeeAmount * feeToWinnerMultiplier;
       this._runnerUpAmount = brktFeeAmount * 2;
-    }   
+    }
   }
 
   /**
@@ -210,7 +210,7 @@ export class Bracket {
 
   /**
    * Update final placements - game 3, final match
-   *   
+   *
    * @param {matchSeedInfoType[]} finalInfo - final match info
    * @return {void}
    */
@@ -234,16 +234,20 @@ export class Bracket {
 
     // if did not get data for game 2, both semiFinals, return now
     if (fromMatch4.length === 0 || fromMatch5.length === 0) return;
-    
+
     // Resolve ties left over from a semifinal
     // If several players advanced from one semifinal, their game 3
     // scores break that semifinal tie. If only one advanced,
     // return that player.
-    const resolveSemifinalTie = (matchSeedsInfo: matchSeedInfoType[]): matchSeedInfoType[] => {
+    const resolveSemifinalTie = (
+      matchSeedsInfo: matchSeedInfoType[],
+    ): matchSeedInfoType[] => {
       // These are game 3 scores, even though the players are
       // grouped by their game 2 match.
-      const highScore = Math.max(...matchSeedsInfo.map((msInfo) => msInfo.total!));
-      
+      const highScore = Math.max(
+        ...matchSeedsInfo.map((msInfo) => msInfo.total!),
+      );
+
       // A lower game 3 score loses the semifinal tie breaker.
       for (const msInfo of matchSeedsInfo) {
         if (msInfo.total! < highScore) {
@@ -260,10 +264,10 @@ export class Bracket {
     const winnersMatch5 = resolveSemifinalTie(fromMatch5);
 
     // Compare the highest game 3 score from each semifinal group.
-    // Every player remaining in a group has that group's high score.    
-    // ok to use index[0] because all winnersMatch4 
-    // and winnersMatch5 have the same high score    
-    const highScoreMatch4 = winnersMatch4[0].total!; 
+    // Every player remaining in a group has that group's high score.
+    // ok to use index[0] because all winnersMatch4
+    // and winnersMatch5 have the same high score
+    const highScoreMatch4 = winnersMatch4[0].total!;
     const highScoreMatch5 = winnersMatch5[0].total!;
 
     // if high score for match 4 is >= high score for match 5
@@ -287,114 +291,31 @@ export class Bracket {
    * @return {void}
    */
   private updatePlayerSets(pmi: playerMatchInfoType): void {
-    // if no data or no score yet, return
+    if (pmi == null || pmi.brktGameNum >= this.games) return;
     // have a result means all players in match have scores entered
-    if (pmi == null) return;
-    const playerInfo = pmi.matchInfo.find((info) => info.playerId === pmi.playerId);
+    const playerInfo = pmi.matchInfo.find(
+      (info) => info.playerId === pmi.playerId,
+    );
     if (!playerInfo || playerInfo.result === undefined) return;
-    
+
     // if player has already lost, return
     if (
       this._loserBrktGame1Ids.has(pmi.playerId) ||
       this._loserBrktGame2Ids.has(pmi.playerId)
     )
       return;
+    
+    const loserIds =
+      pmi.brktGameNum === 1 ? this._loserBrktGame1Ids : this._loserBrktGame2Ids;
+    const isSemiFinal = pmi.brktGameNum === this.games - 1;
 
-    // bracket game 1 or 2
-    // if (pmi.brktGameNum < this._games) {
-    if (pmi.brktGameNum < this.games) {
-      // bracket game brktGameNum scores in entered, player has lost
-      if (playerInfo.result === "L") {
-        if (pmi.brktGameNum === 1) {
-          this._loserBrktGame1Ids.add(pmi.playerId);
-        } else {
-          this._loserBrktGame2Ids.add(pmi.playerId);
-        }
+    pmi.matchInfo.forEach((info) => {
+      if (info.result === "L") {
+        loserIds.add(info.playerId);
+      } else if (info.result === "T" && isSemiFinal) {
+        this._semiFinalTies.add(info.playerId);
       }
-      // bracket game brktGameNum scores in entered, player has won, other players have lost
-      if (playerInfo.result === "W") {
-        // get other players
-        const otherPlayersInfo = pmi.matchInfo.filter(
-          (info) => info.playerId !== pmi.playerId,
-        );
-        // add other players to losers
-        otherPlayersInfo.forEach((info) => {
-          if (pmi.brktGameNum === 1) {
-            this._loserBrktGame1Ids.add(info.playerId);
-          } else {
-            this._loserBrktGame2Ids.add(info.playerId);
-          }
-        });
-      }
-      // if a tie in the semi final      
-      if (pmi.brktGameNum === this.games - 1 && playerInfo.result === "T") {
-        // add all tie players to semi final ties
-        pmi.matchInfo.forEach((info) => {
-          if (info.result === "T") {
-            this._semiFinalTies.add(info.playerId);
-          }
-        });
-      }
-    } else {
-      // bracket game 3 scores in entered, player has lost
-      if (playerInfo.result === "L") {       
-        // A player from a tied semifinal still needs their game-3
-        // score compared with the other players from that tie.
-        if (!this._semiFinalTies.has(pmi.playerId)) {
-          this._runnerUpIds.add(pmi.playerId);
-        }        
-
-        // bracket game 3 scores in entered, player has won, other players have lost
-      } else if (playerInfo.result === "W") {
-        this._winnerIds.add(pmi.playerId);
-        const winnerWasInTie = this._semiFinalTies.has(pmi.playerId);
-        // get other players
-        const otherPlayersInfo = pmi.matchInfo.filter(
-          (info) => info.playerId !== pmi.playerId,
-        );
-        // add other players to losers or runnersUp
-        otherPlayersInfo.forEach((info) => {
-          // if was NOT in semi final tie, and lost final, then a runner up
-          if (!this._semiFinalTies.has(info.playerId)) {
-            this._runnerUpIds.add(info.playerId);
-
-            // else other player was in a semi final tie
-          } else {
-            // if winner was in a tie, and loser was in a tie
-            if (winnerWasInTie) {
-              // add other player to losersGame2, lost semi-final tie breaker
-              this._loserBrktGame2Ids.add(info.playerId);
-              // else high score in final for those in semi final tie
-            } else {
-              // get highest score for tie losers
-              const highestScore = Math.max(
-                ...otherPlayersInfo.map(
-                  (onePlayerInfo) => onePlayerInfo.total!,
-                ),
-              );
-              const highTieLoser = otherPlayersInfo
-                .filter((onePlayerInfo) => onePlayerInfo.total === highestScore)
-                .map((onePlayerInfo) => onePlayerInfo.playerId);
-              // high tie loser in final is runner up
-              highTieLoser.forEach((highTieId) => {
-                this._runnerUpIds.add(highTieId);
-              });
-              // non high tie losers in final are losers
-              const otherTieLosers = otherPlayersInfo
-                .filter((onePlayerInfo) => onePlayerInfo.total !== highestScore)
-                .map((onePlayerInfo) => onePlayerInfo.playerId);
-              otherTieLosers.forEach((otherTieId) => {
-                // tie losers in final go into loserGame2
-                this._loserBrktGame2Ids.add(otherTieId);
-              });
-            }
-          }
-        });
-        // bracket game 3 scores in entered, tie
-      } else {
-        this._winnerIds.add(pmi.playerId);
-      }
-    }
+    });
   }
 
   /**************************************************
@@ -526,7 +447,7 @@ export class Bracket {
 
     return {
       brktGameNum: brktGameNum,
-      playerId: playerId,      
+      playerId: playerId,
       matchInfo: matchInfo,
       matchNumber: matchNumber,
       matchPlayers: matchPlayers,
@@ -548,7 +469,9 @@ export class Bracket {
     // game 1 of bracket
     let pmi = this.getPlayerMatchInfo(playerId, 1);
     if (!pmi) return status;
-    const playerMatchSeed = pmi.matchInfo.find((info) => info.playerId === playerId);
+    const playerMatchSeed = pmi.matchInfo.find(
+      (info) => info.playerId === playerId,
+    );
     if (!playerMatchSeed) return status;
 
     this.updatePlayerSets(pmi);
@@ -568,8 +491,8 @@ export class Bracket {
 
     // game 3 of bracket - final
     pmi = this.getPlayerMatchInfo(playerId, 3);
-    if (!pmi) return status;
-    this.updatePlayerSets(pmi);
+    if (!pmi) return status;    
+     this.updateFinalPlacements(pmi.matchInfo);
     return this.playerStatus(playerId);
   }
 
@@ -654,7 +577,9 @@ export class Bracket {
       return truncateToTwoDecimals(prize / this._winnerIds.size);
     }
     if (this._runnerUpIds.has(playerId)) {
-      return truncateToTwoDecimals(this._runnerUpAmount / this._runnerUpIds.size);
+      return truncateToTwoDecimals(
+        this._runnerUpAmount / this._runnerUpIds.size,
+      );
     }
     return 0;
   };
@@ -713,19 +638,19 @@ export class Bracket {
     if (this._parent.gameScoreMap == null) return;
 
     for (let m = 0; m <= 6; m++) {
-      const players = this._match.getMatchPlayers(m as matchNumberType);      
-      const brktGameNum = m <= 3 ? 1 : m <= 5 ? 2 : 3;      
+      const players = this._match.getMatchPlayers(m as matchNumberType);
+      const brktGameNum = m <= 3 ? 1 : m <= 5 ? 2 : 3;
       const squadGameNum = this._parent.squadGameNumber(brktGameNum);
       const matchSeedInfo = this._match.getMatchInfo(players, squadGameNum);
       // if the final match (game 3), update final placements
       if (m === 6) {
         this.updateFinalPlacements(matchSeedInfo);
         // else quarter final (game 1, matches 0-3) or semifinal (game 2, matches 4, 5)
-      } else {         
+      } else {
         for (let p = 0; p < players.length; p++) {
           let pmi: playerMatchInfoType = {
             playerId: players[p],
-            brktGameNum: brktGameNum,          
+            brktGameNum: brktGameNum,
             matchInfo: matchSeedInfo,
             matchPlayers: players,
             matchNumber: m as matchNumberType,

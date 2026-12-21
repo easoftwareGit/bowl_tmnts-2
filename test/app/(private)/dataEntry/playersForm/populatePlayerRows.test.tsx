@@ -16,9 +16,14 @@ import {
   mockTmntFullData,
   brktId1,
   brktId2,
+  brktId3,
+  brktId4,
   divId1,
+  divId2,
   elimId1,
   elimId2,
+  elimId3,
+  elimId4,
   playerId1,
   playerId2,
   playerId3,
@@ -27,8 +32,12 @@ import {
   playerId6,
   playerId7,
   playerId8,
+  playerId9,
+  playerId10,
   potId1,
   potId2,
+  potId3,
+  potId4,
   mockByePlayer,
   timeStampNumber,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -40,24 +49,42 @@ import { cloneDeep } from "lodash";
 
 const cloneTmnt = (): tmntFullType => cloneDeep(mockTmntFullData);
 
-// Entry fees in mockTmntFullData:
-//   divId1 "85"           players 1-8
-//   potId1 "20"           players 1-4
-//   potId2 "10"           players 1-4
-//   brktId1 / brktId2     player 1: 10 brackets, fee "50"; players 2-8: 8 brackets, fee "40"
-//   elimId1 / elimId2 "5" players 1-8
+// Entry fees in mockTmntFullData (10 players):
+//   divId1 (Scratch)  "85"  players 1-9
+//   divId2 (Handicap) "64"  players 1-8, "85" player 10
+//   potId1 / potId3   "20"  players 1-6
+//   potId2 / potId4   "10"  players 1-6
+//   brktId1 / brktId2       player 1: 10 brackets, fee "50"; players 2-8: 8 brackets, fee "40"
+//   brktId3 / brktId4       players 1-8: 8 brackets, fee "40"
+//   elimId1 - elimId4 "5"   players 1-8
+// Player 9 (Dave Johnson) is only in divId1, player 10 (Dana Williams) is
+// only in divId2. Neither is in any pot, bracket or eliminator.
+// "allPlayerIds" is players 1-8: the players in both divisions and every
+// bracket and eliminator.
 const allPlayerIds = [
   playerId1, playerId2, playerId3, playerId4,
   playerId5, playerId6, playerId7, playerId8,
 ];
-const potPlayerIds = [playerId1, playerId2, playerId3, playerId4];
-const noPotPlayerIds = [playerId5, playerId6, playerId7, playerId8];
-// player 1: 85 + 20 + 10 + 50 + 50 + 5 + 5
-const player1FeeTotal = 225;
-// players 2-4: 85 + 20 + 10 + 40 + 40 + 5 + 5
-const players2To4FeeTotal = 205;
-// players 5-8 (no pots): 85 + 40 + 40 + 5 + 5
-const players5To8FeeTotal = 175;
+const potPlayerIds = [
+  playerId1, playerId2, playerId3, playerId4, playerId5, playerId6,
+];
+const noPotPlayerIds = [playerId7, playerId8];
+
+const potIds = [potId1, potId2, potId3, potId4];
+const brktIds = [brktId1, brktId2, brktId3, brktId4];
+const elimIds = [elimId1, elimId2, elimId3, elimId4];
+
+// pot fees for one player: 20 + 10 + 20 + 10
+const allPotFees = 60;
+// player 1: divs 85 + 64, pots 60, brkts 50 + 50 + 40 + 40, elims 4 x 5
+const player1FeeTotal = 409;
+// players 2-6: divs 85 + 64, pots 60, brkts 4 x 40, elims 4 x 5
+const players2To6FeeTotal = 389;
+// players 7-8 (no pots): divs 85 + 64, brkts 4 x 40, elims 4 x 5
+const players7To8FeeTotal = 329;
+// player 9: divId1 only; player 10: divId2 only
+const player9FeeTotal = 85;
+const player10FeeTotal = 85;
 
 // $0 division fee rule:
 // a $0 division fee is an entry only when the tournament has exactly one
@@ -151,6 +178,24 @@ describe("populatePlayerRows()", () => {
 
   describe("player rows", () => {
 
+    it("creates a row for each of the 10 mock players", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      expect(rows).toHaveLength(10);
+      expect(rowFor(rows, playerId9)).toMatchObject({
+        first_name: "Dave",
+        last_name: "Johnson",
+        average: 180,
+        lanePos: "29-C",
+      });
+      expect(rowFor(rows, playerId10)).toMatchObject({
+        first_name: "Dana",
+        last_name: "Williams",
+        average: 170,
+        lanePos: "31-C",
+      });
+    });
+
     it("creates one row per player, in player order", () => {
       const rows = populatePlayerRows(mockTmntFullData);
 
@@ -223,7 +268,7 @@ describe("populatePlayerRows()", () => {
     it("populates division fee and hdcp as numbers", () => {
       const rows = populatePlayerRows(mockTmntFullData);
 
-      // mock divEntries set fee "85" for players 1-4 in divId1
+      // mock divEntries set fee "85" for players 1-9 in divId1
       expect(rowFor(rows, playerId1)[entryFeeColName(divId1)]).toBe(85);
       expect(rowFor(rows, playerId2)[entryFeeColName(divId1)]).toBe(85);
       expect(rowFor(rows, playerId1)[divEntryHdcpColName(divId1)]).toBe(0);
@@ -238,6 +283,31 @@ describe("populatePlayerRows()", () => {
       const rows = populatePlayerRows(tmnt);
 
       expect(rowFor(rows, playerId1)[divEntryHdcpColName(entry.div_id)]).toBe(18);
+    });
+
+    it("populates the Handicap division fee for players 1-8 and 10", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      allPlayerIds.forEach((playerId) => {
+        expect(rowFor(rows, playerId)[entryFeeColName(divId2)]).toBe(64);
+      });
+      expect(rowFor(rows, playerId10)[entryFeeColName(divId2)]).toBe(85);
+    });
+
+    it("leaves the division cells unset for a mock player not in that division", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      // player 9 is only in Scratch (divId1)
+      const r9 = rowFor(rows, playerId9);
+      expect(r9[entryFeeColName(divId1)]).toBe(85);
+      expect(r9[entryFeeColName(divId2)]).toBeUndefined();
+      expect(r9[divEntryHdcpColName(divId2)]).toBeUndefined();
+
+      // player 10 is only in Handicap (divId2)
+      const r10 = rowFor(rows, playerId10);
+      expect(r10[entryFeeColName(divId2)]).toBe(85);
+      expect(r10[entryFeeColName(divId1)]).toBeUndefined();
+      expect(r10[divEntryHdcpColName(divId1)]).toBeUndefined();
     });
 
     // blank (no column) = not in the division; finalizeValidation and
@@ -346,7 +416,7 @@ describe("populatePlayerRows()", () => {
 
       const rows = populatePlayerRows(tmnt);
 
-      // 225 - the 85 division fee
+      // player 1's total without the 85 Scratch division fee
       expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal - 85);
     });
   });
@@ -359,17 +429,34 @@ describe("populatePlayerRows()", () => {
       potPlayerIds.forEach((playerId) => {
         expect(rowFor(rows, playerId)[entryFeeColName(potId1)]).toBe(20);
         expect(rowFor(rows, playerId)[entryFeeColName(potId2)]).toBe(10);
+        expect(rowFor(rows, playerId)[entryFeeColName(potId3)]).toBe(20);
+        expect(rowFor(rows, playerId)[entryFeeColName(potId4)]).toBe(10);
       });
     });
 
     it("leaves the pot fee cells unset for players who did not enter the pots", () => {
       const rows = populatePlayerRows(mockTmntFullData);
 
-      // players 5-8 are not in any pot
-      noPotPlayerIds.forEach((playerId) => {
-        expect(rowFor(rows, playerId)[entryFeeColName(potId1)]).toBeUndefined();
-        expect(rowFor(rows, playerId)[entryFeeColName(potId2)]).toBeUndefined();
+      // players 7-10 are not in any pot
+      [...noPotPlayerIds, playerId9, playerId10].forEach((playerId) => {
+        potIds.forEach((potId) => {
+          expect(rowFor(rows, playerId)[entryFeeColName(potId)]).toBeUndefined();
+        });
       });
+    });
+
+    it("leaves only one pot cell unset when the player skipped one pot", () => {
+      const tmnt = cloneTmnt();
+      tmnt.potEntries = tmnt.potEntries.filter(
+        (p) => !(p.player_id === playerId3 && p.pot_id === potId1),
+      );
+
+      const r3 = rowFor(populatePlayerRows(tmnt), playerId3);
+
+      expect(r3[entryFeeColName(potId1)]).toBeUndefined();
+      expect(r3[entryFeeColName(potId2)]).toBe(10);
+      expect(r3[entryFeeColName(potId3)]).toBe(20);
+      expect(r3[entryFeeColName(potId4)]).toBe(10);
     });
   });
 
@@ -379,10 +466,11 @@ describe("populatePlayerRows()", () => {
       const rows = populatePlayerRows(mockTmntFullData);
       const r1 = rowFor(rows, playerId1);
 
-      [brktId1, brktId2].forEach((brktId) => {
-        // player 1: 10 brackets, fee "50"
-        expect(r1[entryNumBrktsColName(brktId)]).toBe(10);
-        expect(r1[entryFeeColName(brktId)]).toBe(50);
+      brktIds.forEach((brktId) => {
+        // player 1: 10 brackets, fee "50" in brkt 1 & 2; 8 brackets, fee "40" in brkt 3 & 4
+        const isScratch = brktId === brktId1 || brktId === brktId2;
+        expect(r1[entryNumBrktsColName(brktId)]).toBe(isScratch ? 10 : 8);
+        expect(r1[entryFeeColName(brktId)]).toBe(isScratch ? 50 : 40);
         expect(r1[timeStampColName(brktId)]).toBe(timeStampNumber);
 
         // players 2-8: 8 brackets, fee "40"
@@ -395,7 +483,20 @@ describe("populatePlayerRows()", () => {
       });
     });
 
-    // every mock player is in both brackets, so remove one entry first
+    it("leaves bracket cells unset for players 9 and 10, who are in no brackets", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      [playerId9, playerId10].forEach((playerId) => {
+        const row = rowFor(rows, playerId);
+        brktIds.forEach((brktId) => {
+          expect(row[entryNumBrktsColName(brktId)]).toBeUndefined();
+          expect(row[entryFeeColName(brktId)]).toBeUndefined();
+          expect(row[timeStampColName(brktId)]).toBeUndefined();
+        });
+      });
+    });
+
+    // players 1-8 are in every bracket, so remove one entry first
     it("leaves bracket cells unset when the player did not enter brackets", () => {
       const tmnt = cloneTmnt();
       tmnt.brktEntries = tmnt.brktEntries.filter(
@@ -468,14 +569,25 @@ describe("populatePlayerRows()", () => {
     it("populates eliminator entry fees as numbers", () => {
       const rows = populatePlayerRows(mockTmntFullData);
 
-      // elimId1 and elimId2 fee "5" for players 1-8
+      // every eliminator has fee "5" for players 1-8
       allPlayerIds.forEach((playerId) => {
-        expect(rowFor(rows, playerId)[entryFeeColName(elimId1)]).toBe(5);
-        expect(rowFor(rows, playerId)[entryFeeColName(elimId2)]).toBe(5);
+        elimIds.forEach((elimId) => {
+          expect(rowFor(rows, playerId)[entryFeeColName(elimId)]).toBe(5);
+        });
       });
     });
 
-    // every mock player is in both eliminators, so remove one entry first
+    it("leaves eliminator cells unset for players 9 and 10, who are in no eliminators", () => {
+      const rows = populatePlayerRows(mockTmntFullData);
+
+      [playerId9, playerId10].forEach((playerId) => {
+        elimIds.forEach((elimId) => {
+          expect(rowFor(rows, playerId)[entryFeeColName(elimId)]).toBeUndefined();
+        });
+      });
+    });
+
+    // players 1-8 are in every eliminator, so remove one entry first
     it("leaves eliminator cells unset when the player did not enter", () => {
       const tmnt = cloneTmnt();
       tmnt.elimEntries = tmnt.elimEntries.filter(
@@ -493,12 +605,14 @@ describe("populatePlayerRows()", () => {
       const rows = populatePlayerRows(mockTmntFullData);
 
       expect(rowFor(rows, playerId1).feeTotal).toBe(player1FeeTotal);
-      [playerId2, playerId3, playerId4].forEach((playerId) => {
-        expect(rowFor(rows, playerId).feeTotal).toBe(players2To4FeeTotal);
+      potPlayerIds.slice(1).forEach((playerId) => {
+        expect(rowFor(rows, playerId).feeTotal).toBe(players2To6FeeTotal);
       });
       noPotPlayerIds.forEach((playerId) => {
-        expect(rowFor(rows, playerId).feeTotal).toBe(players5To8FeeTotal);
+        expect(rowFor(rows, playerId).feeTotal).toBe(players7To8FeeTotal);
       });
+      expect(rowFor(rows, playerId9).feeTotal).toBe(player9FeeTotal);
+      expect(rowFor(rows, playerId10).feeTotal).toBe(player10FeeTotal);
     });
 
     it("matches the total of the player's entry fees for every player", () => {
@@ -536,8 +650,8 @@ describe("populatePlayerRows()", () => {
 
       const r1 = rowFor(rows, playerId1);
       expect(Number.isFinite(r1.feeTotal)).toBe(true);
-      // both pot fees (20 + 10) count as 0: 225 - 30
-      expect(r1.feeTotal).toBe(player1FeeTotal - 30);
+      // all 4 pot fees count as 0
+      expect(r1.feeTotal).toBe(player1FeeTotal - allPotFees);
     });
 
     it("is 0 for a player with no entries", () => {

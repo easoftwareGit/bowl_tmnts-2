@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+// test/lib/auth/authGuards.test.tsx
 // Tests for src/lib/auth/guards.ts.
 // node environment: NextResponse needs the global Request/Response classes,
 // which jsdom doesn't have.
@@ -9,6 +10,7 @@ import { redirect } from "next/navigation";
 import {
   hasPrivateRole,
   requireDirector,
+  getDirector,
   requireSelf,
   requireSelfOrAdmin,
   requireSelfOrDirector,
@@ -130,6 +132,77 @@ describe("guards", () => {
     it("calls auth() once", async () => {
       loggedInAs("DIRECTOR");
       await requireDirector();
+      expect(mockAuth).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("getDirector", () => {
+    // getDirector returns { ok: false, response } instead of a bare response
+    const expectDenied = async (
+      result: Awaited<ReturnType<typeof getDirector>>,
+      check: (res: Response | null) => Promise<void>,
+    ) => {
+      expect(result.ok).toBe(false);
+      if (!result.ok) await check(result.response);
+    };
+
+    it("returns 401 when not logged in", async () => {
+      loggedOut();
+      await expectDenied(await getDirector(), expect401);
+    });
+
+    it("returns 401 when the session has no user", async () => {
+      mockAuth.mockResolvedValue({ expires: "2099-01-01T00:00:00.000Z" });
+      await expectDenied(await getDirector(), expect401);
+    });
+
+    // unlike requireDirector, getDirector needs the user id: callers use it
+    // to check who owns the data
+    it("returns 401 when the session user has no id", async () => {
+      loggedInWithoutId("DIRECTOR");
+      await expectDenied(await getDirector(), expect401);
+    });
+
+    it("returns 401 when the session user id is empty", async () => {
+      loggedInAs("DIRECTOR", "");
+      await expectDenied(await getDirector(), expect401);
+    });
+
+    it("checks for an id before checking the role", async () => {
+      // no id and the wrong role: 401, not 403
+      loggedInWithoutId("USER");
+      await expectDenied(await getDirector(), expect401);
+    });
+
+    it.each([
+      ["USER", "USER"],
+      ["no role", undefined],
+    ])("returns 403 for a user with %s", async (_label, role) => {
+      loggedInAs(role);
+      await expectDenied(await getDirector(), expect403);
+    });
+
+    it.each(["DIRECTOR", "ADMIN"])(
+      "returns the user id and role for a %s",
+      async (role) => {
+        loggedInAs(role, selfId);
+        await expect(getDirector()).resolves.toEqual({
+          ok: true,
+          userId: selfId,
+          role,
+        });
+      },
+    );
+
+    it("returns only ok, userId and role, not the session", async () => {
+      loggedInAs("DIRECTOR", selfId);
+      const result = await getDirector();
+      expect(Object.keys(result).sort()).toEqual(["ok", "role", "userId"]);
+    });
+
+    it("calls auth() once", async () => {
+      loggedInAs("DIRECTOR");
+      await getDirector();
       expect(mockAuth).toHaveBeenCalledTimes(1);
     });
   });

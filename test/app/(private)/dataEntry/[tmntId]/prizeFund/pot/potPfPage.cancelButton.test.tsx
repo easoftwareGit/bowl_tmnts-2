@@ -15,11 +15,17 @@
  * jest.mock() calls below are in this same file, so Jest hoists them
  * above the imports.
  *
- * In the app, dataEntry/[tmntId]/layout.tsx loads the tournament and renders
- * the page only after it has loaded. The page is rendered here without the
- * layout, so the mocked Redux state already holds the route tournament with
- * loadStatus "succeeded", which is what the layout guarantees. The route
- * pot is potId1, so the page's "Pot not found" view never shows here.
+ * In the app, dataEntry/[tmntId]/layout.tsx validates tmntId, loads the
+ * tournament and renders the page only after it has loaded, and
+ * prizeFund/pot/[potId]/layout.tsx validates potId. The page is rendered here
+ * without its layouts, so the mocked Redux state already holds the route
+ * tournament with loadStatus "succeeded", which is what they guarantee.
+ *
+ * The route pot is in the mock tournament, so the page's "Pot not found"
+ * view never shows here:
+ *   - potId1 (default): a Game pot with one saved casher
+ *   - potId2: a Last Game pot with more than one saved casher, for the tests
+ *     that reduce the number of cashers
  */
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
@@ -37,6 +43,7 @@ import PotPrizeFundEntry from "@/app/(private)/dataEntry/[tmntId]/prizeFund/pot/
 import {
   tmntId as mockRouteTmntId,
   potId1,
+  potId2,
   mockPotPfs,
   mockTmntFullData,
 } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -416,13 +423,15 @@ const lastGuardValue = (): boolean => {
 /**
  * Renders the page with the real PotPrizeFundGrid and PrizeFundGrid.
  * Returns the values shown on load so tests can check Cancel restores them.
+ *
+ * @param potId - Route pot id. Use potId2 to reduce the number of cashers.
  */
-const renderPage = () => {
+const renderPage = (potId: string = potId1) => {
   const user = userEvent.setup();
 
   const potPfs = cloneDeep(mockPotPfs);
   const tmntData = cloneDeep(mockTmntFullData);
-  const currentPotPfs = potPfs.filter((pf) => pf.pot_id === potId1);
+  const currentPotPfs = potPfs.filter((pf) => pf.pot_id === potId);
 
   const loadedRows: prizeFundEntryRow[] = currentPotPfs.map((pf) => ({
     id: pf.id,
@@ -450,7 +459,7 @@ const renderPage = () => {
 
   jest
     .mocked(useParams)
-    .mockReturnValue({ tmntId: mockRouteTmntId, potId: potId1 });
+    .mockReturnValue({ tmntId: mockRouteTmntId, potId });
   jest.mocked(useRouter).mockReturnValue({
     push: mockPush,
   } as unknown as ReturnType<typeof useRouter>);
@@ -671,7 +680,7 @@ describe("Pot Prize Fund page: [Cancel] in the grandchild PrizeFundGrid", () => 
   });
 
   it("restores rows removed by Cashers", async () => {
-    const { user, loadedCashers } = renderPage();
+    const { user, loadedCashers } = renderPage(potId2);
 
     // Precondition: a decrease is possible.
     expect(loadedCashers).toBeGreaterThan(1);
@@ -694,39 +703,45 @@ describe("Pot Prize Fund page: [Cancel] in the grandchild PrizeFundGrid", () => 
     expect(getInputs().cashers).toHaveValue(loadedCashers);
   });
 
-  it("restores Cashers, Expenses and Prize Fund after several edits", async () => {
-    const {
-      user,
-      loadedCashers,
-      loadedExpenses,
-      loadedPrizeFund,
-      numPlayers,
-    } = renderPage();
+  it.each([
+    ["Game", potId1],
+    ["Last Game", potId2],
+  ])(
+    "restores Cashers, Expenses and Prize Fund after several edits to a %s pot",
+    async (_potType, potId) => {
+      const {
+        user,
+        loadedCashers,
+        loadedExpenses,
+        loadedPrizeFund,
+        numPlayers,
+      } = renderPage(potId);
 
-    expect(numPlayers).toBeGreaterThan(loadedCashers);
+      expect(numPlayers).toBeGreaterThan(loadedCashers);
 
-    const { cashers } = getInputs();
-    await user.clear(cashers);
-    await user.type(cashers, String(loadedCashers + 1));
-    await user.tab();
-    await enterExpenses(user, otherExpenses(loadedExpenses));
-    await user.click(screen.getByRole("button", { name: "Simulate Cell Edit" }));
+      const { cashers } = getInputs();
+      await user.clear(cashers);
+      await user.type(cashers, String(loadedCashers + 1));
+      await user.tab();
+      await enterExpenses(user, otherExpenses(loadedExpenses));
+      await user.click(screen.getByRole("button", { name: "Simulate Cell Edit" }));
 
-    await cancelGridEdits(user, "Yes");
+      await cancelGridEdits(user, "Yes");
 
-    expect(rowCount()).toBe(loadedCashers);
-    expect(getInputs().cashers).toHaveValue(loadedCashers);
-    expect(getInputs().expenses).toHaveValue(loadedExpenses);
-    expect(getInputs().prizeFund).toHaveValue(loadedPrizeFund);
-    expect(lastGuardValue()).toBe(false);
-  });
+      expect(rowCount()).toBe(loadedCashers);
+      expect(getInputs().cashers).toHaveValue(loadedCashers);
+      expect(getInputs().expenses).toHaveValue(loadedExpenses);
+      expect(getInputs().prizeFund).toHaveValue(loadedPrizeFund);
+      expect(lastGuardValue()).toBe(false);
+    },
+  );
 
   /************************************
    * Typed values not yet applied     *
    ************************************/
 
   it("discards a typed but unapplied Cashers value instead of asking to remove cashers", async () => {
-    const { user, loadedCashers } = renderPage();
+    const { user, loadedCashers } = renderPage(potId2);
 
     // Precondition: a decrease is possible, which would open Remove Cashers.
     expect(loadedCashers).toBeGreaterThan(1);
@@ -776,7 +791,7 @@ describe("Pot Prize Fund page: [Cancel] in the grandchild PrizeFundGrid", () => 
   });
 
   it("still discards a typed Cashers value when the user answers No", async () => {
-    const { user, loadedCashers } = renderPage();
+    const { user, loadedCashers } = renderPage(potId2);
 
     expect(loadedCashers).toBeGreaterThan(1);
 

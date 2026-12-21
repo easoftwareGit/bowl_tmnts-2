@@ -31,9 +31,7 @@ describe("BracketMatch.getPlayersForPosition()", () => {
   let bracket: Bracket;
   let bracketMatch: BracketMatch | undefined;
   let testGames: gameType[];
-
-  const oneBrkt = mockTmntFullData.oneBrkts[0];
-
+  
   const byePlayer: playerType = {
     ...initPlayer,
     id: byeId,
@@ -250,7 +248,7 @@ describe("BracketMatch.getPlayersForPosition()", () => {
     it("returns both players for final position 1 when match 5 is tied", () => {
       const tieGames = cloneDeep(mockGames);
 
-      // Normal match 5 players are playerId5 and playerId8.
+      // Normal match 5 players are playerId6 and playerId8.
       setGameScore(tieGames, playerId6, 2, 221);
       setGameScore(tieGames, playerId8, 2, 221);
 
@@ -391,6 +389,64 @@ describe("BracketMatch.getPlayersForPosition()", () => {
         partialBracketMatch.getPlayersForPosition(6, 0),
       ).toEqual([]);
     });
+
+    // One first-round score is missing, but every game 2 score is entered.
+    // The player waiting in the second-round match must not advance unopposed.
+    it.each([
+      // missing score, 2nd round match, empty position, waiting player, final position
+      { prior: 0, missingId: playerId2, match: 4, emptyPos: 0, waitingId: playerId4, finalPos: 0 },
+      { prior: 1, missingId: playerId4, match: 4, emptyPos: 1, waitingId: playerId2, finalPos: 0 },
+      { prior: 2, missingId: playerId6, match: 5, emptyPos: 0, waitingId: playerId8, finalPos: 1 },
+      { prior: 3, missingId: playerId8, match: 5, emptyPos: 1, waitingId: playerId6, finalPos: 1 },
+    ] as const)(
+      "does not advance an unopposed player to the final when match $prior is incomplete",
+      ({ missingId, match, emptyPos, waitingId, finalPos }) => {
+        const partialGames = cloneDeep(
+          mockGames.filter(
+            (game) => !(game.player_id === missingId && game.game_num === 1),
+          ),
+        );
+
+        const partialBracketMatch =
+          createBracketList(partialGames).brackets[0].match;
+
+        expect(partialBracketMatch).not.toBeUndefined();
+        if (partialBracketMatch == null) return;
+
+        const waitingPos = emptyPos === 0 ? 1 : 0;
+
+        expect(
+          partialBracketMatch.getPlayersForPosition(match, emptyPos),
+        ).toEqual([]);
+        expect(
+          partialBracketMatch.getPlayersForPosition(match, waitingPos),
+        ).toEqual([waitingId]);
+        expect(
+          partialBracketMatch.getPlayersForPosition(6, finalPos),
+        ).toEqual([]);
+      },
+    );
+
+    it("still fills the other final position when one half is incomplete", () => {
+      // match 1 is incomplete, matches 2, 3 and 5 are complete
+      const partialGames = cloneDeep(
+        mockGames.filter(
+          (game) => !(game.player_id === playerId4 && game.game_num === 1),
+        ),
+      );
+
+      const partialBracketMatch =
+        createBracketList(partialGames).brackets[0].match;
+
+      expect(partialBracketMatch).not.toBeUndefined();
+      if (partialBracketMatch == null) return;
+
+      expect(partialBracketMatch.getPlayersForPosition(6, 0)).toEqual([]);
+      expect(partialBracketMatch.getPlayersForPosition(6, 1)).toEqual([
+        playerId8,
+      ]);
+    });
+
   });
 
   describe("squad game number mapping", () => {
@@ -465,113 +521,113 @@ describe("BracketMatch.getPlayersForPosition()", () => {
       ).toEqual([playerId8]);
     });
 
-    // it("supports non-consecutive squad game numbers", () => {
-    //   const remappedGames =
-    //     remapSquadGameNums(
-    //       cloneDeep(mockGames),
-    //       [2, 4, 6],
-    //     );
+    it("supports non-consecutive squad game numbers", () => {
+      const remappedGames =
+        remapSquadGameNums(
+          cloneDeep(mockGames),
+          [2, 4, 6],
+        );
 
-    //   const mappedBrktList =
-    //     createBracketList(
-    //       remappedGames,
-    //       mockTmntFullData,
-    //       undefined,
-    //       [2, 4, 6],
-    //     );
+      const mappedBrktList =
+        createBracketList(
+          remappedGames,
+          mockTmntFullData,
+          undefined,
+          [2, 4, 6],
+        );
 
-    //   const mappedBracketMatch = mappedBrktList.brackets[0].match;
+      const mappedBracketMatch = mappedBrktList.brackets[0].match;
 
-    //   expect(mappedBracketMatch).not.toBeUndefined();
+      expect(mappedBracketMatch).not.toBeUndefined();
 
-    //   if (mappedBracketMatch == null) return;
+      if (mappedBracketMatch == null) return;
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         4,
-    //         0,
-    //       ),
-    //   ).toEqual([playerId2]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            4,
+            0,
+          ),
+      ).toEqual([playerId2]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         5,
-    //         1,
-    //       ),
-    //   ).toEqual([playerId8]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            5,
+            1,
+          ),
+      ).toEqual([playerId8]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         6,
-    //         0,
-    //       ),
-    //   ).toEqual([playerId2]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            6,
+            0,
+          ),
+      ).toEqual([playerId2]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         6,
-    //         1,
-    //       ),
-    //   ).toEqual([playerId8]);
-    // });
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            6,
+            1,
+          ),
+      ).toEqual([playerId8]);
+    });
 
-    // it("supports squad game numbers that are not in ascending order", () => {
-    //   const remappedGames =
-    //     remapSquadGameNums(
-    //       cloneDeep(mockGames),
-    //       [3, 2, 1],
-    //     );
+    it("supports squad game numbers that are not in ascending order", () => {
+      const remappedGames =
+        remapSquadGameNums(
+          cloneDeep(mockGames),
+          [3, 2, 1],
+        );
 
-    //   const mappedBrktList =
-    //     createBracketList(
-    //       remappedGames,
-    //       mockTmntFullData,
-    //       undefined,
-    //       [3, 2, 1],
-    //     );
+      const mappedBrktList =
+        createBracketList(
+          remappedGames,
+          mockTmntFullData,
+          undefined,
+          [3, 2, 1],
+        );
 
-    //   const mappedBracketMatch = mappedBrktList.brackets[0].match;
+      const mappedBracketMatch = mappedBrktList.brackets[0].match;
 
-    //   expect(mappedBracketMatch).not.toBeUndefined();
+      expect(mappedBracketMatch).not.toBeUndefined();
 
-    //   if (mappedBracketMatch == null) return;
+      if (mappedBracketMatch == null) return;
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         4,
-    //         0,
-    //       ),
-    //   ).toEqual([playerId2]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            4,
+            0,
+          ),
+      ).toEqual([playerId2]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         4,
-    //         1,
-    //       ),
-    //   ).toEqual([playerId4]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            4,
+            1,
+          ),
+      ).toEqual([playerId4]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         6,
-    //         0,
-    //       ),
-    //   ).toEqual([playerId2]);
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            6,
+            0,
+          ),
+      ).toEqual([playerId2]);
 
-    //   expect(
-    //     mappedBracketMatch
-    //       .getPlayersForPosition(
-    //         6,
-    //         1,
-    //       ),
-    //   ).toEqual([playerId8]);
-    // });
+      expect(
+        mappedBracketMatch
+          .getPlayersForPosition(
+            6,
+            1,
+          ),
+      ).toEqual([playerId8]);
+    });
 
   });
 
@@ -635,5 +691,32 @@ describe("BracketMatch.getPlayersForPosition()", () => {
         byeBracketMatch.getPlayersForPosition(4, 0),
       ).toEqual([playerId2]);
     });
+
+    it("lets a player who beat a bye advance to the final", () => {
+      const byeTmntData = cloneDeep(mockTmntFullData);
+
+      const byeSeed = byeTmntData.brktSeeds.find(
+        (seed) =>
+          seed.one_brkt_id === oneBrktId1 &&
+          seed.player_id === playerId1,
+      );
+
+      expect(byeSeed).not.toBeUndefined();
+      if (byeSeed == null) return;
+
+      byeSeed.player_id = byeId;
+
+      const byeBracketMatch = createBracketList(
+        cloneDeep(mockGames),
+        byeTmntData,
+        byePlayer,
+      ).brackets[0].match;
+
+      expect(byeBracketMatch).not.toBeUndefined();
+      if (byeBracketMatch == null) return;
+
+      expect(byeBracketMatch.getPlayersForPosition(6, 0)).toEqual([playerId2]);
+    });
+
   });
 });

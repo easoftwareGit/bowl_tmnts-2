@@ -14,6 +14,7 @@ import type {
   tmntType,
   squadType,
 } from "@/lib/types/types";
+import { MoneyCategory, MoneyFlow } from "@prisma/client";
 
 const mock = mockTmntFullData;
 
@@ -59,6 +60,10 @@ describe("tmntDataForPrisma", () => {
       expect(mock.moneys.length).toBeGreaterThan(0);
     });
 
+    it("has a boolean max_score_300 on the tmnt", () => {
+      expect(typeof mock.tmnt.max_score_300).toBe("boolean");
+    });
+
     it("has valid tmnt dates", () => {
       expect(expectedStartDate).toBeInstanceOf(Date);
       expect(expectedEndDate).toBeInstanceOf(Date);
@@ -75,7 +80,23 @@ describe("tmntDataForPrisma", () => {
         end_date: expectedEndDate,
         user_id: mock.tmnt.user_id,
         bowl_id: mock.tmnt.bowl_id,
+        max_score_300: mock.tmnt.max_score_300,
       });
+    });
+
+    it.each([true, false])("converts max_score_300 when it is %p", (maxScore300) => {
+      const tmnt: tmntType = { ...mock.tmnt, max_score_300: maxScore300 };
+      expect(tmntDataForPrisma(tmnt)?.max_score_300).toBe(maxScore300);
+    });
+
+    it.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["a string", "true"],
+      ["a number", 1],
+    ])("returns null when max_score_300 is %s", (_label, maxScore300) => {
+      const tmnt = { ...mock.tmnt, max_score_300: maxScore300 } as unknown as tmntType;
+      expect(tmntDataForPrisma(tmnt)).toBeNull();
     });
 
     it("returns Date objects for start_date and end_date", () => {
@@ -88,6 +109,15 @@ describe("tmntDataForPrisma", () => {
       const result = tmntDataForPrisma(mock.tmnt);
       expect(result).not.toHaveProperty("start_date_str");
       expect(result).not.toHaveProperty("end_date_str");
+    });
+
+    it("does not include UI-only fields (error messages, bowl object)", () => {
+      const result = tmntDataForPrisma(mock.tmnt);
+      expect(result).not.toHaveProperty("tmnt_name_err");
+      expect(result).not.toHaveProperty("bowl_id_err");
+      expect(result).not.toHaveProperty("start_date_err");
+      expect(result).not.toHaveProperty("end_date_err");
+      expect(result).not.toHaveProperty("bowl");
     });
 
     it("returns null for null or undefined", () => {
@@ -126,6 +156,14 @@ describe("tmntDataForPrisma", () => {
       it("converts tmnt", () => {
         const result = convertFull();
         expect(result.tmntData).toEqual(tmntDataForPrisma(mock.tmnt));
+      });
+
+      it.each([true, false])("carries tmnt max_score_300 = %p through", (maxScore300) => {
+        const data: tmntFullType = {
+          ...mock,
+          tmnt: { ...mock.tmnt, max_score_300: maxScore300 },
+        };
+        expect(convertFull(data).tmntData.max_score_300).toBe(maxScore300);
       });
 
       it("converts every event", () => {
@@ -318,14 +356,14 @@ describe("tmntDataForPrisma", () => {
           expect(result.moneysData[i]).toEqual({
             id: money.id,
             event_id: money.event_id,
-            squad_id: money.squad_id,
+            squad_id: money.squad_id,            
             div_id: money.div_id,
-            descrip: money.descrip,
+            category: money.category,
             flow: money.flow,
             amount: money.amount || 0,
-            pot_id: money.pot_id,
-            brkt_id: money.brkt_id,
-            elim_id: money.elim_id,
+            pot_id: money.pot_id ?? null,
+            brkt_id: money.brkt_id ?? null,
+            elim_id: money.elim_id ?? null,
             sort_order: money.sort_order,
           });
         });
@@ -340,12 +378,78 @@ describe("tmntDataForPrisma", () => {
       });
     });
 
-    describe("money amount defaults", () => {
+    describe("moneys", () => {
+      // converts one money row and returns the converted row
+      const convertMoney = (money: tmntMoneyType) =>
+        convertFull({ ...mock, moneys: [money] }).moneysData[0];
+
+      it("mock data has money rows for a pot, a bracket and an eliminator", () => {
+        expect(mock.moneys.some((m) => m.pot_id)).toBe(true);
+        expect(mock.moneys.some((m) => m.brkt_id)).toBe(true);
+        expect(mock.moneys.some((m) => m.elim_id)).toBe(true);
+      });
+
       it.each([undefined, null, 0])("sets amount to 0 when amount is %p", (amount) => {
         const money = { ...mock.moneys[0], amount } as unknown as tmntMoneyType;
-        const result = convertFull({ ...mock, moneys: [money] });
-        expect(result.moneysData[0].amount).toBe(0);
+        expect(convertMoney(money).amount).toBe(0);
       });
+
+      it("keeps a decimal amount", () => {
+        expect(convertMoney({ ...mock.moneys[0], amount: 12.5 }).amount).toBe(12.5);
+      });
+
+      it.each(Object.values(MoneyCategory))("carries category %s through", (category) => {
+        expect(convertMoney({ ...mock.moneys[0], category }).category).toBe(category);
+      });
+
+      it.each(Object.values(MoneyFlow))("carries flow %s through", (flow) => {
+        expect(convertMoney({ ...mock.moneys[0], flow }).flow).toBe(flow);
+      });
+
+      it.each([
+        ["pot_id", "pot_11111111111111111111111111111111"],
+        ["brkt_id", "brk_11111111111111111111111111111111"],
+        ["elim_id", "elm_11111111111111111111111111111111"],
+      ] as const)("carries %s through", (key, value) => {
+        const money: tmntMoneyType = {
+          ...mock.moneys[0],
+          pot_id: null,
+          brkt_id: null,
+          elim_id: null,
+          [key]: value,
+        };
+        const converted = convertMoney(money);
+        expect(converted[key]).toBe(value);
+      });
+
+      it("sets missing pot_id, brkt_id and elim_id to null", () => {
+        const money: Partial<tmntMoneyType> = { ...mock.moneys[0] };
+        delete money.pot_id;
+        delete money.brkt_id;
+        delete money.elim_id;
+
+        const converted = convertMoney(money as tmntMoneyType);
+
+        expect(converted.pot_id).toBeNull();
+        expect(converted.brkt_id).toBeNull();
+        expect(converted.elim_id).toBeNull();
+      });
+
+      it("writes exactly the money columns, with no descrip or extra fields", () => {
+        const money = {
+          ...mock.moneys[0],
+          descrip: "old description",
+          extraField: "ignore me",
+        } as unknown as tmntMoneyType;
+
+        expect(Object.keys(convertMoney(money)).sort()).toEqual(
+          [
+            "id", "event_id", "squad_id", "div_id", "category", "flow",
+            "amount", "pot_id", "brkt_id", "elim_id", "sort_order",
+          ].sort(),
+        );
+      });
+
     });
 
     describe("empty collections", () => {
@@ -389,6 +493,44 @@ describe("tmntDataForPrisma", () => {
       it("fails when tmnt is null", () => {
         const data = { ...mock, tmnt: null } as unknown as tmntFullType;
         expect(convertError(data)).toBe("tmnt: not an object");
+      });
+
+      it("fails when tmnt is missing", () => {
+        const noTmnt: Partial<tmntFullType> = { ...mock };
+        delete noTmnt.tmnt;
+        expect(convertError(noTmnt as tmntFullType)).toBe(
+          "tmnt: not an object"
+        );
+      });
+
+      it.each([
+        ["null", null, "missing max_score_300"],
+        ["undefined", undefined, "missing max_score_300"],
+        ["a string", "true", "max_score_300 is not a boolean"],
+        ["a number", 1, "max_score_300 is not a boolean"],
+      ])("fails with the tmnt id when max_score_300 is %s", (_label, maxScore300, message) => {
+        const data = {
+          ...mock,
+          tmnt: { ...mock.tmnt, max_score_300: maxScore300 },
+        } as unknown as tmntFullType;
+        expect(convertError(data)).toBe(`tmnt (id ${mock.tmnt.id}): ${message}`);
+      });
+
+      it("fails when max_score_300 is missing from the tmnt", () => {
+        const tmnt: Partial<tmntType> = { ...mock.tmnt };
+        delete tmnt.max_score_300;
+        const data = { ...mock, tmnt } as unknown as tmntFullType;
+        expect(convertError(data)).toBe(
+          `tmnt (id ${mock.tmnt.id}): missing max_score_300`
+        );
+      });
+
+      it("leaves the id out of the error when the tmnt id is not a string", () => {
+        const data = {
+          ...mock,
+          tmnt: { ...mock.tmnt, id: 123, start_date_str: "not-a-date" },
+        } as unknown as tmntFullType;
+        expect(convertError(data)).toBe("tmnt: invalid start_date_str");
       });
 
       it("fails with the tmnt id when start_date_str is invalid", () => {

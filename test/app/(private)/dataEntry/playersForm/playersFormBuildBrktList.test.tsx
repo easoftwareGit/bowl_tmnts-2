@@ -1,9 +1,10 @@
-// test/app/(private)/dataEntry/playersForm/buildBrktList.test.tsx
+// test/app/(private)/dataEntry/playersForm/playersFormBuildBrktList.test.tsx
 // tests for src/app/(private)/dataEntry/playersForm/buildBrktList.ts
 import { BracketList } from "@/components/brackets/bracketListClass";
 import { createByePlayer } from "@/components/brackets/byePlayer";
 import { randomizeAllBrkts } from "@/app/(private)/dataEntry/playersForm/buildBrktList";
 import type { playerEntryRow } from "@/app/(private)/dataEntry/playersForm/populatePlayerRows";
+import { brktsColNameEnd } from "@/app/(private)/dataEntry/playersForm/sfCreatePlayerColumns";
 import type { tmntFullType } from "@/lib/types/types";
 import {
   brktId1,
@@ -15,7 +16,7 @@ import {
   brkt2NumColName,
   mockPlayerRows,
 } from "../../../../mocks/tmnts/playerEntries/mockPlayerEntries";
-import { defaultBrktGames } from "@/lib/db/initVals";
+import { defaultBrktGames, defaultPlayersPerMatch } from "@/lib/db/initVals";
 import { cloneDeep } from "lodash";
 
 // wrap the real createByePlayer so its calls can be checked
@@ -30,8 +31,15 @@ jest.mock("@/components/brackets/byePlayer", () => {
 const cloneRows = (): playerEntryRow[] =>
   cloneDeep(mockPlayerRows) as playerEntryRow[];
 
-const cloneTmntData = (): tmntFullType =>
-  cloneDeep(mockTmntFullData) as tmntFullType;
+// mockTmntFullData has 4 bracket sets, but mockPlayerRows only has entries for
+// the first 2. keep only those 2, so every bracket set has players
+const cloneTmntData = (): tmntFullType => {
+  const tmntData = cloneDeep(mockTmntFullData) as tmntFullType;
+  tmntData.brkts = tmntData.brkts.filter(
+    (brkt) => brkt.id === brktId1 || brkt.id === brktId2
+  );
+  return tmntData;
+};
 
 const noRowsError = {
   id: "",
@@ -108,6 +116,78 @@ describe("randomizeAllBrkts", () => {
 
       expect(rows).toEqual(rowsBefore);
       expect(tmntData).toEqual(tmntBefore);
+    });
+  });
+
+  // Validate & Save (doSave in playersForm.tsx) saves the lists returned here
+  describe("what Validate & Save needs from the lists", () => {
+    const getLists = (
+      rows: playerEntryRow[],
+      tmntData: tmntFullType
+    ): BracketList[] => {
+      const result = randomizeAllBrkts({ rows, tmntData });
+      if (!Array.isArray(result)) throw new Error(result.msg);
+      return result;
+    };
+
+    it("gives every list its bracket's id, because doSave uses brktId as the record key", () => {
+      const tmntData = cloneTmntData();
+
+      const lists = getLists(cloneRows(), tmntData);
+
+      expect(lists.map((list) => list.brktId)).toEqual(
+        tmntData.brkts.map((brkt) => brkt.id)
+      );
+    });
+
+    it("uses the same bye player in every list, because doSave adds only one", () => {
+      const lists = getLists(cloneRows(), cloneTmntData());
+      const byePlayerIds = lists.map((list) => list.byePlayer.id);
+
+      expect(byePlayerIds[0]).toBeTruthy();
+      expect(new Set(byePlayerIds).size).toBe(1);
+    });
+
+    it("keeps the same totals as the counts shown on the edit players page", () => {
+      // the page only calls calcTotalBrkts; randomizing must not change the
+      // totals, or the saved money would not match the page
+      const rows = cloneRows();
+      const tmntData = cloneTmntData();
+
+      const lists = getLists(rows, tmntData);
+
+      lists.forEach((list, b) => {
+        const { id, start } = tmntData.brkts[b];
+        const counted = new BracketList(
+          id,
+          defaultPlayersPerMatch,
+          defaultBrktGames,
+          Array.from({ length: defaultBrktGames }, (_, i) => start + i),
+          list.byePlayer
+        );
+        counted.calcTotalBrkts(rows);
+
+        expect({
+          fullCount: list.fullCount,
+          oneByeCount: list.oneByeCount,
+          totalEntries: list.totalEntries,
+          totalNumRefunds: list.totalNumRefunds,
+        }).toEqual({
+          fullCount: counted.fullCount,
+          oneByeCount: counted.oneByeCount,
+          totalEntries: counted.totalEntries,
+          totalNumRefunds: counted.totalNumRefunds,
+        });
+      });
+    });
+
+    it("creates as many brackets as were counted", () => {
+      const lists = getLists(cloneRows(), cloneTmntData());
+
+      lists.forEach((list) => {
+        expect(list.brackets.length).toBeGreaterThan(0);
+        expect(list.brackets).toHaveLength(list.fullCount + list.oneByeCount);
+      });
     });
   });
 
@@ -229,6 +309,41 @@ describe("randomizeAllBrkts", () => {
       });
     });
 
+    // different from a tournament with no brackets, which returns []
+    it("returns an error when the tournament has brackets but no player entered them", () => {
+      const rows = cloneRows();
+      rows.forEach((row) => {
+        Object.keys(row)
+          .filter((key) => key.endsWith(brktsColNameEnd))
+          .forEach((key) => {
+            row[key] = undefined;
+          });
+      });
+
+      const result = randomizeAllBrkts({ rows, tmntData: cloneTmntData() });
+
+      expect(result).toEqual({
+        id: brktId1,
+        column: "",
+        msg: expect.stringMatching(/^Error creating bracket list Scratch: 1-3: .+/),
+      });
+    });
+
+    it("returns an error when only one bracket set has no players", () => {
+      const rows = cloneRows();
+      rows.forEach((row) => {
+        row[brkt2NumColName] = undefined;
+      });
+
+      const result = randomizeAllBrkts({ rows, tmntData: cloneTmntData() });
+
+      expect(result).toEqual({
+        id: brktId2,
+        column: "",
+        msg: expect.stringMatching(/Not enough players for brackets$/),
+      });
+    });
+
     it("does not call randomize when canRandomize is false", () => {
       jest.spyOn(BracketList.prototype, "canRandomize").mockReturnValue(false);
       const randomizeSpy = jest.spyOn(BracketList.prototype, "randomize");
@@ -302,4 +417,3 @@ describe("randomizeAllBrkts", () => {
     });
   });
 });
-

@@ -24,9 +24,9 @@ enum SquadStage {
   ERROR
 }
 
-// use: import type { MoneyDescrip } from "@prisma/client"; to import type
-// use: import { MoneyDescrip } from "@prisma/client"; to import enum value(s)
-enum MoneyDescrip {
+// use: import type { MoneyCategory } from "@prisma/client"; to import type
+// use: import { MoneyCategory } from "@prisma/client"; to import enum value(s)
+enum MoneyCategory {
   ENTRIES
   PRIZEFUND
   LINEAGE
@@ -35,6 +35,8 @@ enum MoneyDescrip {
   OTHER
   REFUNDS
   ERROR
+
+  @@map("MoneyCategory")
 }
 
 // use: import type { MoneyFlow } from "@prisma/client"; to import type
@@ -81,18 +83,19 @@ model Bowl {
 }
 
 model Tmnt {
-  id         String   @id @default(dbgenerated("concat('tmt_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
-  tmnt_name  String
-  start_date DateTime
-  end_date   DateTime
-  events     Event[]
-  divs       Div[]
-  user_id    String   @db.Text
-  users      User     @relation("UserTmnts", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  bowl_id    String   @db.Text
-  bowl       Bowl     @relation("BowlTmnts", fields: [bowl_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id            String   @id @default(dbgenerated("concat('tmt_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
+  tmnt_name     String
+  start_date    DateTime
+  end_date      DateTime
+  max_score_300 Boolean  @default(false)
+  events        Event[]
+  divs          Div[]
+  user_id       String   @db.Text
+  users         User     @relation("UserTmnts", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  bowl_id       String   @db.Text
+  bowl          Bowl     @relation("BowlTmnts", fields: [bowl_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Event {
@@ -381,26 +384,26 @@ model Brkt_Seed {
 // Only one of pot_id, brkt_id, elim_id may be non-null.
 // If all three are null, the row is division-level money.
 model Money {
-  id         String       @id @default(dbgenerated("concat('pri_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
-  event_id   String       @db.Text
-  squad_id   String       @db.Text
-  div_id     String       @db.Text
-  descrip    MoneyDescrip
+  id         String        @id @default(dbgenerated("concat('pri_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
+  event_id   String        @db.Text
+  squad_id   String        @db.Text
+  div_id     String        @db.Text
+  category   MoneyCategory
   flow       MoneyFlow
-  amount     Decimal      @db.Decimal(9, 2)
-  pot_id     String?      @db.Text
-  brkt_id    String?      @db.Text
-  elim_id    String?      @db.Text
+  amount     Decimal       @db.Decimal(9, 2)
+  pot_id     String?       @db.Text
+  brkt_id    String?       @db.Text
+  elim_id    String?       @db.Text
   sort_order Int
-  event      Event        @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  squad      Squad        @relation(fields: [squad_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  div        Div          @relation(fields: [div_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  pot        Pot?         @relation(fields: [pot_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  brkt       Brkt?        @relation(fields: [brkt_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  elim       Elim?        @relation(fields: [elim_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event      Event         @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  squad      Squad         @relation(fields: [squad_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  div        Div           @relation(fields: [div_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  pot        Pot?          @relation(fields: [pot_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  brkt       Brkt?         @relation(fields: [brkt_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  elim       Elim?         @relation(fields: [elim_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   payouts    Payout[]
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
 
   // indexes when needed
   // @@index([event_id])

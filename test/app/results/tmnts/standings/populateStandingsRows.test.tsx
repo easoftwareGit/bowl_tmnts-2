@@ -47,10 +47,17 @@ const asRecord = (obj: unknown) => obj as AnyRecord;
 /********************************************/
 /* fixtures built from mockTmntFullData     */
 /********************************************/
-const { players, squads } = mockTmntFullData;
+const { players, squads, divEntries } = mockTmntFullData;
 const scratchDiv = at(mockTmntFullData.divs, 0);
 const hdcpDiv = at(mockTmntFullData.divs, 1);
-// mock scratch division pays 212 for first and 120 for second
+
+// the players entered in the handicap division: players 1-8 and 10.
+// Player 9 (Dave Johnson) is only in the scratch division.
+const hdcpPlayerIds = new Set(
+  divEntries.filter((e) => e.div_id === hdcpDiv.id).map((e) => e.player_id)
+);
+const hdcpPlayers = players.filter((p) => hdcpPlayerIds.has(p.id));
+// mock scratch division pays 273 for first, 150 for second and 90 for third
 const justDivPfs: divPfType[] = mockDivPfs.filter(
   (pf) => pf.div_id === scratchDiv.id
 );
@@ -59,7 +66,7 @@ const justDivPfs: divPfType[] = mockDivPfs.filter(
 const NUM_GAMES =
   squads.find((s) => s.id === at(players, 0).squad_id)?.games ?? 0;
 
-// player number (1-8) -> player id from the mock
+// player number (1-10) -> player id from the mock
 const pid = (n: number) => at(players, n - 1).id;
 const order = (...nums: number[]) => nums.map(pid);
 
@@ -71,7 +78,7 @@ const scoresFor = (playerId: string): number[] =>
 
 // handicap per game for the mock handicap division. populateStandingsRows
 // does not look at the division, so the handicap results are paired with
-// the scratch division prize funds (the only prize funds in the mock).
+// the scratch division prize funds (the handicap division pays the same).
 const hdcpPerGame = (average: number) =>
   Math.floor(hdcpDiv.hdcp_per * (hdcpDiv.hdcp_from - average));
 
@@ -106,7 +113,7 @@ const buildResult = (
 
 // sorted by total + Hdcp, highest first, like the SQL result
 const buildResults = (): tmntGameResult[] =>
-  players
+  hdcpPlayers
     .map((p) => buildResult(p))
     .sort(
       (a, b) =>
@@ -114,8 +121,15 @@ const buildResults = (): tmntGameResult[] =>
         (asRecord(a)["total + Hdcp"] as number)
     );
 
-// total + Hdcp: p8 1666, p3 1463, p4 1398, p2 1394, p6 1382, p5 1360, p7 1349, p1 1279
-const SORTED_ORDER = order(8, 3, 4, 2, 6, 5, 7, 1);
+// total + Hdcp: p8 1666, p10 1613, p3 1463, p4 1398, p2 1394, p6 1382,
+// p5 1360, p7 1349, p1 1279
+const SORTED_ORDER = order(8, 10, 3, 4, 2, 6, 5, 7, 1);
+
+// the handicap division players, by player number (not sorted by total)
+const UNSORTED_NUMS = [1, 2, 3, 4, 5, 6, 7, 8, 10];
+
+// prizes at or before the last game with no ties: 273, 150, 90, then 6 blanks
+const NUM_ROWS = 9;
 
 const getResult = (results: tmntGameResult[], playerNum: number) => {
   const found = results.find((r) => r.player_id === pid(playerNum));
@@ -196,14 +210,26 @@ describe("populateStandingsRows", () => {
       });
     });
 
+    it("the handicap division has players 1-8 and 10, not player 9", () => {
+      expect(players).toHaveLength(10);
+      expect(hdcpPlayers).toHaveLength(NUM_ROWS);
+      expect(hdcpPlayerIds.has(pid(9))).toBe(false);
+      expect(hdcpPlayerIds.has(pid(10))).toBe(true);
+    });
+
+    it("player 10 (Dana Williams) has a handicap of 54 per game", () => {
+      expect(hdcpPerGame(at(players, 9).average)).toBe(54); // floor(0.9 * (230 - 170))
+    });
+
     it("builds the expected order by total + Hdcp", () => {
       expect(buildResults().map((r) => r.player_id)).toEqual(SORTED_ORDER);
     });
 
-    it("the mock scratch prize funds are position 1 = 212 and position 2 = 120", () => {
+    it("the mock scratch prize funds are 273, 150 and 90 for positions 1 to 3", () => {
       expect(justDivPfs.map((pf) => [pf.position, pf.amount])).toEqual([
-        [1, 212],
-        [2, 120],
+        [1, 273],
+        [2, 150],
+        [3, 90],
       ]);
     });
   });
@@ -235,12 +261,12 @@ describe("populateStandingsRows", () => {
     it("returns one row per result, in order of total + Hdcp", () => {
       const rows = populateStandingsRows(buildResults(), justDivPfs);
 
-      expect(rows).toHaveLength(players.length);
+      expect(rows).toHaveLength(hdcpPlayers.length);
       expect(rows.map((r) => r.player_id)).toEqual(SORTED_ORDER);
     });
 
     it("asks calcNumGames for the number of games in the sorted results", () => {
-      const unsorted = reorder(buildResults(), 1, 2, 3, 4, 5, 6, 7, 8);
+      const unsorted = reorder(buildResults(), ...UNSORTED_NUMS);
       populateStandingsRows(unsorted, justDivPfs);
 
       expect(mockedCalcNumGames).toHaveBeenCalledTimes(1);
@@ -282,7 +308,7 @@ describe("populateStandingsRows", () => {
 
   describe("sorting", () => {
     it("sorts rows by total + Hdcp when the results arrive unsorted", () => {
-      const unsorted = reorder(buildResults(), 1, 2, 3, 4, 5, 6, 7, 8);
+      const unsorted = reorder(buildResults(), ...UNSORTED_NUMS);
       const rows = populateStandingsRows(unsorted, justDivPfs);
 
       expect(rows.map((r) => r.player_id)).toEqual(SORTED_ORDER);
@@ -292,15 +318,15 @@ describe("populateStandingsRows", () => {
       const results = buildResults();
       setTotal(results, 1, 1463); // player 1 ties player 3
 
-      const p1First = reorder(results, 8, 1, 3, 4, 2, 6, 5, 7);
-      const p3First = reorder(results, 8, 3, 1, 4, 2, 6, 5, 7);
+      const p1First = reorder(results, 8, 10, 1, 3, 4, 2, 6, 5, 7);
+      const p3First = reorder(results, 8, 10, 3, 1, 4, 2, 6, 5, 7);
 
       expect(
         populateStandingsRows(p1First, justDivPfs).map((r) => r.player_id)
-      ).toEqual(order(8, 1, 3, 4, 2, 6, 5, 7));
+      ).toEqual(order(8, 10, 1, 3, 4, 2, 6, 5, 7));
       expect(
         populateStandingsRows(p3First, justDivPfs).map((r) => r.player_id)
-      ).toEqual(order(8, 3, 1, 4, 2, 6, 5, 7));
+      ).toEqual(order(8, 10, 3, 1, 4, 2, 6, 5, 7));
     });
 
     it("sorts a result with a null 'total + Hdcp' last, as 0", () => {
@@ -308,11 +334,13 @@ describe("populateStandingsRows", () => {
       setTotal(results, 8, null);
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(rows.map((r) => r.player_id)).toEqual(order(3, 4, 2, 6, 5, 7, 1, 8));
+      expect(rows.map((r) => r.player_id)).toEqual(
+        order(10, 3, 4, 2, 6, 5, 7, 1, 8)
+      );
     });
 
     it("does not modify the arrays or results passed in", () => {
-      const unsorted = reorder(buildResults(), 1, 2, 3, 4, 5, 6, 7, 8);
+      const unsorted = reorder(buildResults(), ...UNSORTED_NUMS);
       const reversedFunds = [...justDivPfs].reverse();
       const resultsBefore = JSON.stringify(unsorted);
       const fundsBefore = JSON.stringify(reversedFunds);
@@ -427,15 +455,15 @@ describe("populateStandingsRows", () => {
     it("gives each row its own position when there are no ties", () => {
       const rows = populateStandingsRows(buildResults(), justDivPfs);
 
-      expect(rows.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(rows.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     });
 
     it("gives tied rows the same position and skips the next one (1, 2, 2, 4)", () => {
       const results = buildResults();
-      setTotal(results, 4, 1463); // player 4 ties player 3 for second
+      setTotal(results, 4, 1613); // player 4 ties player 10 for second
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(rows.map((r) => r.position)).toEqual([1, 2, 2, 4, 5, 6, 7, 8]);
+      expect(rows.map((r) => r.position)).toEqual([1, 2, 2, 4, 5, 6, 7, 8, 9]);
     });
 
     it("gives a tie for first the same position (1, 1, 3)", () => {
@@ -448,19 +476,19 @@ describe("populateStandingsRows", () => {
 
     it("handles a three-way tie (2, 2, 2, 5)", () => {
       const results = buildResults();
-      setTotal(results, 4, 1463);
-      setTotal(results, 2, 1463);
+      setTotal(results, 4, 1613); // players 4 and 2 tie player 10 for second
+      setTotal(results, 2, 1613);
       const rows = populateStandingsRows(results, justDivPfs);
 
       expect(rows.map((r) => r.position).slice(0, 5)).toEqual([1, 2, 2, 2, 5]);
     });
 
-    it("handles a tie at the bottom (7, 7)", () => {
+    it("handles a tie at the bottom (8, 8)", () => {
       const results = buildResults();
       setTotal(results, 1, 1349); // player 1 ties player 7 for last
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(rows.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 7]);
+      expect(rows.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 8]);
     });
 
     it("gives every row position 1 when all totals are equal", () => {
@@ -490,22 +518,19 @@ describe("populateStandingsRows", () => {
       const rows = populateStandingsRows(buildResults(), justDivPfs);
 
       expect(rows.map((r) => r.prize)).toEqual([
-        fmt(212),
-        fmt(120),
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
+        fmt(273),
+        fmt(150),
+        fmt(90),
+        ...Array<string>(NUM_ROWS - 3).fill(NO_PRIZE),
       ]);
     });
 
     it("pays prizes in position order even when the funds arrive out of order", () => {
       const rows = populateStandingsRows(buildResults(), [...justDivPfs].reverse());
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
     });
 
     it("splits the combined prize for a tie for first", () => {
@@ -513,26 +538,29 @@ describe("populateStandingsRows", () => {
       setTotal(results, 3, 1666);
       const rows = populateStandingsRows(results, justDivPfs);
 
-      // (212 + 120) / 2 = 166 each
-      expect(at(rows, 0).prize).toBe(fmt(166));
-      expect(at(rows, 1).prize).toBe(fmt(166));
-      expect(at(rows, 2).prize).toBe(NO_PRIZE);
+      // (273 + 150) / 2 = 211.50 each, third place still gets 90
+      expect(at(rows, 0).prize).toBe(fmt(211.5));
+      expect(at(rows, 1).prize).toBe(fmt(211.5));
+      expect(at(rows, 2).prize).toBe(fmt(90));
+      expect(at(rows, 3).prize).toBe(NO_PRIZE);
     });
 
     it("only splits prize money that exists when a tie runs past the last paid place", () => {
       const results = buildResults();
-      setTotal(results, 4, 1463); // tie for second, only the second prize (120) exists
+      setTotal(results, 4, 1463); // ties player 3 for third, only the third prize (90) exists
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(60));
-      expect(at(rows, 2).prize).toBe(fmt(60));
-      expect(at(rows, 3).prize).toBe(NO_PRIZE);
+      // 90 / 2 = 45 each
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(45));
+      expect(at(rows, 3).prize).toBe(fmt(45));
+      expect(at(rows, 4).prize).toBe(NO_PRIZE);
     });
 
     it("splits a tie that is exactly covered by prize funds", () => {
       const results = buildResults();
-      setTotal(results, 4, 1463); // tie for second
+      setTotal(results, 4, 1613); // ties player 10 for second
       const threeFunds = [makePf(1, 100), makePf(2, 50), makePf(3, 30)];
       const rows = populateStandingsRows(results, threeFunds);
 
@@ -548,7 +576,7 @@ describe("populateStandingsRows", () => {
     it("splits two separate ties on their own", () => {
       const results = buildResults();
       setTotal(results, 3, 1666); // tie for first
-      setTotal(results, 2, 1398); // tie for third
+      setTotal(results, 4, 1613); // player 4 ties player 10 for third
       const fourFunds = [
         makePf(1, 100),
         makePf(2, 80),
@@ -570,16 +598,16 @@ describe("populateStandingsRows", () => {
 
     it("rounds an uneven split DOWN to the cent", () => {
       const results = buildResults();
-      setTotal(results, 3, 1666);
-      setTotal(results, 4, 1666); // three-way tie for first
+      // players 10, 3, 4, 2, 6 and 5 tie player 8: seven-way tie for first
+      [10, 3, 4, 2, 6, 5].forEach((n) => setTotal(results, n, 1666));
       const rows = populateStandingsRows(results, justDivPfs);
 
-      // (212 + 120) / 3 = 110.666..., shown as $110.66 (the lost cents go to expenses)
-      rows.slice(0, 3).forEach((row) => {
-        expect(row.prize).toBe(fmt(332 / 3));
-        expect(row.prize).not.toBe(fmt(110.67));
+      // (273 + 150 + 90) / 7 = 73.2857..., shown as $73.28 (the lost cents go to expenses)
+      rows.slice(0, 7).forEach((row) => {
+        expect(row.prize).toBe(fmt(73.28));
+        expect(row.prize).not.toBe(fmt(73.29));
       });
-      expect(at(rows, 3).prize).toBe(NO_PRIZE);
+      expect(at(rows, 7).prize).toBe(NO_PRIZE);
     });
 
     it("calculates ties once any one result has a score for the last game", () => {
@@ -589,8 +617,8 @@ describe("populateStandingsRows", () => {
       setTotal(results, 3, 1666);
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(166));
-      expect(at(rows, 1).prize).toBe(fmt(166));
+      expect(at(rows, 0).prize).toBe(fmt(211.5));
+      expect(at(rows, 1).prize).toBe(fmt(211.5));
     });
 
     it("looks at the last game's scratch score, not its handicap score", () => {
@@ -600,8 +628,9 @@ describe("populateStandingsRows", () => {
       setTotal(results, 3, 1666);
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
     });
 
     it("uses the game count from calcNumGames to find the last game", () => {
@@ -611,8 +640,8 @@ describe("populateStandingsRows", () => {
       setTotal(results, 3, 1666);
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(166));
-      expect(at(rows, 1).prize).toBe(fmt(166));
+      expect(at(rows, 0).prize).toBe(fmt(211.5));
+      expect(at(rows, 1).prize).toBe(fmt(211.5));
     });
 
     it("pays only the rows there are when there are fewer results than prize funds", () => {
@@ -645,14 +674,10 @@ describe("populateStandingsRows", () => {
       const rows = populateStandingsRows(results, justDivPfs);
 
       expect(rows.map((r) => r.prize)).toEqual([
-        fmt(212),
-        fmt(120),
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
-        NO_PRIZE,
+        fmt(273),
+        fmt(150),
+        fmt(90),
+        ...Array<string>(NUM_ROWS - 3).fill(NO_PRIZE),
       ]);
     });
 
@@ -661,28 +686,31 @@ describe("populateStandingsRows", () => {
       setTotal(results, 3, 1666); // tied for first, but ties are ignored for now
       const rows = populateStandingsRows(results, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
     });
 
     it("shows the prize fund amounts in position order when the funds arrive out of order", () => {
       const results = clearGame(buildResults(), NUM_GAMES);
       const rows = populateStandingsRows(results, [...justDivPfs].reverse());
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
     });
 
     it("shows the prize fund amounts when no games have been bowled", () => {
       // every total is 0, so every player is tied; ties are not split yet
-      const none = players.map((p) =>
+      const none = hdcpPlayers.map((p) =>
         buildResult(p, Array<number | null>(NUM_GAMES).fill(null))
       );
       const rows = populateStandingsRows(none, justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
-      rows.slice(2).forEach((row) => {
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
+      rows.slice(3).forEach((row) => {
         expect(row.prize).toBe(NO_PRIZE);
       });
     });
@@ -691,9 +719,10 @@ describe("populateStandingsRows", () => {
       mockedCalcNumGames.mockReturnValue(0);
       const rows = populateStandingsRows(buildResults(), justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(212));
-      expect(at(rows, 1).prize).toBe(fmt(120));
-      rows.slice(2).forEach((row) => {
+      expect(at(rows, 0).prize).toBe(fmt(273));
+      expect(at(rows, 1).prize).toBe(fmt(150));
+      expect(at(rows, 2).prize).toBe(fmt(90));
+      rows.slice(3).forEach((row) => {
         expect(row.prize).toBe(NO_PRIZE);
       });
     });
@@ -726,32 +755,36 @@ describe("populateStandingsRows", () => {
   });
 
   describe("rows, positions and prizes stay aligned when results arrive unsorted", () => {
-    // Input order: p3, p1, p8, p2, p4, p5, p6, p7.
+    // Input order: p3, p1, p8, p10, p2, p4, p5, p6, p7.
     // p3 and p8 are tied for first but NOT next to each other in the input.
     const buildUnsortedWithTie = () => {
       const results = buildResults();
       setTotal(results, 3, 1666);
-      return reorder(results, 3, 1, 8, 2, 4, 5, 6, 7);
+      return reorder(results, 3, 1, 8, 10, 2, 4, 5, 6, 7);
     };
 
     it("orders the rows by total, ties keep their incoming order", () => {
       const rows = populateStandingsRows(buildUnsortedWithTie(), justDivPfs);
 
-      expect(rows.map((r) => r.player_id)).toEqual(order(3, 8, 4, 2, 6, 5, 7, 1));
+      expect(rows.map((r) => r.player_id)).toEqual(
+        order(3, 8, 10, 4, 2, 6, 5, 7, 1)
+      );
     });
 
     it("gives the tied rows the tie position", () => {
       const rows = populateStandingsRows(buildUnsortedWithTie(), justDivPfs);
 
-      expect(rows.map((r) => r.position)).toEqual([1, 1, 3, 4, 5, 6, 7, 8]);
+      expect(rows.map((r) => r.position)).toEqual([1, 1, 3, 4, 5, 6, 7, 8, 9]);
     });
 
     it("splits the tied prize across the tied rows", () => {
       const rows = populateStandingsRows(buildUnsortedWithTie(), justDivPfs);
 
-      expect(at(rows, 0).prize).toBe(fmt(166));
-      expect(at(rows, 1).prize).toBe(fmt(166));
-      expect(at(rows, 2).prize).toBe(NO_PRIZE);
+      // (273 + 150) / 2 = 211.50 each, third place still gets 90
+      expect(at(rows, 0).prize).toBe(fmt(211.5));
+      expect(at(rows, 1).prize).toBe(fmt(211.5));
+      expect(at(rows, 2).prize).toBe(fmt(90));
+      expect(at(rows, 3).prize).toBe(NO_PRIZE);
     });
   });
 });

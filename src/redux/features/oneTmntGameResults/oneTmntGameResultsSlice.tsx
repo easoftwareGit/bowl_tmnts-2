@@ -23,12 +23,19 @@ const initialState: oneTmntGameResultsState = {
   stale: false,
 };
 
+// createAsyncThunk passes ONE argument to the payload creator (the second
+// parameter is thunkAPI), so multiple values go in one object.
+export interface fetchOneTmntGameResultsArgs {
+  tmntId: string;
+  maxScore300: boolean;
+}
+
 export const fetchOneTmntGameResults = createAsyncThunk(
   "oneTmntGameResults/fetchOneTmntGameResults",
-  async (tmntId: string) => {
+  async ({ tmntId, maxScore300 }: fetchOneTmntGameResultsArgs) => {
     // Do not use try / catch blocks here. Need the promise to be fulfilled or
     // rejected which will have the appropriate response in the extraReducers.
-    const games = await getGameResultsForTmnt(tmntId);
+    const games = await getGameResultsForTmnt(tmntId, maxScore300);
     if (!games) {
       throw new Error("Error fetching game results for tournament");
     }
@@ -49,18 +56,18 @@ export const oneTmntGameResultsSlice = createSlice({
     builder
       .addCase(fetchOneTmntGameResults.pending, (state, action) => {
         state.loadStatus = "loading";
-        state.requestedTmntId = action.meta.arg;
+        state.requestedTmntId = action.meta.arg.tmntId;
         state.error = "";
         state.stale = false;
       })
       .addCase(fetchOneTmntGameResults.fulfilled, (state, action) => {
-        if (action.meta.arg !== state.requestedTmntId) return; // stale response
+        if (action.meta.arg.tmntId !== state.requestedTmntId) return; // stale response
         state.loadStatus = "succeeded";
-        state.tmntId = action.meta.arg;
+        state.tmntId = action.meta.arg.tmntId;
         state.games = action.payload;
       })
       .addCase(fetchOneTmntGameResults.rejected, (state, action) => {
-        if (action.meta.arg !== state.requestedTmntId) return; // stale failure
+        if (action.meta.arg.tmntId !== state.requestedTmntId) return; // stale failure
         state.loadStatus = "failed";
         state.error = action.error.message ?? "Unknown error fetching games";
       })

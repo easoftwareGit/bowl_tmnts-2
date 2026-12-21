@@ -17,11 +17,13 @@ npx prisma db seed
 // clear database and re-seed
 npx prisma db push --force-reset
 
-
 // to seed brackets
 npx prisma db push --force-reset
 npx prisma db seed
 npm run brktseed
+
+// all games for full tournament 
+npm run allFtGames
 
 // game seed - pick the game and half to seed. a = first half, b = second half
 npm run game1aseed

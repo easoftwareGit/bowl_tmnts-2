@@ -329,12 +329,13 @@ const tmntMoneyDataForPrisma = (
     event_id: tmntMoney.event_id,
     squad_id: tmntMoney.squad_id,
     div_id: tmntMoney.div_id,
-    descrip: tmntMoney.descrip,
+    category: tmntMoney.category,
     flow: tmntMoney.flow,
     amount: tmntMoney.amount || 0,
-    pot_id: tmntMoney.pot_id,
-    brkt_id: tmntMoney.brkt_id,
-    elim_id: tmntMoney.elim_id,
+    // a missing id becomes null, so the output always matches tmntMoneyDataType
+    pot_id: tmntMoney.pot_id ?? null,
+    brkt_id: tmntMoney.brkt_id ?? null,
+    elim_id: tmntMoney.elim_id ?? null,
     sort_order: tmntMoney.sort_order,
   });
 };
@@ -357,6 +358,11 @@ const tmntDataResult = (tmnt: tmntType): ConvertResult<tmntDataType> => {
   if (!startDate) return fail("invalid start_date_str");
   const endDate = startOfDayFromString(tmnt.end_date_str);
   if (!endDate) return fail("invalid end_date_str");
+  // sanitizeTmnt sets a non-boolean max_score_300 to null
+  if (tmnt.max_score_300 == null) return fail("missing max_score_300");
+  if (typeof tmnt.max_score_300 !== "boolean") {
+    return fail("max_score_300 is not a boolean");
+  }
   return ok({
     id: tmnt.id,
     tmnt_name: tmnt.tmnt_name,
@@ -364,6 +370,7 @@ const tmntDataResult = (tmnt: tmntType): ConvertResult<tmntDataType> => {
     end_date: endDate,
     user_id: tmnt.user_id,
     bowl_id: tmnt.bowl_id,
+    max_score_300: tmnt.max_score_300,
   });
 };
 
@@ -374,7 +381,8 @@ const tmntDataResult = (tmnt: tmntType): ConvertResult<tmntDataType> => {
  *
  * @param {tmntType} tmnt - tournament data to convert
  * @returns {tmntDataType | null} - tournament data for prisma, or null if tmnt
- *   is not an object or either date string is not a valid date
+ *   is not an object, either date string is not a valid date, or
+ *   max_score_300 is missing or not a boolean
  */
 export const tmntDataForPrisma = (tmnt: tmntType): tmntDataType | null => {
   const result = tmntDataResult(tmnt);

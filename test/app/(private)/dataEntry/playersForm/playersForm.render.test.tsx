@@ -18,6 +18,7 @@ import {
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { ioStatusType } from "@/redux/statusTypes";
 import type { bowlType, tmntFullType } from "@/lib/types/types";
+import type { BracketList } from "@/components/brackets/bracketListClass";
 import { sfRowHeight } from "@/lib/syncfusionTools";
 import { createAggregates } from "@/app/(private)/dataEntry/playersForm/sfPlayerAggregates";
 
@@ -82,6 +83,7 @@ jest.mock("@/components/modal/errorModal", () => ({
 }));
 
 let mockSaveStatus: ioStatusType = "idle";
+const mockSaveTmntEntriesData = jest.fn();
 
 jest.mock("@/redux/features/tmntFullData/tmntFullDataSlice", () => {
   const actual = jest.requireActual("@/redux/features/tmntFullData/tmntFullDataSlice");
@@ -89,6 +91,10 @@ jest.mock("@/redux/features/tmntFullData/tmntFullDataSlice", () => {
     __esModule: true,
     ...actual,
     getTmntDataSaveStatus: () => mockSaveStatus,
+    saveTmntEntriesData: (...args: unknown[]) => {
+      mockSaveTmntEntriesData(...args);
+      return { type: "SAVE_ENTRIES" };
+    },
   };
 });
 
@@ -206,21 +212,54 @@ const makeStore = (tmntFullData: tmntFullType = mockTmntFullData, bowls: bowlTyp
   });
 };
 
+// bracket lists by bracket id, same as allBrktsList in the edit players page
+type AllBrktsList = Record<string, BracketList>;
+
+// a new allBrktsList record, like the one the page builds each time rows change.
+// rendering does not read the lists, so simple objects are enough
+const makeAllBrktsList = (): AllBrktsList =>
+  Object.fromEntries(
+    mockTmntFullData.brkts.map((brkt) => [
+      brkt.id,
+      { brktId: brkt.id, fullCount: 1, oneByeCount: 0 } as unknown as BracketList,
+    ]),
+  );
+
 const renderForm = (opts?: {
   rows?: playerEntryRow[];
   tmntFullData?: tmntFullType;
   enableEditing?: boolean;
+  // undefined: a default record is passed; null: the prop is not passed
+  allBrktsList?: AllBrktsList | null;
 }) => {
   const tmntFullData = opts?.tmntFullData ?? mockTmntFullData;
   const rows = opts?.rows ?? populatePlayerRows(tmntFullData);
+  const store = makeStore(tmntFullData);
+  const setRows = jest.fn();
 
-  render(
-    <Provider store={makeStore(tmntFullData)}>
-      <PlayersEntryForm rows={rows} setRows={jest.fn()} enableEditing={opts?.enableEditing} />
-    </Provider>,
+  const formWith = (allBrktsList: AllBrktsList | undefined) => (
+    <Provider store={store}>
+      <PlayersEntryForm
+        rows={rows}
+        setRows={setRows}
+        allBrktsList={allBrktsList}
+        enableEditing={opts?.enableEditing}
+      />
+    </Provider>
   );
 
-  return { rows };
+  const { rerender } = render(
+    formWith(
+      opts?.allBrktsList === null
+        ? undefined
+        : (opts?.allBrktsList ?? makeAllBrktsList()),
+    ),
+  );
+
+  // rerenders the form with the same rows and a new allBrktsList
+  const updateAllBrktsList = () => rerender(formWith(makeAllBrktsList()));
+
+  return { rows, setRows, updateAllBrktsList };
 };
 
 const columnByField = (field: string): ColumnDef => {
@@ -441,6 +480,65 @@ describe("PlayersEntryForm - render", () => {
         expect(mockColumnGroups.get(header)?.columns).toHaveLength(0);
       });
       expect(mockColumnGroups.get("Total")?.columns).toHaveLength(1);
+    });
+  });
+
+  // pots, brackets and eliminators are all optional
+  describe("columns with no pots, brackets or eliminators", () => {
+
+    it.each<[string, "pots" | "brkts" | "elims"]>([
+      ["Pots", "pots"],
+      ["Brackets", "brkts"],
+      ["Eliminators", "elims"],
+    ])("leaves only the %s group empty when the tournament has none", (header, key) => {
+      const tmntFullData = cloneDeep(mockTmntFullData);
+      tmntFullData[key] = [];
+
+      renderForm({ tmntFullData });
+
+      expect(mockColumnGroups.get(header)?.columns).toHaveLength(0);
+      ["Divisions", "Pots", "Brackets", "Eliminators"]
+        .filter((other) => other !== header)
+        .forEach((other) => {
+          expect(mockColumnGroups.get(other)?.columns.length).toBeGreaterThan(0);
+        });
+    });
+  });
+
+  // allBrktsList is only used when saving, so it must not change what is shown
+  describe("allBrktsList prop", () => {
+
+    it("renders the grid when allBrktsList is not passed", () => {
+      const { rows } = renderForm({ allBrktsList: null });
+
+      expect(screen.getByTestId("GridComponentMock")).toBeInTheDocument();
+      expect(lastGridProps?.dataSource).toEqual(rows);
+    });
+
+    it("does not save or change the rows when the form is first rendered", () => {
+      const { setRows } = renderForm();
+
+      expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+      expect(setRows).not.toHaveBeenCalled();
+    });
+
+    it("does not save or change the rows when only allBrktsList changes", () => {
+      const { setRows, updateAllBrktsList } = renderForm();
+
+      updateAllBrktsList();
+
+      expect(mockSaveTmntEntriesData).not.toHaveBeenCalled();
+      expect(setRows).not.toHaveBeenCalled();
+    });
+
+    it("does not give the grid new data when only allBrktsList changes", () => {
+      const { updateAllBrktsList } = renderForm();
+      const dataSource = lastGridProps?.dataSource;
+
+      updateAllBrktsList();
+
+      // toBe: the same array, so the grid does not reload its rows
+      expect(lastGridProps?.dataSource).toBe(dataSource);
     });
   });
 

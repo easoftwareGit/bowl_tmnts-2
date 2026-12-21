@@ -18,13 +18,14 @@ export const tmntResultsToGameTypes = (tmntResults: tmntGameResult[]): gameType[
   const numGames = calcNumGames(tmntResults);
   const games: gameType[] = [];
   tmntResults.forEach(tmntResult => {
-    for (let g = 1; g <= numGames; g++) {
+    for (let g = 1; g <= numGames; g++) {      
       const game: gameType = {
         id: btDbUuid('gam'),
         squad_id: dummySquadId,
         player_id: tmntResult.player_id,
         game_num: g,
-        score: tmntResult[`Game ${g}`],        
+        // Prefer the score with handicap, fallback to the score without handicap, or null if neither exists
+        score: tmntResult[`Game ${g} + Hdcp`] ?? tmntResult[`Game ${g}`] ?? null,
       }
       games.push(game);
     }

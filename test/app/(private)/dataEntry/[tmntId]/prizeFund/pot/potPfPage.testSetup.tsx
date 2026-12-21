@@ -2,11 +2,16 @@
 // setup for tests for src/app/(private)/dataEntry/[tmntId]/prizeFund/pot/[potId]/page.tsx
 // (PotPrizeFundGrid is mocked here; potPrizeFundGrid.test.tsx tests the real wrapper)
 //
-// The page is rendered without dataEntry/[tmntId]/layout.tsx. In the app the
-// layout fetches the tournament, shows its loading state and errors, and
-// renders the page only after the tournament has loaded. Here the mocked
-// Redux state stands in for what the layout leaves behind: by default the
-// route tournament with loadStatus "succeeded".
+// The page is rendered without its layouts. In the app:
+// - dataEntry/[tmntId]/layout.tsx validates tmntId, fetches the tournament,
+//   shows its loading state and errors, and renders the page only after the
+//   tournament has loaded
+// - prizeFund/pot/[potId]/layout.tsx validates potId
+// Invalid IDs never reach the page, so they are tested with the layouts:
+// see dataEntryLayout.test, prizeFundIdLayout.test and potPfLayout.test.
+//
+// Here the mocked Redux state stands in for what the layouts leave behind:
+// by default the route tournament with loadStatus "succeeded".
 //
 // IMPORTANT: page test files must NOT import page.tsx, potPrizeFundGrid or
 // prizeFundGrid directly. The jest.mock() calls below take effect when this
@@ -99,8 +104,9 @@ export type SetupOptions = {
 
   /*
    * Route pot id. Defaults to potId1, a pot in mockTmntFullData.
-   * A potId that is not in tmntData.pots shows "Pot not found"
-   * (getPotName is not called for it).
+   * A valid potId that is not in tmntData.pots shows "Pot not found"
+   * (getPotName is not called for it). The format of potId is checked by
+   * the layout, not the page.
    */
   potId?: string;
 
@@ -263,17 +269,10 @@ jest.mock("react-redux", () => ({
   useSelector: jest.fn(),
 }));
 
-/** called when the page calls notFound() */
-export const mockNotFound = jest.fn();
-
 jest.mock("next/navigation", () => ({
   __esModule: true,
   useParams: jest.fn(),
   useRouter: jest.fn(),
-  notFound: (...args: unknown[]) => {
-    mockNotFound(...args);
-    throw new Error("NEXT_NOT_FOUND"); // the real notFound() throws too
-  },  
 }));
 
 jest.mock("@/lib/getName", () => ({
@@ -640,13 +639,13 @@ jest.mock(
 export const getPotMoneyAmount = (
   tmntData: tmntFullType | null,
   potId: string,
-  descrip: "ENTRIES" | "EXPENSES" | "PRIZEFUND",
+  category: "ENTRIES" | "EXPENSES" | "PRIZEFUND",
 ): number => {
-  const flow = descrip === "ENTRIES" ? "IN" : "OUT";
+  const flow = category === "ENTRIES" ? "IN" : "OUT";
   return (
     tmntData?.moneys?.find(
       (money) =>
-        money.descrip === descrip &&
+        money.category === category &&
         money.flow === flow &&
         money.pot_id === potId &&
         money.brkt_id === null &&

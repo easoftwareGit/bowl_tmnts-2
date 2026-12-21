@@ -16,6 +16,7 @@ jest.mock("@/lib/api/axios", () => ({
 const mockedPublicApi = publicApi as jest.Mocked<typeof publicApi>;
 
 const tmntId = "tmt_fd99387c33d9c78aba290286576ddce5";
+const maxScore300 = true;
 
 describe("non standard throw cases", () => {
   afterEach(() => {
@@ -28,7 +29,7 @@ describe("non standard throw cases", () => {
         data: {},
       });
 
-      await expect(getGameResultsForTmnt(tmntId)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         "getGameResultsForTmnt failed: Invalid API response: missing games"
       );
 
@@ -41,7 +42,7 @@ describe("non standard throw cases", () => {
     it("should throw an error when response.data is missing", async () => {
       mockedPublicApi.get.mockResolvedValue({});
 
-      await expect(getGameResultsForTmnt(tmntId)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         "getGameResultsForTmnt failed: Invalid API response: missing games"
       );
 
@@ -54,7 +55,7 @@ describe("non standard throw cases", () => {
     it("should throw with custom message if publicApi.get rejects", async () => {
       mockedPublicApi.get.mockRejectedValueOnce(new Error("Network Error"));
 
-      await expect(getGameResultsForTmnt(tmntId)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         "getGameResultsForTmnt failed: Network Error"
       );
 
@@ -64,7 +65,7 @@ describe("non standard throw cases", () => {
     it("should throw an error when publicApi.get rejects with non-error", async () => {
       mockedPublicApi.get.mockRejectedValueOnce("testing 123");
 
-      await expect(getGameResultsForTmnt(tmntId)).rejects.toThrow(
+      await expect(getGameResultsForTmnt(tmntId, maxScore300)).rejects.toThrow(
         "getGameResultsForTmnt failed: testing 123"
       );
 

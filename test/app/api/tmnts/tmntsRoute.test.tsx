@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+// test/app/api/tmnts/tmntsRoute.test.tsx
 // Tests for src/app/api/tmnts/route.ts using mocked prisma.
 // No database or server needed.
 import { NextRequest } from "next/server";
@@ -29,6 +30,7 @@ const mockTmnts = [
     end_date: new Date("2022-10-23T07:00:00.000Z"),
     user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
+    max_score_300: false,
     ...dates,
   },
   {
@@ -38,6 +40,7 @@ const mockTmnts = [
     end_date: new Date("2022-01-02T08:00:00.000Z"),
     user_id: "usr_516a113083983234fc316e31fb695b85",
     bowl_id: "bwl_8b4a5c35ad1247049532ff53a12def0a",
+    max_score_300: false,
     ...dates,
   },
   {
@@ -47,6 +50,7 @@ const mockTmnts = [
     end_date: new Date("2022-08-21T07:00:00.000Z"),
     user_id: "usr_a24894ed10c5dd835d5cbbfea7ac6dca",
     bowl_id: "bwl_ff4cd62b03f24017beea81c1d6e047e7",
+    max_score_300: true,
     ...dates,
   },
   {
@@ -56,6 +60,7 @@ const mockTmnts = [
     end_date: new Date("2023-12-21T08:00:00.000Z"),
     user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
+    max_score_300: true,
     ...dates,
   },
 ];
@@ -131,6 +136,48 @@ describe("Tmnts - API: /api/tmnts", () => {
         skip: undefined,
         take: undefined,
       });
+    });
+
+    it("should pass skip=0 and take=0 as numbers, not as unset", async () => {
+      prismaMock.tmnt.findMany.mockResolvedValue([]);
+
+      await GET(new NextRequest(url + "?skip=0&take=0"));
+
+      expect(prismaMock.tmnt.findMany).toHaveBeenCalledWith({
+        skip: 0,
+        take: 0,
+      });
+    });
+
+    it("should return max_score_300 for each tmnt", async () => {
+      prismaMock.tmnt.findMany.mockResolvedValue(mockTmnts);
+
+      const response = await GET(new NextRequest(url));
+      const body = await response.json();
+
+      expect(body.tmnts.map((t: { max_score_300: boolean }) => t.max_score_300))
+        .toEqual([false, false, true, true]);
+    });
+
+    it.each([
+      ["skip is not a number", "?skip=abc"],
+      ["take is not a number", "?take=abc"],
+      ["skip is negative", "?skip=-1"],
+      ["take is negative", "?take=-1"],
+      ["skip is a decimal", "?skip=1.5"],
+      ["take is a decimal", "?take=2.5"],
+      ["take has trailing text", "?take=10abc"],
+      ["skip is too large", "?skip=99999999999999999999"],
+      ["skip is valid but take is not", "?skip=1&take=abc"],
+    ])("should return 400 and not query the database when %s", async (_label, query) => {
+      const response = await GET(new NextRequest(url + query));
+      const body = await response.json();
+
+      expect(response.status).toBe(400);
+      expect(body).toEqual({
+        message: "skip and take must be whole numbers 0 or greater",
+      });
+      expect(prismaMock.tmnt.findMany).not.toHaveBeenCalled();
     });
 
     it("should return an empty array when there are no tmnts", async () => {

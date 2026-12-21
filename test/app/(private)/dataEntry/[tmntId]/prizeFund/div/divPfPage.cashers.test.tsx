@@ -8,6 +8,7 @@ import {
   enterCashers,
   getCalcCashersInput,
   getCashersInput,
+  getDivNumPlayers,
   getLatestRows,
   getRatioInput,
   mockBtDbUuid,
@@ -16,7 +17,10 @@ import {
   setup,
   standardBeforeEach,
 } from "./divPfPage.testSetup";
-import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+import {
+  divId1,
+  mockTmntFullData,
+} from "../../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 /*
  * Cashers input:
@@ -28,9 +32,9 @@ import { mockTmntFullData } from "../../../../../../mocks/tmnts/tmntFullData/moc
  *       below 1 / above max -> clamped, with an error message
  *   - ratio and calculated cashers follow the applied casher count
  *
- * Counts come from setup() (rows for the route division only, players in
- * tmntData) so the tests do not depend on how many divisions the mock
- * tournament has.
+ * Counts come from setup() (rows for the route division, players entered in
+ * the route division) so the tests do not depend on how many divisions or
+ * players the mock tournament has.
  *
  * Blur onto the grid's Cancel button is covered in cancelButton.test.
  */
@@ -52,7 +56,7 @@ const ratioValue = (numPlayers: number, cashers: number): number =>
 const setupWithRows = () => {
   const result = setup();
   const initialCashers = result.populatedRows.length;
-  const numPlayers = result.tmntData.players.length;
+  const numPlayers = getDivNumPlayers(result.tmntData, result.divId);
   return { ...result, initialCashers, numPlayers };
 };
 
@@ -75,7 +79,7 @@ describe("Division Prize Fund web page cashers input", () => {
 
     it("entering the first casher creates the first row", async () => {
       const { user, divId, tmntData } = setupEmpty();
-      const numPlayers = tmntData.players.length;
+      const numPlayers = getDivNumPlayers(tmntData, divId);
 
       await enterCashers(user, "1");
 
@@ -106,11 +110,14 @@ describe("Division Prize Fund web page cashers input", () => {
     it("updates the input but not the grid", async () => {
       const { user, initialCashers } = setupWithRows();
 
+      // a different count, so applying it would change the grid
+      const typedCashers = initialCashers + 1;
+
       expect(getCashersInput()).toHaveValue(initialCashers);
 
-      await enterCashers(user, "3", "none");
+      await enterCashers(user, String(typedCashers), "none");
 
-      expect(getCashersInput()).toHaveValue(3);
+      expect(getCashersInput()).toHaveValue(typedCashers);
       expect(getLatestRows()).toHaveLength(initialCashers);
       expect(mockBtDbUuid).not.toHaveBeenCalled();
       expect(queryConfirmModal()).not.toBeInTheDocument();
@@ -480,22 +487,35 @@ describe("Division Prize Fund web page cashers input", () => {
    * Player limits *
    *****************/
 
-  describe("maximum with zero or one player", () => {
+  describe("maximum with zero or one player in the division", () => {
     it.each([0, 1])(
       "limits cashers to 1 with %p players and says so in the error",
       async (numPlayers) => {
-        const { user } = setup({
-          tmntData: {
-            ...mockTmntFullData,
-            players: mockTmntFullData.players.slice(0, numPlayers),
-          },
+        // only the route division's entries are cut; the other division
+        // keeps its players, which must not raise the limit
+        const divEntries = [
+          ...mockTmntFullData.divEntries
+            .filter((entry) => entry.div_id === divId1)
+            .slice(0, numPlayers),
+          ...mockTmntFullData.divEntries.filter(
+            (entry) => entry.div_id !== divId1,
+          ),
+        ];
+        const { user, populatedRows } = setup({
+          divId: divId1,
+          tmntData: { ...mockTmntFullData, divEntries },
         });
+        const initialCashers = populatedRows.length;
+        expect(initialCashers).toBeGreaterThanOrEqual(2); // mock data precondition
 
         await enterCashers(user, "5");
 
         expect(screen.getByTestId("dangerCashers")).toHaveTextContent(
           cashersErrMsg(1),
         );
+        expect(
+          screen.getByText(removeMsg(initialCashers, 1)),
+        ).toBeInTheDocument();
       },
     );
   });

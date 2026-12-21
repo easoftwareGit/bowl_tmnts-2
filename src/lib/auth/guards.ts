@@ -42,6 +42,30 @@ export async function requireDirector(): Promise<NextResponse | null> {
   return null;
 }
 
+/** Result of getDirector(): the director's id and role, or the error to return. */
+export type DirectorAuth =
+  | { ok: true; userId: string; role: string }
+  | { ok: false; response: NextResponse };
+
+/**
+ * Like requireDirector, but also returns the logged-in user's id and role,
+ * for routes that must check who owns the data:
+ *   const director = await getDirector();
+ *   if (!director.ok) return director.response;
+ *   // director.userId, director.role
+ *
+ * @returns {Promise<DirectorAuth>} - user id and role, or error response to return
+ */
+export async function getDirector(): Promise<DirectorAuth> {
+  const session = await auth();
+
+  if (!session?.user?.id) return { ok: false, response: notLoggedIn() };
+  if (!hasPrivateRole(session.user.role)) {
+    return { ok: false, response: notAuthorized() };
+  }
+  return { ok: true, userId: session.user.id, role: session.user.role as string };
+}
+
 /**
  * Checks that the request comes from the logged-in user whose id is in the URL.
  *
