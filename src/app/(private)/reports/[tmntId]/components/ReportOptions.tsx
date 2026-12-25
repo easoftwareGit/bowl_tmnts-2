@@ -10,7 +10,7 @@ type reportOption = {
   label: string;
 };
 
-const reports: reportOption[] = [    
+const reports: reportOption[] = [
   // { id: "bracketSummary", label: "Bracket Summary" },
   // { id: "laneAssignments", label: "Lane Assignments" },
   { id: "recapsPerPair", label: "Recaps - per Pair" },
@@ -18,6 +18,7 @@ const reports: reportOption[] = [
   { id: "scoreGrid", label: "Scores Grid" },
   { id: "balanceSheet", label: "Balance Sheet" },
   { id: "dirExpenses", label: "Director Expenses" },
+  { id: "playerPayout", label: "Player Payout" },
   // { id: "standings", label: "Standings" },
 ];
 
@@ -34,8 +35,8 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
   onClose,
   stage,
 }) => {
-    
-  const [selectedReportId, setSelectedReportId] = useState(reports[0].id);  
+
+  const [selectedReportId, setSelectedReportId] = useState(reports[0].id);
 
   const router = useRouter();
 
@@ -47,28 +48,29 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
     const handleClickOutside = (event: MouseEvent): void => {
       if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
         onClose();
-      }       
-    } 
+      }
+    }
 
     if (show) {
       document.addEventListener("mousedown", handleClickOutside);
-    } 
+    }
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [show, onClose]);
-    
-  const isReportEnabled = (reportId: string): boolean => {    
+
+  const isReportEnabled = (reportId: string): boolean => {
     switch (reportId) {
       case "recapsPerPair":
       case "recapsPerTeam":
       case "balanceSheet":
       case "dirExpenses":
+      case "playerPayout":
         return stage === SquadStage.ENTRIES || stage === SquadStage.SCORES;
-      
+
       case "scoreGrid":
-        return stage === SquadStage.SCORES;        
+        return stage === SquadStage.SCORES;
 
       default:
         return false;
@@ -78,7 +80,7 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
   const numReportsEnabled = (): number => {
     return reports.filter((report) => isReportEnabled(report.id)).length;
   };
-  
+
   const handlePrint = (): void => {
     if (!isReportEnabled(selectedReportId)) {
       return;
@@ -112,7 +114,7 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
             <select
               className="form-select"
               value={selectedReportId}
-              onChange={(e) => setSelectedReportId(e.target.value)}              
+              onChange={(e) => setSelectedReportId(e.target.value)}
             >
               {reports.map((report) => (
                 <option
@@ -123,27 +125,27 @@ const ReportOptions: React.FC<ReportOptionsProps> = ({
                   {report.label}
                 </option>
               ))}
-            </select>            
+            </select>
           </div>
           <div
-            title={ 
+            title={
               reportsEnabled
                 ? undefined
-                : "No reports enabled yet. Edit players, then Valiadte & Save."
+                : "No reports enabled yet. Edit players, then Validate & Save."
             }
           >
             <button
               type="button"
               className="btn btn-info w-100"
               onClick={handlePrint}
-              disabled={!reportsEnabled}            
+              disabled={!reportsEnabled}
             >
               Generate
             </button>
           </div>
         </div>
       )}
-    </div>    
+    </div>
   );
 }
 

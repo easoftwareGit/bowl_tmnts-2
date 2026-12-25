@@ -20,6 +20,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
   brktId1,
   brktId2,
   brktId3,
@@ -162,6 +163,31 @@ const makeTmnt = (newMoneys: tmntMoneyType[]): tmntFullType => {
   return data;
 };
 
+/**
+ * The mock data, with the entry fees for the Series pot. mockTmntFullData has
+ * out flows for this pot (25 + 5), but no in flow, so without the entry fees
+ * the in and out flows do not have the same total.
+ */
+const makeTmntWithSeriesEntries = (): tmntFullType => {
+  const isSeriesInFlow = (m: tmntMoneyType) =>
+    m.pot_id === potId5 && m.flow === MoneyFlow.IN;
+  return makeTmnt([
+    ...moneys.filter((m) => !isSeriesInFlow(m)),
+    makeMoney(99, {
+      category: MoneyCategory.ENTRIES,
+      flow: MoneyFlow.IN,
+      amount: 30, // 6 entries * 5
+      pot_id: potId5,
+    }),
+  ]);
+};
+
+/**
+ * The saved prize funds without the Series pot's, so that pot's amounts come
+ * from its moneys. Its expenses can't be worked out without its entry fees.
+ */
+const potPfsNoSeries = mockPotPfs.filter((pf) => pf.pot_id !== potId5);
+
 /** saved prize funds for one pot, one per amount */
 const makePotPfs = (potId: string, amounts: (number | null)[]): potPfType[] =>
   amounts.map((amount, i) => ({
@@ -188,7 +214,7 @@ const makeElimPfs = (elimId: string, amounts: (number | null)[]): elimPfType[] =
  * more report rows per bracket: the in flow, the 3 out flows, the sub total
  * and the empty row.
  *
- * The moneys are added at the end (sort_order 51 and up), after the
+ * The moneys are added at the end (sort_order 53 and up), after the
  * eliminators, but the report must still list them with the other brackets.
  */
 const extraBrktDefs = [
@@ -208,7 +234,7 @@ const makeExtendedTmnt = (): tmntFullType => {
       start: def.start,
       games: 3,
     });
-    const base = 51 + k * 4;
+    const base = 53 + k * 4;
     data.moneys.push(
       makeMoney(base, { category: MoneyCategory.ENTRIES, flow: MoneyFlow.IN, amount: 325, brkt_id: def.id }),
       makeMoney(base + 1, { category: MoneyCategory.PRIZEFUND, flow: MoneyFlow.OUT, amount: 200, brkt_id: def.id }),
@@ -537,14 +563,14 @@ describe("BalanceSheetReport", () => {
     });
   });
 
-  // mockTmntFullData has 80 report rows. With 38 rows per page:
+  // mockTmntFullData has 84 report rows. With 38 rows per page:
   // page 1: in flows + out flows up to pot 2 (35 rows)
-  // page 2: "continued" + out flows from pot 3 to eliminator 2 (37 rows)
-  // page 3: "continued" + eliminators 3 and 4, and the out flows total (10 rows)
+  // page 2: "continued" + out flows from pot 3 to eliminator 1 (37 rows)
+  // page 3: "continued" + eliminators 2 to 4, and the out flows total (14 rows)
   describe("paging with mockTmntFullData", () => {
     it("splits the report into 3 pages", () => {
       renderReport();
-      expect(getPages().map(reportRowCount)).toEqual([35, 37, 10]);
+      expect(getPages().map(reportRowCount)).toEqual([35, 37, 14]);
     });
 
     it("starts pages 2 and 3 with an 'Out Flows - continued' header", () => {
@@ -573,14 +599,14 @@ describe("BalanceSheetReport", () => {
     });
   });
 
-  // the extended data has 104 report rows. With 38 rows per page:
+  // the extended data has 108 report rows. With 38 rows per page:
   // page 1: in flows + out flows up to pot 1 (35 rows)
-  // page 2: "continued" + pot 2 to the first extra bracket (38 rows, full)
-  // page 3: "continued" + the other extra brackets and the eliminators (33 rows)
+  // page 2: "continued" + pot 2 to bracket 4 (37 rows)
+  // page 3: "continued" + the extra brackets and the eliminators (38 rows, full)
   describe("paging with 4 extra brackets", () => {
     it("fills a page to exactly 38 rows, and never more", () => {
       renderReport(extendedTmnt);
-      expect(getPages().map(reportRowCount)).toEqual([35, maxRowsPerPage, 33]);
+      expect(getPages().map(reportRowCount)).toEqual([35, 37, maxRowsPerPage]);
     });
 
     it("lists the extra bracket entries at the end of the in flows", () => {
@@ -610,7 +636,7 @@ describe("BalanceSheetReport", () => {
     });
 
     it("ends with the out flows total, including the extra brackets", () => {
-      renderReport(extendedTmnt);
+      renderReport(extendedTmnt, potPfsNoSeries);
       const rows = getPageRows(getPages()[2]);
       expectTotalRow(rows[rows.length - 2], totalOutFlows + 4 * 325);
       expectEmptyRow(rows[rows.length - 1]);
@@ -769,15 +795,25 @@ describe("BalanceSheetReport", () => {
       expectEmptyRow(rows[36]);
     });
 
+    it("shows the Series pot after the other pots and before the brackets", () => {
+      renderReport(mockTmntFullData, potPfsNoSeries);
+      const rows = getPageRows(getPages()[1]);
+
+      expectFlowRow(rows[11], "Prize Fund", potSource(potId5), 25);
+      expectFlowRow(rows[12], "Expenses", potSource(potId5), 5);
+      expectSubTotalRow(rows[13], 30);
+      expectEmptyRow(rows[14]);
+    });
+
     it("shows each bracket as its own sub group, with refunds in the sub total", () => {
       renderReport();
       const rows = getPageRows(getPages()[1]);
 
-      expectFlowRow(rows[11], "Prize Fund", brktSource(brktId1), 280);
-      expectFlowRow(rows[12], "Expenses", brktSource(brktId1), 45);
-      expectFlowRow(rows[13], "Refunds", brktSource(brktId1), 5);
-      expectSubTotalRow(rows[14], 330);
-      expectEmptyRow(rows[15]);
+      expectFlowRow(rows[15], "Prize Fund", brktSource(brktId1), 280);
+      expectFlowRow(rows[16], "Expenses", brktSource(brktId1), 45);
+      expectFlowRow(rows[17], "Refunds", brktSource(brktId1), 5);
+      expectSubTotalRow(rows[18], 330);
+      expectEmptyRow(rows[19]);
     });
 
     it("draws a thin bottom border only under the last row of each sub group", () => {
@@ -790,16 +826,16 @@ describe("BalanceSheetReport", () => {
     });
 
     it("ends with the last eliminator, the out flows total and an empty row", () => {
-      renderReport();
+      renderReport(mockTmntFullData, potPfsNoSeries);
       const rows = getPageRows(getPages()[2]);
 
-      expectFlowRow(rows[7], "Prize Fund", elimSource(elimId4), 35);
-      expectFlowRow(rows[8], "Expenses", elimSource(elimId4), 5);
-      expectSubTotalRow(rows[9], 40);
-      expect(totalOutFlows).toBe(3182);
-      expectTotalRow(rows[10], totalOutFlows);
-      expectEmptyRow(rows[11]);
-      expect(rows).toHaveLength(12);
+      expectFlowRow(rows[11], "Prize Fund", elimSource(elimId4), 35);
+      expectFlowRow(rows[12], "Expenses", elimSource(elimId4), 5);
+      expectSubTotalRow(rows[13], 40);
+      expect(totalOutFlows).toBe(3212);
+      expectTotalRow(rows[14], totalOutFlows);
+      expectEmptyRow(rows[15]);
+      expect(rows).toHaveLength(16);
     });
 
     it("lists divisions, pots, brackets and eliminators in that order, whatever the money sort order", () => {
@@ -844,7 +880,7 @@ describe("BalanceSheetReport", () => {
           .map((cells) => cells[1]);
 
       expect(prizeFundOrder("Pot:")).toEqual(
-        [potId4, potId3, potId2, potId1].map(potSource),
+        [potId5, potId4, potId3, potId2, potId1].map(potSource),
       );
       expect(prizeFundOrder("Eliminator:")).toEqual(
         [elimId4, elimId3, elimId2, elimId1].map(elimSource),
@@ -903,6 +939,15 @@ describe("BalanceSheetReport", () => {
       expect(outFlowsFor(potSource(potId2))).toEqual([
         ["Prize Fund", potSource(potId2), fmt(42)],
         ["Expenses", potSource(potId2), fmt(18)],
+      ]);
+    });
+
+    it("does not multiply a Series pot's saved prizes by the number of games", () => {
+      renderReport(makeTmntWithSeriesEntries(), makePotPfs(potId5, [12, 6]));
+      // 12 + 6 = 18; 30 - 18 = 12
+      expect(outFlowsFor(potSource(potId5))).toEqual([
+        ["Prize Fund", potSource(potId5), fmt(18)],
+        ["Expenses", potSource(potId5), fmt(12)],
       ]);
     });
 
@@ -1015,13 +1060,20 @@ describe("BalanceSheetReport", () => {
   describe("totals with saved prize funds", () => {
     it("keeps the out flows total equal to the in flows total", () => {
       // saved prizes only move money between Prize Fund and Expenses
+      const data = makeTmntWithSeriesEntries();
+      const inFlowsTotal = sumOf(data.moneys.filter((m) => m.flow === MoneyFlow.IN));
+      expect(inFlowsTotal).toBe(totalOutFlows); // mock data precondition
+
       renderReport(
-        mockTmntFullData,
-        [...makePotPfs(potId1, [8, 4]), ...makePotPfs(potId2, [42])],
+        data,
+        [
+          ...makePotPfs(potId1, [8, 4]),
+          ...makePotPfs(potId2, [42]),
+          ...makePotPfs(potId5, [18]),
+        ],
         makeElimPfs(elimId1, [27.5]),
       );
-      expect(totalInFlows).toBe(totalOutFlows); // mock data precondition
-      expect(getOutFlowsTotal()).toBe(fmt(totalInFlows));
+      expect(getOutFlowsTotal()).toBe(fmt(inFlowsTotal));
     });
 
     it("shows negative expenses when the saved prizes are more than the fees", () => {

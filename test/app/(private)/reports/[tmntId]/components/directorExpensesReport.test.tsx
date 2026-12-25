@@ -21,6 +21,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
   brktId1,
   brktId2,
   brktId3,
@@ -109,7 +110,31 @@ jest.mock("@react-pdf/renderer", () => {
  * Test data *
  *************/
 
-const { divs, pots, brkts, elims, moneys } = mockTmntFullData;
+/**
+ * The mock data, with the Series pot's moneys corrected. In mockTmntFullData
+ * the pot has no entry fees, and its moneys are in the wrong division. A pot's
+ * expenses are its entry fees less its prizes, so the entry fees are needed.
+ */
+const withSeriesPotMoneys = (): tmntFullType => {
+  const data = cloneDeep(mockTmntFullData);
+  const pot1Entries = data.moneys.find(
+    (m) => m.pot_id === potId1 && m.flow === MoneyFlow.IN,
+  )!;
+  data.moneys = data.moneys
+    .filter((m) => !(m.pot_id === potId5 && m.flow === MoneyFlow.IN))
+    .map((m) => (m.pot_id === potId5 ? { ...m, div_id: divId1 } : m));
+  data.moneys.push({
+    ...pot1Entries,
+    id: "mon_00000000000000000000000000000099",
+    pot_id: potId5,
+    amount: 30, // 6 entries * 5
+    sort_order: 99,
+  });
+  return data;
+};
+
+const tmntData = withSeriesPotMoneys();
+const { divs, pots, brkts, elims, moneys } = tmntData;
 
 const expensesTitle = "Expenses excluding Lineage and Other";
 
@@ -140,6 +165,7 @@ const mockExpenses: [string, number][] = [
   [potSource(potId2), 5],
   [potSource(potId3), 33],
   [potSource(potId4), 5],
+  [potSource(potId5), 5],
   [brktSource(brktId1), 45],
   [brktSource(brktId2), 45],
   [brktSource(brktId3), 40],
@@ -149,7 +175,7 @@ const mockExpenses: [string, number][] = [
   [elimSource(elimId3), 5],
   [elimSource(elimId4), 5],
 ];
-const mockExpensesTotal = 353;
+const mockExpensesTotal = 358;
 
 const makeMoney = (
   num: number,
@@ -165,7 +191,7 @@ const makeMoney = (
 } as tmntMoneyType);
 
 const makeTmnt = (newMoneys: tmntMoneyType[]): tmntFullType => {
-  const data = cloneDeep(mockTmntFullData);
+  const data = cloneDeep(tmntData);
   data.moneys = newMoneys;
   return data;
 };
@@ -192,7 +218,7 @@ const manyExpenses = (count: number): tmntFullType =>
  ***********/
 
 const renderReport = (
-  data: tmntFullType = mockTmntFullData,
+  data: tmntFullType = tmntData,
   potPfs: potPfType[] = mockPotPfs,
   elimPfs: elimPfType[] = mockElimPfs,
 ) =>
@@ -291,7 +317,7 @@ describe("DirectorExpensesReport", () => {
       ["moneys is missing", makeTmnt(undefined as unknown as tmntMoneyType[])],
     ])("renders the No Data document when %s", (_, value) => {
       // render directly: renderReport's default parameter would turn
-      // undefined into mockTmntFullData
+      // undefined into tmntData
       render(
         <DirectorExpensesReport
           tmntFullData={value as unknown as tmntFullType}
@@ -353,7 +379,7 @@ describe("DirectorExpensesReport", () => {
       const onRender = jest.fn();
       render(
         <DirectorExpensesReport
-          tmntFullData={mockTmntFullData}
+          tmntFullData={tmntData}
           potPfs={mockPotPfs}
           elimPfs={mockElimPfs}
           onRender={onRender}
@@ -373,13 +399,13 @@ describe("DirectorExpensesReport", () => {
 
     it("does not change the tournament data or the prize funds", () => {
       // they are redux state, which must not be modified
-      const data = cloneDeep(mockTmntFullData);
+      const data = cloneDeep(tmntData);
       const potPfs = cloneDeep(mockPotPfs);
       const elimPfs = cloneDeep(mockElimPfs);
 
       renderReport(data, potPfs, elimPfs);
 
-      expect(data).toEqual(mockTmntFullData);
+      expect(data).toEqual(tmntData);
       expect(potPfs).toEqual(mockPotPfs);
       expect(elimPfs).toEqual(mockElimPfs);
     });
@@ -415,8 +441,8 @@ describe("DirectorExpensesReport", () => {
       mockExpenses.forEach(([descrip, amount], i) => {
         expectExpenseRow(rows[3 + i], descrip, amount);
       });
-      expectTotalRow(rows[17], mockExpensesTotal);
-      expect(rows).toHaveLength(18);
+      expectTotalRow(rows[18], mockExpensesTotal);
+      expect(rows).toHaveLength(19);
     });
 
     it("shows only expenses, not the other in flows and out flows", () => {
@@ -430,12 +456,12 @@ describe("DirectorExpensesReport", () => {
     it("draws a thin bottom border only under the last expense", () => {
       renderReport();
       const rows = getPageRows(getPages()[0]);
-      rows.slice(3, 16).forEach(expectNoBottomBorder);
-      expectThinBottomBorder(rows[16]);
+      rows.slice(3, 17).forEach(expectNoBottomBorder);
+      expectThinBottomBorder(rows[17]);
     });
 
     it("has the same order when the moneys are in a different order", () => {
-      const data = cloneDeep(mockTmntFullData);
+      const data = cloneDeep(tmntData);
       data.moneys.reverse();
       renderReport(data);
       expect(getExpenseTexts().map((cells) => cells[1])).toEqual(
@@ -444,7 +470,7 @@ describe("DirectorExpensesReport", () => {
     });
 
     it("shows a missing amount as 0 and leaves it out of the total", () => {
-      const data = cloneDeep(mockTmntFullData);
+      const data = cloneDeep(tmntData);
       data.moneys.find(
         (m) => m.brkt_id === brktId1 && m.category === MoneyCategory.EXPENSES,
       )!.amount = null as unknown as number;
@@ -477,12 +503,13 @@ describe("DirectorExpensesReport", () => {
         ["Expenses", divCalc(divId1, 9, 5), fmt(45)],
         ["Expenses", potSource(potId1), fmt(30)],
         ["Expenses", potSource(potId2), fmt(5)],
+        ["Expenses", potSource(potId5), fmt(5)],
         ["Expenses", brktSource(brktId1), fmt(45)],
         ["Expenses", brktSource(brktId2), fmt(45)],
         ["Expenses", elimSource(elimId1), fmt(5)],
         ["Expenses", elimSource(elimId2), fmt(5)],
       ]);
-      expect(getTotal()).toBe(fmt(180));
+      expect(getTotal()).toBe(fmt(185));
     });
   });
 
@@ -501,20 +528,30 @@ describe("DirectorExpensesReport", () => {
       expect(amountsFor(potSource(potId3))).toEqual([fmt(33)]);
     });
 
+    it("does not multiply a Series pot's saved prizes by the number of games", () => {
+      const potPfs = mockPotPfs.map((pf) =>
+        pf.pot_id === potId5 ? { ...pf, amount: 18 } : pf,
+      );
+      renderReport(tmntData, potPfs);
+      // 30 - 18 = 12
+      expect(amountsFor(potSource(potId5))).toEqual([fmt(12)]);
+      expect(getTotal()).toBe(fmt(mockExpensesTotal + 7));
+    });
+
     it("uses an eliminator's saved prizes, not its money record", () => {
       // 1st place 25 to 20, and 2nd place 10; 40 - 30 = 10
       const elimPfs = mockElimPfs.map((pf) =>
         pf.elim_id === elimId1 && pf.position === 1 ? { ...pf, amount: 20 } : pf,
       );
-      renderReport(mockTmntFullData, mockPotPfs, elimPfs);
+      renderReport(tmntData, mockPotPfs, elimPfs);
       expect(amountsFor(elimSource(elimId1))).toEqual([fmt(10)]);
       expect(getTotal()).toBe(fmt(mockExpensesTotal + 5));
     });
 
     it("uses the money records when no prize funds are saved", () => {
-      renderReport(mockTmntFullData, [], []);
+      renderReport(tmntData, [], []);
       expect(amountsFor(potSource(potId3))).toEqual([fmt(30)]);
-      expect(getTotal()).toBe(fmt(350));
+      expect(getTotal()).toBe(fmt(355));
     });
 
     it("shows a pot's missing expenses in the pot's usual place", () => {
@@ -538,7 +575,7 @@ describe("DirectorExpensesReport", () => {
     ])("shows the same expenses with %s", (_, potPfs, elimPfs) => {
       const { unmount } = render(
         <BalanceSheetReport
-          tmntFullData={mockTmntFullData}
+          tmntFullData={tmntData}
           potPfs={potPfs}
           elimPfs={elimPfs}
         />,
@@ -546,7 +583,7 @@ describe("DirectorExpensesReport", () => {
       const balanceSheetExpenses = getExpenseTexts();
       unmount();
 
-      renderReport(mockTmntFullData, potPfs, elimPfs);
+      renderReport(tmntData, potPfs, elimPfs);
 
       expect(balanceSheetExpenses).toHaveLength(mockExpenses.length);
       expect(getExpenseTexts()).toEqual(balanceSheetExpenses);

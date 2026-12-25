@@ -17497,13 +17497,13 @@ async function divPfUpserts() {
         update: {
           div_id: "div_99a3cae28786485bb7a036935f0f6a0a",
           position: 4,
-          amount: 250,
+          amount: 240,
         },
         create: {
           id: "dpf_804d5496e32e4b94ba4affc8a4996cc2",
           div_id: "div_99a3cae28786485bb7a036935f0f6a0a",
           position: 4,
-          amount: 250,
+          amount: 240,
         },
       });
       prizeFund = await prisma.div_PF.upsert({
@@ -17529,13 +17529,13 @@ async function divPfUpserts() {
         update: {
           div_id: "div_99a3cae28786485bb7a036935f0f6a0a",
           position: 6,
-          amount: 190,
+          amount: 170,
         },
         create: {
           id: "dpf_806d5496e32e4b94ba4affc8a4996cc2",
           div_id: "div_99a3cae28786485bb7a036935f0f6a0a",
           position: 6,
-          amount: 160,
+          amount: 170,
         },
       });
       prizeFund = await prisma.div_PF.upsert({

@@ -1,3 +1,5 @@
+// test/app/(private)/reports/[tmntId]/components/balanceSheetTools.test.tsx
+// tests for src/app/(private)/reports/[tmntId]/components/BalanceSheetTools.tsx
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
@@ -45,6 +47,7 @@ import {
   moneyId2,
   moneyId3,
   moneyId4,
+  moneyId7,
   moneyId8,
   moneyId12,
   moneyId16,
@@ -56,17 +59,18 @@ import {
   moneyId24,
   moneyId27,
   moneyId28,
-  moneyId31,
-  moneyId32,
   moneyId33,
   moneyId34,
-  moneyId43,
-  moneyId44,
+  moneyId35,
+  moneyId36,
   moneyId45,
+  moneyId46,
+  moneyId47,
   potId1,
   potId2,
   potId3,
   potId4,
+  potId5,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // react-pdf does not render in jsdom, so show its components as html:
@@ -177,6 +181,25 @@ const withMoneys = (
   return tmntFullData;
 };
 
+/**
+ * creates a copy of the mock data, with the entry fees for the Series pot.
+ * The mock data has out flows for this pot (25 + 5), but no in flow, so
+ * without the entry fees the in and out flows do not have the same total.
+ */
+const withSeriesPotEntries = (): tmntFullType => {
+  const tmntFullData = withMoneys(
+    (money) => !(money.pot_id === potId5 && money.flow === "IN"),
+  );
+  tmntFullData.moneys.push({
+    ...moneyWithId(moneyId7),
+    id: "mon_0123e6fcaa8343d0b18b56a71e8c16ff",
+    div_id: divId1,
+    pot_id: potId5,
+    amount: 30, // 6 entries * 5
+  });
+  return tmntFullData;
+};
+
 const createGroup = (
   groupId: string,
   mainGroup: string,
@@ -240,8 +263,8 @@ describe("BalanceSheetTools", () => {
   describe("isSameSubGroup", () => {
     it.each([
       ["pot", moneyId23, moneyId24],
-      ["bracket", moneyId31, moneyId32],
-      ["eliminator", moneyId43, moneyId44],
+      ["bracket", moneyId33, moneyId34],
+      ["eliminator", moneyId45, moneyId46],
       ["division", moneyId16, moneyId17],
     ])("should return true for the same %s", (_, idA, idB) => {
       expect(isSameSubGroup(moneyWithId(idA), moneyWithId(idB))).toBe(true);
@@ -249,11 +272,11 @@ describe("BalanceSheetTools", () => {
 
     it.each([
       ["two pots", moneyId23, moneyId27],
-      ["two brackets", moneyId31, moneyId34],
-      ["two eliminators", moneyId43, moneyId45],
+      ["two brackets", moneyId33, moneyId36],
+      ["two eliminators", moneyId45, moneyId47],
       ["a division and a pot", moneyId22, moneyId23],
-      ["a pot and a bracket", moneyId28, moneyId31],
-      ["a bracket and an eliminator", moneyId33, moneyId43],
+      ["a pot and a bracket", moneyId28, moneyId33],
+      ["a bracket and an eliminator", moneyId35, moneyId45],
     ])("should return false for %s", (_, idA, idB) => {
       expect(isSameSubGroup(moneyWithId(idA), moneyWithId(idB))).toBe(false);
     });
@@ -305,14 +328,14 @@ describe("BalanceSheetTools", () => {
     describe("out flows", () => {
       it("should return only out flows", () => {
         const { outFlows } = getFlows();
-        expect(outFlows).toHaveLength(35);
+        expect(outFlows).toHaveLength(37);
         expect(outFlows.every((money) => money.flow === "OUT")).toBe(true);
       });
 
       it("should have the same total as the in flows", () => {
-        const { inFlows, outFlows } = getFlows();
-        expect(sumAmounts(inFlows)).toBe(3182);
-        expect(sumAmounts(outFlows)).toBe(3182);
+        const { inFlows, outFlows } = getFlows(withSeriesPotEntries());
+        expect(sumAmounts(inFlows)).toBe(3212);
+        expect(sumAmounts(outFlows)).toBe(3212);
       });
 
       it("should be in order: divisions, pots, brackets, eliminators", () => {
@@ -326,7 +349,7 @@ describe("BalanceSheetTools", () => {
 
         expect([...new Set(subGroups)]).toEqual([
           "division",
-          potId1, potId2, potId3, potId4,
+          potId1, potId2, potId3, potId4, potId5,
           brktId1, brktId2, brktId3, brktId4,
           elimId1, elimId2, elimId3, elimId4,
         ]);
@@ -341,7 +364,7 @@ describe("BalanceSheetTools", () => {
         const potIds = outFlows.flatMap((money) => money.pot_id ?? []);
         const elimIds = outFlows.flatMap((money) => money.elim_id ?? []);
 
-        expect([...new Set(potIds)]).toEqual([potId4, potId1, potId2, potId3]);
+        expect([...new Set(potIds)]).toEqual([potId4, potId1, potId2, potId3, potId5]);
         expect([...new Set(elimIds)]).toEqual([elimId4, elimId1, elimId2, elimId3]);
       });
 
@@ -392,6 +415,18 @@ describe("BalanceSheetTools", () => {
         ]);
       });
 
+      it("should use the saved prize of a Series pot, for one series", () => {
+        // 1st place 25 to 20; 30 entry fees - 20 = 10
+        const potPfs = mockPotPfs.map((pf) =>
+          pf.pot_id === potId5 ? { ...pf, amount: 20 } : pf,
+        );
+        const { outFlows } = getFlows(withSeriesPotEntries(), potPfs);
+        expect(getAmounts(outFlows, "pot_id", potId5)).toEqual([
+          { category: "PRIZEFUND", amount: 20 },
+          { category: "EXPENSES", amount: 10 },
+        ]);
+      });
+
       it("should use the money records when no prizes are saved for a pot", () => {
         const potPfs = mockPotPfs.filter((pf) => pf.pot_id !== potId3);
         const { outFlows } = getFlows(mockTmntFullData, potPfs);
@@ -430,7 +465,8 @@ describe("BalanceSheetTools", () => {
       });
 
       it("should add rows when the pot has no out flow money records", () => {
-        const tmntFullData = withMoneys(
+        const tmntFullData = withSeriesPotEntries();
+        tmntFullData.moneys = tmntFullData.moneys.filter(
           (money) => !(money.pot_id === potId3 && money.flow === "OUT"),
         );
 
@@ -469,7 +505,7 @@ describe("BalanceSheetTools", () => {
       });
 
       it("should keep the money of a pot that is not in the tournament", () => {
-        const tmntFullData = cloneDeep(mockTmntFullData);
+        const tmntFullData = withSeriesPotEntries();
         tmntFullData.pots = tmntFullData.pots.filter((pot) => pot.id !== potId3);
 
         const { inFlows, outFlows } = getFlows(tmntFullData);
@@ -561,12 +597,12 @@ describe("BalanceSheetTools", () => {
       ["other", moneyId17, "Other", `${div1Name}: 9 * ${formatMoney(2)}`, 18],
       ["division expenses", moneyId18, "Expenses", `${div1Name}: 9 * ${formatMoney(5)}`, 45],
       ["pot expenses", moneyId24, "Expenses", potText(potId1), 30],
-      ["bracket expenses", moneyId32, "Expenses", brktText(brktId1), 45],
-      ["eliminator expenses", moneyId44, "Expenses", elimText(elimId1), 5],
+      ["bracket expenses", moneyId34, "Expenses", brktText(brktId1), 45],
+      ["eliminator expenses", moneyId46, "Expenses", elimText(elimId1), 5],
       ["pot prize fund", moneyId23, "Prize Fund", potText(potId1), 90],
-      ["bracket prize fund", moneyId31, "Prize Fund", brktText(brktId1), 280],
-      ["eliminator prize fund", moneyId43, "Prize Fund", elimText(elimId1), 35],
-      ["bracket refunds", moneyId33, "Refunds", brktText(brktId1), 5],
+      ["bracket prize fund", moneyId33, "Prize Fund", brktText(brktId1), 280],
+      ["eliminator prize fund", moneyId45, "Prize Fund", elimText(elimId1), 35],
+      ["bracket refunds", moneyId35, "Refunds", brktText(brktId1), 5],
     ])("should show %s", (_, moneyId, category, descrip, amount) => {
       renderFlowRow(moneyWithId(moneyId));
       expectFlowRow(category, descrip, amount);
@@ -592,8 +628,8 @@ describe("BalanceSheetTools", () => {
 
     it.each([
       ["pot", moneyId24, 30],
-      ["bracket", moneyId32, 45],
-      ["eliminator", moneyId44, 5],
+      ["bracket", moneyId34, 45],
+      ["eliminator", moneyId46, 5],
     ])("should show no description when the %s is not found", (_, moneyId, amount) => {
       const tmntFullData = { ...mockTmntFullData, pots: [], brkts: [], elims: [] };
       renderFlowRow(moneyWithId(moneyId), tmntFullData);

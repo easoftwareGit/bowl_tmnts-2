@@ -32,7 +32,7 @@ import type {
   elimPfType,
   oneBrktType,    
 } from "@/lib/types/types";
-import { ptGame, ptLastGame } from "@/lib/validation/constants";
+import { ptGame, ptLastGame, ptSeries } from "@/lib/validation/constants";
 import { MoneyCategory, MoneyFlow, SquadStage } from "@prisma/client";
 
 export const brktEntryId1 = "ben_0123111c721147f7a2bf2702056947ca";
@@ -269,6 +269,8 @@ export const moneyId47 = "mon_0123e6fcaa8343d0b18b56a71e8c1638";
 export const moneyId48 = "mon_0123e6fcaa8343d0b18b56a71e8c1639";
 export const moneyId49 = "mon_0123e6fcaa8343d0b18b56a71e8c163a";
 export const moneyId50 = "mon_0123e6fcaa8343d0b18b56a71e8c163b";
+export const moneyId51 = "mon_0123e6fcaa8343d0b18b56a71e8c163c";
+export const moneyId52 = "mon_0123e6fcaa8343d0b18b56a71e8c163d";
 
 export const oneBrktId1 = "obk_01238f787de942a1a92aaa2df3e7c18a";
 export const oneBrktId2 = "obk_01238f787de942a1a92aaa2df3e7c18b";
@@ -327,6 +329,12 @@ export const penId21 = "pen_0123111c721147f7a2bf2702056947de";
 export const penId22 = "pen_0123111c721147f7a2bf2702056947df";
 export const penId23 = "pen_0123111c721147f7a2bf2702056947e0";
 export const penId24 = "pen_0123111c721147f7a2bf2702056947e1";
+export const penId25 = "pen_0123111c721147f7a2bf2702056947e2";
+export const penId26 = "pen_0123111c721147f7a2bf2702056947e3";
+export const penId27 = "pen_0123111c721147f7a2bf2702056947e4";
+export const penId28 = "pen_0123111c721147f7a2bf2702056947e5";
+export const penId29 = "pen_0123111c721147f7a2bf2702056947e6";
+export const penId30 = "pen_0123111c721147f7a2bf2702056947e7";
 
 export const playerId1 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5aa";
 export const playerId2 = "ply_0123e9e6b6e4c5b9f6b7d9e7f9b6c5bb";
@@ -349,12 +357,14 @@ export const potId1 = "pot_01238f787de942a1a92aaa2df3e7c18a";
 export const potId2 = "pot_01238f787de942a1a92aaa2df3e7c18b";
 export const potId3 = "pot_01238f787de942a1a92aaa2df3e7c18c";
 export const potId4 = "pot_01238f787de942a1a92aaa2df3e7c18d";
+export const potId5 = "pot_01238f787de942a1a92aaa2df3e7c18e";
 export const potPfId1 = "ppf_0123cae28786485bb7a036935f0f6a0a";
 export const potPfId2 = "ppf_0123cae28786485bb7a036935f0f6a0b";
 export const potPfId3 = "ppf_0123cae28786485bb7a036935f0f6a0c";
 export const potPfId4 = "ppf_0123cae28786485bb7a036935f0f6a0d";
 export const potPfId5 = "ppf_0123cae28786485bb7a036935f0f6a0e";
 export const potPfId6 = "ppf_0123cae28786485bb7a036935f0f6a0f";
+export const potPfId7 = "ppf_0123cae28786485bb7a036935f0f6a10";
 
 export const squadId1 = "sqd_012366e1174642c7a1bcec47a50f275a";
 export const squadId2 = "sqd_012366e1174642c7a1bcec47a50f275b";
@@ -3228,12 +3238,12 @@ export const mockTmntFullData: tmntFullType = {
       id: moneyId31,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,
+      div_id: divId2,
       category: "PRIZEFUND",
       flow: "OUT",
-      amount: 280,
-      pot_id: null,
-      brkt_id: brktId1,
+      amount: 25,
+      pot_id: potId5,
+      brkt_id: null,
       elim_id: null,
       sort_order: 31,
     },
@@ -3241,12 +3251,12 @@ export const mockTmntFullData: tmntFullType = {
       id: moneyId32,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,
+      div_id: divId2,
       category: "EXPENSES",
       flow: "OUT",
-      amount: 45,
-      pot_id: null,
-      brkt_id: brktId1,
+      amount: 5,
+      pot_id: potId5,
+      brkt_id: null,
       elim_id: null,
       sort_order: 32,
     },
@@ -3255,9 +3265,9 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      category: "REFUNDS",
+      category: "PRIZEFUND",
       flow: "OUT",
-      amount: 5,
+      amount: 280,
       pot_id: null,
       brkt_id: brktId1,
       elim_id: null,
@@ -3268,11 +3278,11 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      category: "PRIZEFUND",
+      category: "EXPENSES",
       flow: "OUT",
-      amount: 280,
+      amount: 45,
       pot_id: null,
-      brkt_id: brktId2,
+      brkt_id: brktId1,
       elim_id: null,
       sort_order: 34,
     },
@@ -3281,11 +3291,11 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      category: "EXPENSES",
+      category: "REFUNDS",
       flow: "OUT",
-      amount: 45,
+      amount: 5,
       pot_id: null,
-      brkt_id: brktId2,
+      brkt_id: brktId1,
       elim_id: null,
       sort_order: 35,
     },
@@ -3294,9 +3304,9 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId1,
-      category: "REFUNDS",
+      category: "PRIZEFUND",
       flow: "OUT",
-      amount: 5,
+      amount: 280,
       pot_id: null,
       brkt_id: brktId2,
       elim_id: null,
@@ -3306,12 +3316,12 @@ export const mockTmntFullData: tmntFullType = {
       id: moneyId37,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId2,
-      category: "PRIZEFUND",
+      div_id: divId1,
+      category: "EXPENSES",
       flow: "OUT",
-      amount: 280,
+      amount: 45,
       pot_id: null,
-      brkt_id: brktId3,
+      brkt_id: brktId2,
       elim_id: null,
       sort_order: 37,
     },
@@ -3319,12 +3329,12 @@ export const mockTmntFullData: tmntFullType = {
       id: moneyId38,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId2,
-      category: "EXPENSES",
+      div_id: divId1,
+      category: "REFUNDS",
       flow: "OUT",
-      amount: 40,
+      amount: 5,
       pot_id: null,
-      brkt_id: brktId3,
+      brkt_id: brktId2,
       elim_id: null,
       sort_order: 38,
     },
@@ -3333,9 +3343,9 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId2,
-      category: "REFUNDS",
+      category: "PRIZEFUND",
       flow: "OUT",
-      amount: 0,
+      amount: 280,
       pot_id: null,
       brkt_id: brktId3,
       elim_id: null,
@@ -3346,11 +3356,11 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId2,
-      category: "PRIZEFUND",
+      category: "EXPENSES",
       flow: "OUT",
-      amount: 280,
+      amount: 40,
       pot_id: null,
-      brkt_id: brktId4,
+      brkt_id: brktId3,
       elim_id: null,
       sort_order: 40,
     },
@@ -3359,11 +3369,11 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId2,
-      category: "EXPENSES",
+      category: "REFUNDS",
       flow: "OUT",
-      amount: 40,
+      amount: 0,
       pot_id: null,
-      brkt_id: brktId4,
+      brkt_id: brktId3,
       elim_id: null,
       sort_order: 41,
     },
@@ -3372,9 +3382,9 @@ export const mockTmntFullData: tmntFullType = {
       event_id: eventId1,
       squad_id: squadId1,
       div_id: divId2,
-      category: "REFUNDS",
+      category: "PRIZEFUND",
       flow: "OUT",
-      amount: 0,
+      amount: 280,
       pot_id: null,
       brkt_id: brktId4,
       elim_id: null,
@@ -3384,26 +3394,26 @@ export const mockTmntFullData: tmntFullType = {
       id: moneyId43,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,
-      category: "PRIZEFUND",
+      div_id: divId2,
+      category: "EXPENSES",
       flow: "OUT",
-      amount: 35,
+      amount: 40,
       pot_id: null,
-      brkt_id: null,
-      elim_id: elimId1,
+      brkt_id: brktId4,
+      elim_id: null,
       sort_order: 43,
     },
     {
       id: moneyId44,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId1,
-      category: "EXPENSES",
+      div_id: divId2,
+      category: "REFUNDS",
       flow: "OUT",
-      amount: 5,
+      amount: 0,
       pot_id: null,
-      brkt_id: null,
-      elim_id: elimId1,
+      brkt_id: brktId4,
+      elim_id: null,
       sort_order: 44,
     },
     {
@@ -3416,7 +3426,7 @@ export const mockTmntFullData: tmntFullType = {
       amount: 35,
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId2,
+      elim_id: elimId1,
       sort_order: 45,
     },
     {
@@ -3429,33 +3439,33 @@ export const mockTmntFullData: tmntFullType = {
       amount: 5,
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId2,
+      elim_id: elimId1,
       sort_order: 46,
     },
     {
       id: moneyId47,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId2,
+      div_id: divId1,
       category: "PRIZEFUND",
       flow: "OUT",
-      amount: 35,
+      amount: 35,      
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId3,
+      elim_id: elimId2,
       sort_order: 47,
     },
     {
       id: moneyId48,
       event_id: eventId1,
       squad_id: squadId1,
-      div_id: divId2,
+      div_id: divId1,
       category: "EXPENSES",
       flow: "OUT",
       amount: 5,
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId3,
+      elim_id: elimId2,
       sort_order: 48,
     },
     {
@@ -3468,7 +3478,7 @@ export const mockTmntFullData: tmntFullType = {
       amount: 35,
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId4,
+      elim_id: elimId3,
       sort_order: 49,
     },
     {
@@ -3481,8 +3491,34 @@ export const mockTmntFullData: tmntFullType = {
       amount: 5,
       pot_id: null,
       brkt_id: null,
-      elim_id: elimId4,
+      elim_id: elimId3,
       sort_order: 50,
+    },
+    {
+      id: moneyId51,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "PRIZEFUND",
+      flow: "OUT",
+      amount: 35,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId4,
+      sort_order: 51,
+    },
+    {
+      id: moneyId52,
+      event_id: eventId1,
+      squad_id: squadId1,
+      div_id: divId2,
+      category: "EXPENSES",
+      flow: "OUT",
+      amount: 5,
+      pot_id: null,
+      brkt_id: null,
+      elim_id: elimId4,
+      sort_order: 52,
     },
   ],
   oneBrkts: [
@@ -3965,6 +4001,49 @@ export const mockTmntFullData: tmntFullType = {
       player_id: playerId6,
       fee: "10",
     },
+    // scratch series
+    {
+      ...blankPotEntry,
+      id: penId25,
+      pot_id: potId5,
+      player_id: playerId1,
+      fee: "5",
+    },
+    {
+      ...blankPotEntry,
+      id: penId26,
+      pot_id: potId5,
+      player_id: playerId2,
+      fee: "5",
+    },
+    {
+      ...blankPotEntry,
+      id: penId27,
+      pot_id: potId5,
+      player_id: playerId3,
+      fee: "5",
+    },
+    {
+      ...blankPotEntry,
+      id: penId28,
+      pot_id: potId5,
+      player_id: playerId4,
+      fee: "5",
+    },
+    {
+      ...blankPotEntry,
+      id: penId29,
+      pot_id: potId5,
+      player_id: playerId5,
+      fee: "5",
+    },
+    {
+      ...blankPotEntry,
+      id: penId30,
+      pot_id: potId5,
+      player_id: playerId6,
+      fee: "5",
+    },
   ],
   pots: [
     {
@@ -4002,6 +4081,15 @@ export const mockTmntFullData: tmntFullType = {
       sort_order: 4,
       fee: "10",
       pot_type: ptLastGame,
+    },
+    {
+      ...initPot,
+      id: potId5,
+      squad_id: squadId1,
+      div_id: divId1,
+      sort_order: 5,
+      fee: "5",
+      pot_type: ptSeries,
     },
   ],
   squads: [
@@ -4560,6 +4648,13 @@ export const mockPotPfs: potPfType[] = [
     position: 2,
     amount: 10,
   },
+  {
+    ...initPotPf,
+    id: potPfId7,
+    pot_id: potId5,
+    position: 1,
+    amount: 25,
+  }
 ];
 
 export const mockElimPfs: elimPfType[] = [

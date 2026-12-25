@@ -1,449 +1,357 @@
-// test/app/results/tmnts/pots/potGames.test.tsx
-// tests for src/app/results/tmnt/[tmntId]/pots/potGames.tsx
-import React from "react";
-import { render, screen, within } from "@testing-library/react";
-import "@testing-library/jest-dom";
-import { cloneDeep } from "lodash";
-import PotGames, { hasAmount } from "@/app/results/tmnt/[tmntId]/pots/potGames";
-import PlayerNameWithScore from "@/app/results/tmnt/[tmntId]/pots/playerNameWithScore";
-import { missingDataError } from "@/app/results/tmnt/[tmntId]/brackets/player/[playerId]/playerBrktData";
-import { potGameResults, potResultsRowType } from "@/lib/results/pots/potResults";
-import { divType, potPfType, potType, tmntFullType } from "@/lib/types/types";
-import { mockTmntFullData } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
+// test/lib/results/pots/potResults.test.ts
+// tests for src/lib/results/pots/potResults.ts
 
-// ---------------------------------------------------------------------------
-// mocks
-// ---------------------------------------------------------------------------
+import {
+  buildPotResultsRows,
+  noGameResults,
+  potGameResults,
+  potLastGameResults,
+  type potResultsRowType,
+} from "@/lib/results/pots/potResults";
+import {
+  tgrGameKey,
+  tgrHdcpKey,
+  type tmntGameResult,
+} from "@/lib/types/resultsTypes";
+import type { potEntryType, potType, tmntFullType } from "@/lib/types/types";
+import { maxGames } from "@/lib/validation/constants";
 
-// control the game results so the tests do not depend on scoring logic
-jest.mock("@/lib/results/pots/potResults", () => ({
-  potGameResults: jest.fn(),
-}));
+/*************
+ * Test data *
+ *************/
 
-// simple stand in for the player name + score cell (tested on its own)
-jest.mock("@/app/results/tmnt/[tmntId]/pots/playerNameWithScore", () => {
-  const { createElement } = jest.requireActual<typeof import("react")>("react");
-  return {
-    __esModule: true,
-    default: jest.fn((props: { row: { player_id: string } }) =>
-      createElement("span", { "data-testid": "player-name-with-score" }, props.row.player_id)
-    ),
-  };
+const numGames = 3;
+
+const hdcpDivId = "div_hdcp";
+const scratchDivId = "div_scratch";
+
+// valid pot ids: "pot_" and 32 hex characters
+const hdcpPotId = "pot_00000000000000000000000000000001";
+const scratchPotId = "pot_00000000000000000000000000000002";
+const missingPotId = "pot_00000000000000000000000000000099";
+
+const ply = { A: "ply_A", B: "ply_B", C: "ply_C", D: "ply_D" };
+
+/** a result with a score (or null) and a handicap for each game */
+const makeResult = (
+  player_id: string,
+  div_id: string,
+  scores: (number | null)[],
+  hdcp = 0,
+): tmntGameResult => {
+  const result: Record<string, unknown> = { player_id, div_id };
+  scores.forEach((score, i) => {
+    result[tgrGameKey(i + 1)] = score;
+    result[tgrHdcpKey(i + 1)] = score == null ? null : score + hdcp;
+  });
+  return result as unknown as tmntGameResult;
+};
+
+const makeEntry = (pot_id: string, player_id: string): potEntryType =>
+  ({ id: `pen_${pot_id}_${player_id}`, pot_id, player_id, fee: "20" }) as potEntryType;
+
+// A and B are in both divisions; C only in handicap; D only in scratch.
+// In the handicap division A, B and C have a handicap; in scratch, none.
+const tmntResults: tmntGameResult[] = [
+  makeResult(ply.A, hdcpDivId, [200, 210, 220], 20),
+  makeResult(ply.B, hdcpDivId, [190, 230, 180], 30),
+  makeResult(ply.C, hdcpDivId, [215, 205, 195], 10),
+  makeResult(ply.A, scratchDivId, [200, 210, 220], 0),
+  makeResult(ply.B, scratchDivId, [190, 230, 180], 0),
+  makeResult(ply.D, scratchDivId, [250, 150, 240], 0),
+];
+
+/** only the fields the functions read */
+const makeTmntFullData = (potEntries: potEntryType[]): tmntFullType =>
+  ({
+    pots: [
+      { id: hdcpPotId, div_id: hdcpDivId, pot_type: "Game", sort_order: 1 },
+      { id: scratchPotId, div_id: scratchDivId, pot_type: "Game", sort_order: 2 },
+    ] as potType[],
+    potEntries,
+  }) as unknown as tmntFullType;
+
+// A, B and C entered the handicap pot; A, B and D entered the scratch pot
+const potEntries = [
+  makeEntry(hdcpPotId, ply.A),
+  makeEntry(hdcpPotId, ply.B),
+  makeEntry(hdcpPotId, ply.C),
+  makeEntry(scratchPotId, ply.A),
+  makeEntry(scratchPotId, ply.B),
+  makeEntry(scratchPotId, ply.D),
+];
+
+let tmntFullData: tmntFullType;
+let potResultsRows: potResultsRowType[];
+
+/** "player_id:scoreWithHdcp" for each row, to compare order and contents */
+const summary = (rows: potResultsRowType[]) =>
+  rows.map(({ player_id, scoreWithHdcp }) => `${player_id}:${scoreWithHdcp}`);
+
+beforeEach(() => {
+  tmntFullData = makeTmntFullData(potEntries);
+  potResultsRows = buildPotResultsRows(tmntResults, numGames);
 });
 
-// render error messages in a known element
-jest.mock("@/app/results/tmnt/[tmntId]/brackets/player/[playerId]/playerBrktData", () => {
-  const { createElement } = jest.requireActual<typeof import("react")>("react");
-  return {
-    missingDataError: jest.fn((msg: string) =>
-      createElement("div", { "data-testid": "missing-data-error" }, msg)
-    ),
-  };
-});
+/************************
+ * buildPotResultsRows  *
+ ************************/
 
-const mockPotGameResults = potGameResults as jest.MockedFunction<typeof potGameResults>;
-const mockPlayerNameWithScore = PlayerNameWithScore as unknown as jest.Mock;
-const mockMissingDataError = missingDataError as jest.MockedFunction<typeof missingDataError>;
+describe("buildPotResultsRows", () => {
+  it("builds one row per result per game", () => {
+    expect(potResultsRows).toHaveLength(tmntResults.length * numGames);
+  });
 
-type gameResultsType = ReturnType<typeof potGameResults>;
+  it("fills each row from the result", () => {
+    const rows = buildPotResultsRows([tmntResults[0]], numGames);
 
-// ---------------------------------------------------------------------------
-// test data
-// ---------------------------------------------------------------------------
+    expect(rows).toEqual([
+      { player_id: ply.A, div_id: hdcpDivId, gameNum: 1, score: 200, hdcp: 20, scoreWithHdcp: 220, prizeMoney: null },
+      { player_id: ply.A, div_id: hdcpDivId, gameNum: 2, score: 210, hdcp: 20, scoreWithHdcp: 230, prizeMoney: null },
+      { player_id: ply.A, div_id: hdcpDivId, gameNum: 3, score: 220, hdcp: 20, scoreWithHdcp: 240, prizeMoney: null },
+    ]);
+  });
 
-describe("PotGames", () => {
-  let tmntFullData: tmntFullType;
-  let pot: potType;
-  let otherPot: potType;
-  let potDiv: divType;
-  let potPfs: potPfType[];
-  let potResultsRows: potResultsRowType[];
-  let gameResults: gameResultsType;
-  const numGames = 3;
+  it("keeps a row for each division a player is in", () => {
+    const aRows = potResultsRows.filter((row) => row.player_id === ply.A && row.gameNum === 1);
 
-  const makeRow = (
-    player_id: string,
-    score: number,
-    hdcp: number,
-    gameNum = 1
-  ): potResultsRowType =>
-    ({
-      player_id,
-      div_id: pot.div_id,
-      gameNum,
-      score,
-      hdcp,
-      scoreWithHdcp: score + hdcp,
-    } as potResultsRowType);
+    expect(aRows.map(({ div_id, scoreWithHdcp }) => `${div_id}:${scoreWithHdcp}`)).toEqual([
+      `${hdcpDivId}:220`,
+      `${scratchDivId}:200`,
+    ]);
+  });
 
-  const makePotPf = (
-    id: string,
-    pot_id: string,
-    amount: number | null
-  ): potPfType =>
-    ({ id, pot_id, amount } as potPfType);
-
-  // sets hdcp_per on the div used by the pot
-  const setPotDivHdcp = (hdcp_per: number) => {
-    tmntFullData.divs = tmntFullData.divs.map((d) =>
-      d.id === pot.div_id ? { ...d, hdcp_per } : d
+  it("sets hdcp to null when a score is missing", () => {
+    const rows = buildPotResultsRows(
+      [makeResult(ply.A, hdcpDivId, [200, null, 220], 20)],
+      numGames,
     );
-  };
 
-  const renderPotGames = (
-    overrides: Partial<React.ComponentProps<typeof PotGames>> = {}
-  ) =>
-    render(
-      <PotGames
-        pot_id={pot.id}
-        tmntFullData={tmntFullData}
-        potResultsRows={potResultsRows}
-        potPfs={potPfs}
-        numGames={numGames}
-        {...overrides}
-      />
-    );
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-
-    tmntFullData = cloneDeep(mockTmntFullData);
-    pot = tmntFullData.pots[0];
-    otherPot = tmntFullData.pots[1];
-    potDiv = tmntFullData.divs.find((d) => d.id === pot.div_id)!;
-
-    const p1 = tmntFullData.players[0].id;
-    const p2 = tmntFullData.players[1].id;
-
-    potResultsRows = [makeRow(p1, 200, 15), makeRow(p2, 190, 20)];
-
-    // deliberately out of order; includes a prize fund for another pot
-    potPfs = [
-      makePotPf("ppf_test_low", pot.id, 250),
-      makePotPf("ppf_test_high", pot.id, 1000),
-      makePotPf("ppf_test_other", otherPot.id, 777),
-      makePotPf("ppf_test_mid", pot.id, 500),
-    ];
-
-    gameResults = [
-      { gameNum: 1, rows: [makeRow(p1, 220, 15), makeRow(p2, 200, 20)] },
-      { gameNum: 2, rows: [makeRow(p2, 210, 20, 2)] },
-      { gameNum: 3, rows: [makeRow(p1, 230, 15, 3), makeRow(p2, 180, 20, 3)] },
-    ] as gameResultsType;
-
-    mockPotGameResults.mockReturnValue(gameResults);
+    expect(rows[1]).toMatchObject({ gameNum: 2, score: null, hdcp: null, scoreWithHdcp: null });
   });
 
-  // -------------------------------------------------------------------------
-  it("has test data the tests rely on", () => {
-    expect(potDiv).toBeDefined();
-    expect(otherPot.id).not.toBe(pot.id);
-    expect(tmntFullData.players.length).toBeGreaterThanOrEqual(2);
-  });
-
-  // -------------------------------------------------------------------------
-  describe("missing data errors", () => {
-    const expectError = (msg: string) => {
-      expect(screen.getByTestId("missing-data-error")).toHaveTextContent(msg);
-      expect(mockMissingDataError).toHaveBeenCalledWith(msg);
-      expect(screen.queryByRole("table")).not.toBeInTheDocument();
-      expect(mockPotGameResults).not.toHaveBeenCalled();
-    };
-
-    it("returns an error when pot_id is missing", () => {
-      renderPotGames({ pot_id: "" });
-      expectError("No pot id");
-    });
-
-    it("returns an error when tmntFullData is missing", () => {
-      renderPotGames({ tmntFullData: null as unknown as tmntFullType });
-      expectError("No tournament data");
-    });
-
-    it("returns an error when potResultsRows is missing", () => {
-      renderPotGames({ potResultsRows: null as unknown as potResultsRowType[] });
-      expectError("No pot results rows");
-    });
-
-    it("returns an error when potPfs is missing", () => {
-      renderPotGames({ potPfs: null as unknown as potPfType[] });
-      expectError("No pot prize funds");
-    });
-
-    it("returns an error when numGames is 0", () => {
-      renderPotGames({ numGames: 0 });
-      expectError("No number of games");
-    });
-
-    it("returns an error when the pot is not found", () => {
-      const badId = "pot_00000000000000000000000000000000";
-      renderPotGames({ pot_id: badId });
-      expectError("Could not find pot. Id: " + badId);
-    });
-
-    it("returns an error when the pot's div is not found", () => {
-      tmntFullData.divs = tmntFullData.divs.filter((d) => d.id !== pot.div_id);
-      renderPotGames();
-      expectError("Could not find div. Id: " + pot.div_id);
-    });
-
-    it("returns an error when potPfs is empty", () => {
-      renderPotGames({ potPfs: [] });
-      expectError("No pot prize fund");
-    });
-
-    it("returns an error when no prize funds match the pot", () => {
-      renderPotGames({
-        potPfs: [makePotPf("ppf_test_other", otherPot.id, 777)],
-      });
-      expectError("No pot prize fund");
-    });
-
-    it("returns an error when a prize fund for the pot has no amount", () => {
-      renderPotGames({
-        potPfs: [...potPfs, makePotPf("ppf_test_null", pot.id, null)],
-      });
-      expectError("Pot prize fund has no amount");
-    });
-
-    it("ignores a prize fund with no amount for another pot", () => {
-      renderPotGames({
-        potPfs: [...potPfs, makePotPf("ppf_test_null", otherPot.id, null)],
-      });
-      expect(mockMissingDataError).not.toHaveBeenCalled();
-      expect(screen.getByTestId("pot-payouts")).toBeInTheDocument();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  describe("hasAmount", () => {
-    it("returns true when the prize fund has an amount", () => {
-      expect(hasAmount(makePotPf("ppf_test", pot.id, 100))).toBe(true);
-    });
-
-    it("returns true when the amount is 0", () => {
-      expect(hasAmount(makePotPf("ppf_test", pot.id, 0))).toBe(true);
-    });
-
-    it("returns false when the amount is null", () => {
-      expect(hasAmount(makePotPf("ppf_test", pot.id, null))).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  describe("render layout", () => {
-    it("renders the columns row inside a box that scrolls both ways", () => {
-      renderPotGames();
-      const scrollBox = screen.getByTestId("pots-columns-scroll");
-      const columnsRow = screen.getByTestId("pot-columns-row");
-      expect(scrollBox).toHaveClass("overflow-auto");
-      expect(scrollBox).toContainElement(columnsRow);
-      expect(columnsRow).toHaveClass(
-        "d-flex",
-        "flex-nowrap",
-        "align-items-start"
-      );
-    });
-
-    it("renders one payout table plus one table per game", () => {
-      renderPotGames();
-      expect(screen.getAllByRole("table")).toHaveLength(1 + gameResults.length);
-      expect(mockMissingDataError).not.toHaveBeenCalled();
-    });
-
-    it("renders only the payout table when there are no game results", () => {
-      mockPotGameResults.mockReturnValue([] as gameResultsType);
-      renderPotGames();
-      expect(screen.getAllByRole("table")).toHaveLength(1);
-      expect(screen.getByRole("columnheader", { name: "Game $" })).toBeInTheDocument();
-      expect(screen.queryByTestId("pot-game-1")).not.toBeInTheDocument();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // jsdom does no layout, so these check the styles that make the headers
-  // stick, not the scrolling itself
-  describe("sticky headers", () => {
-    // the thead is the first rowgroup in a table
-    const getThead = (tableTestId: string) =>
-      within(screen.getByTestId(tableTestId)).getAllByRole("rowgroup")[0];
-
-    it("makes the 'Game $' header sticky", () => {
-      renderPotGames();
-      expect(getThead("pot-payouts")).toHaveStyle({
-        position: "sticky",
-        top: "0px",
-        zIndex: "1",
-      });
-    });
-
-    it("makes the header of every game table sticky", () => {
-      renderPotGames();
-      gameResults.forEach(({ gameNum }) => {
-        expect(getThead(`pot-game-${gameNum}`)).toHaveStyle({
-          position: "sticky",
-          top: "0px",
-          zIndex: "1",
-        });
-      });
-    });
-
-    // all three are needed to keep 'Game $' in view after the last prize
-    it("makes the payout table as tall as the game tables", () => {
-      renderPotGames();
-      expect(screen.getByTestId("pot-payouts")).toHaveClass(
-        "d-block",
-        "align-self-stretch"
-      );
-      expect(getThead("pot-payouts")).toHaveStyle({ display: "block" });
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  describe("render payout table", () => {
-    const getPayoutTable = () => screen.getByTestId("pot-payouts");
-
-    it("is the first table", () => {
-      renderPotGames();
-      expect(screen.getAllByRole("table")[0]).toBe(getPayoutTable());
-    });
-
-    it("renders the 'Game $' header with a 90px width", () => {
-      renderPotGames();
-      const header = screen.getByRole("columnheader", { name: "Game $" });
-      expect(header).toHaveStyle({ width: "90px" });
-      expect(header).toHaveClass("text-center", "align-middle");
-    });
-
-    it("renders only the prize funds for this pot, highest to lowest", () => {
-      renderPotGames();
-      const cells = within(getPayoutTable()).getAllByRole("cell");
-      expect(cells).toHaveLength(3);
-      expect(cells[0]).toHaveTextContent("$1,000.00");
-      expect(cells[1]).toHaveTextContent("$500.00");
-      expect(cells[2]).toHaveTextContent("$250.00");
-      expect(within(getPayoutTable()).queryByText("$777.00")).not.toBeInTheDocument();
-    });
-
-    // the header and body do not size their columns together (d-block),
-    // so the cells need the same width as the header
-    it("renders the payout cells with the same width as the header", () => {
-      renderPotGames();
-      const cells = within(getPayoutTable()).getAllByRole("cell");
-      cells.forEach((cell) => {
-        expect(cell).toHaveStyle({ width: "90px" });
-      });
-    });
-
-    it("styles the payout amounts as success text", () => {
-      renderPotGames();
-      const cells = within(getPayoutTable()).getAllByRole("cell");
-      cells.forEach((cell) => {
-        expect(cell).toHaveClass("text-center", "align-middle", "text-success");
-      });
-    });
-
-    it("renders a single prize fund", () => {
-      renderPotGames({ potPfs: [makePotPf("ppf_test_one", pot.id, 125)] });
-      const cells = within(getPayoutTable()).getAllByRole("cell");
-      expect(cells).toHaveLength(1);
-      expect(cells[0]).toHaveTextContent("$125.00");
-    });
-
-    it("does not change the order of the potPfs prop", () => {
-      const before = potPfs.map((pf) => pf.id);
-      renderPotGames();
-      expect(potPfs.map((pf) => pf.id)).toEqual(before);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  describe("render game tables", () => {
-    it("calls potGameResults with the props", () => {
-      renderPotGames();
-      expect(mockPotGameResults).toHaveBeenCalledTimes(1);
-      expect(mockPotGameResults).toHaveBeenCalledWith(
-        pot.id,
-        tmntFullData,
-        potResultsRows,
-        numGames
-      );
-    });
-
-    it("renders a header for each game", () => {
-      renderPotGames();
-      gameResults.forEach(({ gameNum }) => {
-        const table = screen.getByTestId(`pot-game-${gameNum}`);
-        expect(
-          within(table).getByRole("columnheader", { name: `Game ${gameNum}` })
-        ).toBeInTheDocument();
-      });
-    });
-
-    it("renders one row per result row in each game", () => {
-      renderPotGames();
-      gameResults.forEach(({ gameNum, rows }) => {
-        const table = screen.getByTestId(`pot-game-${gameNum}`);
-        const cells = within(table).getAllByRole("cell");
-        expect(cells).toHaveLength(rows.length);
-        rows.forEach((row, i) => {
-          expect(cells[i]).toHaveTextContent(row.player_id);
-        });
-      });
-    });
-
-    it("renders a PlayerNameWithScore for every row", () => {
-      renderPotGames();
-      const totalRows = gameResults.reduce((sum, g) => sum + g.rows.length, 0);
-      expect(screen.getAllByTestId("player-name-with-score")).toHaveLength(totalRows);
-      expect(mockPlayerNameWithScore).toHaveBeenCalledTimes(totalRows);
-    });
-
-    it("passes row, tmntFullData and the pot's div to PlayerNameWithScore", () => {
-      renderPotGames();
-      const allRows = gameResults.flatMap((g) => g.rows);
-      allRows.forEach((row, i) => {
-        const props = mockPlayerNameWithScore.mock.calls[i][0];
-        expect(props.row).toBe(row);
-        expect(props.tmntFullData).toBe(tmntFullData);
-        expect(props.div.id).toBe(pot.div_id);
-      });
-    });
-
-    it("uses 240px wide game headers and cells when the div has a handicap", () => {
-      setPotDivHdcp(0.9);
-      renderPotGames();
-      const table = screen.getByTestId("pot-game-1");
-      expect(
-        within(table).getByRole("columnheader", { name: "Game 1" })
-      ).toHaveStyle({ width: "240px" });
-      const cells = within(table).getAllByRole("cell");
-      cells.forEach((cell) => {
-        expect(cell).toHaveStyle({ width: "240px" });
-        expect(cell).toHaveClass("align-middle");
-      });
-    });
-
-    it("uses 180px wide game headers and cells when the div is scratch", () => {
-      setPotDivHdcp(0);
-      renderPotGames();
-      const table = screen.getByTestId("pot-game-1");
-      expect(
-        within(table).getByRole("columnheader", { name: "Game 1" })
-      ).toHaveStyle({ width: "180px" });
-      const cells = within(table).getAllByRole("cell");
-      cells.forEach((cell) => {
-        expect(cell).toHaveStyle({ width: "180px" });
-      });
-    });
-
-    it("renders game tables in the order returned by potGameResults", () => {
-      renderPotGames();
-      const tables = screen.getAllByRole("table");
-      expect(tables[1]).toHaveAttribute("data-testid", "pot-game-1");
-      expect(tables[2]).toHaveAttribute("data-testid", "pot-game-2");
-      expect(tables[3]).toHaveAttribute("data-testid", "pot-game-3");
-    });
+  it("returns no rows with no results or no games", () => {
+    expect(buildPotResultsRows([], numGames)).toEqual([]);
+    expect(buildPotResultsRows(tmntResults, 0)).toEqual([]);
   });
 });
 
+/*******************
+ * potGameResults  *
+ *******************/
+
+describe("potGameResults", () => {
+  describe("division", () => {
+    // A and B are in both divisions, so without the division filter they
+    // would each appear twice in every game
+    it("returns only the rows for the pot's division", () => {
+      const results = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      results.forEach(({ rows }) => {
+        expect(rows).toHaveLength(3);
+        rows.forEach((row) => expect(row.div_id).toBe(hdcpDivId));
+      });
+    });
+
+    it("returns one row per player per game", () => {
+      const results = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      results.forEach(({ rows }) => {
+        const ids = rows.map(({ player_id }) => player_id);
+        expect(new Set(ids).size).toBe(ids.length);
+      });
+    });
+
+    it("uses the handicap of the pot's division", () => {
+      const [game1] = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(game1.rows.find(({ player_id }) => player_id === ply.A)?.scoreWithHdcp).toBe(220);
+    });
+
+    it("uses the scratch division's rows for a scratch pot", () => {
+      const [game1] = potGameResults(scratchPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(summary(game1.rows)).toEqual([`${ply.D}:250`, `${ply.A}:200`, `${ply.B}:190`]);
+    });
+  });
+
+  describe("players", () => {
+    it("returns only the players entered in the pot", () => {
+      // C is in the handicap division but not in the scratch pot
+      const results = potGameResults(scratchPotId, tmntFullData, potResultsRows, numGames);
+
+      results.forEach(({ rows }) => {
+        expect(rows.map(({ player_id }) => player_id)).not.toContain(ply.C);
+      });
+    });
+
+    it("leaves out a player in the division who did not enter the pot", () => {
+      tmntFullData = makeTmntFullData(
+        potEntries.filter((entry) => !(entry.pot_id === hdcpPotId && entry.player_id === ply.C)),
+      );
+
+      const results = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      results.forEach(({ rows }) => {
+        expect(rows.map(({ player_id }) => player_id).sort()).toEqual([ply.A, ply.B]);
+      });
+    });
+  });
+
+  describe("games", () => {
+    it("returns one entry per game, in game order", () => {
+      const results = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(results.map(({ gameNum }) => gameNum)).toEqual([1, 2, 3]);
+    });
+
+    it("sorts each game by score with handicap, high to low", () => {
+      // handicap, game 1: A 220, B 220, C 225; game 2: A 230, B 260, C 215
+      const results = potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(summary(results[0].rows)[0]).toBe(`${ply.C}:225`);
+      expect(summary(results[1].rows)).toEqual([`${ply.B}:260`, `${ply.A}:230`, `${ply.C}:215`]);
+    });
+
+    it("puts a missing score last", () => {
+      const rows = buildPotResultsRows(
+        [
+          makeResult(ply.A, hdcpDivId, [null, 210, 220], 20),
+          makeResult(ply.B, hdcpDivId, [190, 230, 180], 30),
+          makeResult(ply.C, hdcpDivId, [215, 205, 195], 10),
+        ],
+        numGames,
+      );
+
+      const [game1] = potGameResults(hdcpPotId, tmntFullData, rows, numGames);
+
+      expect(game1.rows[2]).toMatchObject({ player_id: ply.A, scoreWithHdcp: null });
+    });
+  });
+
+  describe("returns noGameResults", () => {
+    it.each([
+      ["an invalid pot id", "not_a_pot_id"],
+      ["an empty pot id", ""],
+    ])("for %s", (_, potId) => {
+      expect(potGameResults(potId, tmntFullData, potResultsRows, numGames)).toBe(noGameResults);
+    });
+
+    it("for a valid pot id that is not in the tournament", () => {
+      expect(potGameResults(missingPotId, tmntFullData, potResultsRows, numGames)).toBe(
+        noGameResults,
+      );
+    });
+
+    it("with no tournament data", () => {
+      expect(
+        potGameResults(hdcpPotId, null as unknown as tmntFullType, potResultsRows, numGames),
+      ).toBe(noGameResults);
+    });
+
+    it.each([
+      ["no rows", []],
+      ["rows that are not an array", null as unknown as potResultsRowType[]],
+    ])("with %s", (_, rows) => {
+      expect(potGameResults(hdcpPotId, tmntFullData, rows, numGames)).toBe(noGameResults);
+    });
+
+    it.each([0, -1, 1.5, maxGames + 1])("with %p games", (games) => {
+      expect(potGameResults(hdcpPotId, tmntFullData, potResultsRows, games)).toBe(noGameResults);
+    });
+
+    it("when nobody entered the pot", () => {
+      tmntFullData = makeTmntFullData(potEntries.filter(({ pot_id }) => pot_id !== hdcpPotId));
+
+      expect(potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames)).toBe(
+        noGameResults,
+      );
+    });
+  });
+
+  it("does not change the rows passed in", () => {
+    const copy = [...potResultsRows];
+
+    potGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+    expect(potResultsRows).toEqual(copy);
+  });
+});
+
+/***********************
+ * potLastGameResults  *
+ ***********************/
+
+describe("potLastGameResults", () => {
+  describe("division", () => {
+    it("returns only the rows for the pot's division", () => {
+      const rows = potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(rows).toHaveLength(3);
+      rows.forEach((row) => expect(row.div_id).toBe(hdcpDivId));
+    });
+
+    it("returns one row per player", () => {
+      const rows = potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+      const ids = rows.map(({ player_id }) => player_id);
+
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it("uses the handicap of the pot's division", () => {
+      // handicap, game 3: A 240, B 210, C 205
+      const rows = potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(summary(rows)).toEqual([`${ply.A}:240`, `${ply.B}:210`, `${ply.C}:205`]);
+    });
+
+    it("uses the scratch division's rows for a scratch pot", () => {
+      // scratch, game 3: A 220, B 180, D 240
+      const rows = potLastGameResults(scratchPotId, tmntFullData, potResultsRows, numGames);
+
+      expect(summary(rows)).toEqual([`${ply.D}:240`, `${ply.A}:220`, `${ply.B}:180`]);
+    });
+  });
+
+  it("returns only the last game", () => {
+    const rows = potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames);
+
+    rows.forEach((row) => expect(row.gameNum).toBe(numGames));
+  });
+
+  it("returns only the players entered in the pot", () => {
+    const rows = potLastGameResults(scratchPotId, tmntFullData, potResultsRows, numGames);
+
+    expect(rows.map(({ player_id }) => player_id)).not.toContain(ply.C);
+  });
+
+  describe("returns []", () => {
+    it.each([
+      ["an invalid pot id", "not_a_pot_id"],
+      ["an empty pot id", ""],
+      ["a valid pot id that is not in the tournament", missingPotId],
+    ])("for %s", (_, potId) => {
+      expect(potLastGameResults(potId, tmntFullData, potResultsRows, numGames)).toEqual([]);
+    });
+
+    it("with no tournament data", () => {
+      expect(
+        potLastGameResults(hdcpPotId, null as unknown as tmntFullType, potResultsRows, numGames),
+      ).toEqual([]);
+    });
+
+    it("with no rows", () => {
+      expect(potLastGameResults(hdcpPotId, tmntFullData, [], numGames)).toEqual([]);
+    });
+
+    it.each([0, -1, 1.5, maxGames + 1])("with %p games", (games) => {
+      expect(potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, games)).toEqual([]);
+    });
+
+    it("when nobody entered the pot", () => {
+      tmntFullData = makeTmntFullData(potEntries.filter(({ pot_id }) => pot_id !== hdcpPotId));
+
+      expect(potLastGameResults(hdcpPotId, tmntFullData, potResultsRows, numGames)).toEqual([]);
+    });
+  });
+});

@@ -1,5 +1,7 @@
 import { formatValue } from "@/lib/currency";
 import { LocaleConfig } from "@/lib/currency/components/utils";
+import { truncateToTwoDecimals } from "./convert";
+import { localConfig } from "./const";
 
 /**
  * formats a string value into a local formatted money string 
@@ -62,3 +64,21 @@ export const formatValuePercent2Dec = (value: number): string => {
   if (Number.isNaN(value)) return '';
   return (value * 100).toFixed(2) + '%';
 }
+
+/**
+ * converts a dollar amount to truncated cents
+ * 
+ * @param {number} dollars - dollar amount to convert
+ * @returns {number} - truncated cents
+ */
+export const toTruncatedCents = (dollars: number): number =>
+  Math.round(truncateToTwoDecimals(dollars) * 100);
+
+/**
+ * formats cents into a local formatted money string
+ * 
+ * @param {number} cents - cents to format
+ * @returns {string} - formatted money string
+ */
+export const formatCents = (cents: number): string =>
+  formatValueSymbSep2Dec((cents / 100).toString(), localConfig);

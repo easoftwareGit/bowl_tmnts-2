@@ -38,6 +38,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
   squadId1,
   timeStampNumber,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -79,7 +80,34 @@ const mockBtDbUuid = btDbUuid as unknown as jest.Mock;
 // build grid data from mockTmntFullData
 // ---------------------------------------------------------------------------
 
-const full = mockTmntFullData;
+/**
+ * The mock data, with the Series pot's moneys corrected. In mockTmntFullData
+ * the pot has no entry fees money row, and its money out rows are in the wrong
+ * division, so they do not match the pot and its entries.
+ */
+const withSeriesPotMoneys = (): typeof mockTmntFullData => {
+  const data = cloneDeep(mockTmntFullData);
+  const isPotIn = (m: tmntMoneyType, potId: string) =>
+    m.pot_id === potId && m.flow === MoneyFlow.IN;
+  data.moneys = data.moneys
+    .filter((m) => !isPotIn(m, potId5))
+    .map((m) => (m.pot_id === potId5 ? { ...m, div_id: divId1 } : m))
+    // the pots' entry fees are in pot order, so pot 5 goes after pot 4
+    .flatMap((m) =>
+      isPotIn(m, potId4)
+        ? [m, {
+            ...m,
+            id: "mon_99999999999999999999999999999999",
+            div_id: divId1,
+            pot_id: potId5,
+            amount: 30, // 6 entries x 5
+          }]
+        : [m],
+    );
+  return data;
+};
+
+const full = withSeriesPotMoneys();
 
 // the tournament passed to extractDataFromRows, with no saved moneys.
 // use withMoneys() for a tournament that has saved moneys.
@@ -171,12 +199,13 @@ const buildPlayerRows = (data: typeof full): playerEntryRow[] =>
 const mockPlayerRows = buildPlayerRows(full);
 
 // row indexes (same order as mockTmntFullData.players)
-// mockTmntFullData has 2 divs, and in each div 2 pots, 2 bracket sets and 2 elims
-//   div 1 (scratch):  pot 1, pot 2, brkt 1 (games 1-3), brkt 2 (games 4-6), elim 1, elim 2
+// mockTmntFullData has 2 divs, and in each div 2 pots, 2 bracket sets and 2 elims,
+// plus a Series pot (pot 5) in div 1
+//   div 1 (scratch):  pot 1, pot 2, pot 5, brkt 1 (games 1-3), brkt 2 (games 4-6), elim 1, elim 2
 //   div 2 (handicap): pot 3, pot 4, brkt 3 (games 1-3), brkt 4 (games 4-6), elim 3, elim 4
-const P1 = 0;  // both divs, all 4 pots, all 4 elims,
+const P1 = 0;  // both divs, all 5 pots, all 4 elims,
                //   10 brackets in brkt 1 & 2 (9 brackets -> 1 refund), 8 in brkt 3 & 4
-const P2 = 1;  // both divs, all 4 pots, all 4 elims, 8 brackets in each brkt
+const P2 = 1;  // both divs, all 5 pots, all 4 elims, 8 brackets in each brkt
 const P7 = 6;  // both divs, no pots, all 4 elims, 8 brackets in each brkt
 const P9 = 8;  // div 1 (scratch) only
 const P10 = 9; // div 2 (hdcp) only, fee 85
@@ -934,7 +963,7 @@ describe("extractDataFromRows()", () => {
     });
 
     it("creates one pot entry when player enters only the first pot", () => {
-      const row = blankEntryCols(rowCopy(P1), [potId2, potId3, potId4]);
+      const row = blankEntryCols(rowCopy(P1), [potId2, potId3, potId4, potId5]);
 
       const result = extractDataFromRows([row], tmnt, {});
 
@@ -948,7 +977,7 @@ describe("extractDataFromRows()", () => {
     });
 
     it("creates one pot entry when only the second pot has data", () => {
-      const row = blankEntryCols(rowCopy(P1), [potId1, potId3, potId4]);
+      const row = blankEntryCols(rowCopy(P1), [potId1, potId3, potId4, potId5]);
 
       const result = extractDataFromRows([row], tmnt, {});
 
@@ -959,10 +988,10 @@ describe("extractDataFromRows()", () => {
     it("creates a pot entry for every pot the player entered", () => {
       const result = extractDataFromRows([rowCopy(P1)], tmnt, {});
 
-      expect(result.potEntries).toHaveLength(4);
+      expect(result.potEntries).toHaveLength(5);
       expect(result.potEntries.every((p) => p.player_id === playerId1)).toBe(true);
       expect(result.potEntries.map((p) => p.pot_id).sort())
-        .toEqual([potId1, potId2, potId3, potId4].sort());
+        .toEqual([potId1, potId2, potId3, potId4, potId5].sort());
     });
 
     it.each<[string, string | number]>([
@@ -997,9 +1026,10 @@ describe("extractDataFromRows()", () => {
       expect(getPotPrizeFund(result, potId2).amount).toBe(10);
       expect(getPotPrizeFund(result, potId3).amount).toBe(20);
       expect(getPotPrizeFund(result, potId4).amount).toBe(10);
+      expect(getPotPrizeFund(result, potId5).amount).toBe(5);
     });
 
-    it.each([potId1, potId2, potId3, potId4])(
+    it.each([potId1, potId2, potId3, potId4, potId5])(
       "accumulates the prize fund for %s to the mock pot entry total",
       (potId) => {
         const result = extractDataFromRows(mockPlayerRows, tmnt, {});
@@ -1012,7 +1042,7 @@ describe("extractDataFromRows()", () => {
     it("pays the whole pot fee to the prize fund and nothing to pot expenses", () => {
       const result = extractDataFromRows(mockPlayerRows, tmnt, {});
 
-      [potId1, potId2, potId3, potId4].forEach((potId) => {
+      [potId1, potId2, potId3, potId4, potId5].forEach((potId) => {
         expect(getPotPrizeFund(result, potId).amount)
           .toBe(sumCol(mockPlayerRows, entryFeeColName(potId)));
         expect(getMoney(result, { category: MoneyCategory.EXPENSES, flow: MoneyFlow.OUT, potId }).amount)
@@ -2016,6 +2046,7 @@ describe("extractDataFromRows()", () => {
     //  prize fund = money in, expenses = 0:
     //    pot 1 & 3: in 6 x 20 = 120, prize fund 120, expenses 0
     //    pot 2 & 4: in 6 x 10 = 60,  prize fund 60,  expenses 0
+    //    pot 5:     in 6 x 5 = 30,   prize fund 30,  expenses 0
     //  brackets:
     //    brkt 1 & 2 (option 1): 2 full + 7 one-bye, 65 entries, 1 refund
     //      in (65 + 1) x 5 = 330, prize fund 2 x 7 x 5 + 7 x 6 x 5 = 280,
@@ -2037,6 +2068,7 @@ describe("extractDataFromRows()", () => {
       ["pot 2 entries", { category: ENTRIES, flow: IN, potId: potId2 }, 60],
       ["pot 3 entries", { category: ENTRIES, flow: IN, potId: potId3 }, 120],
       ["pot 4 entries", { category: ENTRIES, flow: IN, potId: potId4 }, 60],
+      ["pot 5 entries", { category: ENTRIES, flow: IN, potId: potId5 }, 30],
       ["brkt 1 entries", { category: ENTRIES, flow: IN, brktId: brktId1 }, 330],
       ["brkt 2 entries", { category: ENTRIES, flow: IN, brktId: brktId2 }, 330],
       ["brkt 3 entries", { category: ENTRIES, flow: IN, brktId: brktId3 }, 320],
@@ -2062,6 +2094,8 @@ describe("extractDataFromRows()", () => {
       ["pot 3 expenses", { category: EXPENSES, flow: OUT, divId: divId2, potId: potId3 }, 0],
       ["pot 4 prize fund", { category: PRIZEFUND, flow: OUT, divId: divId2, potId: potId4 }, 60],
       ["pot 4 expenses", { category: EXPENSES, flow: OUT, divId: divId2, potId: potId4 }, 0],
+      ["pot 5 prize fund", { category: PRIZEFUND, flow: OUT, divId: divId1, potId: potId5 }, 30],
+      ["pot 5 expenses", { category: EXPENSES, flow: OUT, divId: divId1, potId: potId5 }, 0],
 
       ["brkt 1 prize fund", { category: PRIZEFUND, flow: OUT, divId: divId1, brktId: brktId1 }, 280],
       ["brkt 1 expenses", { category: EXPENSES, flow: OUT, divId: divId1, brktId: brktId1 }, 45],
@@ -2087,7 +2121,7 @@ describe("extractDataFromRows()", () => {
     ];
 
     it("creates exactly one money row for each expected amount", () => {
-      // 15 money in + 35 money out
+      // 16 money in + 37 money out
       expect(extractFull().moneys).toHaveLength(expectedMoneys.length);
     });
 
@@ -2097,7 +2131,7 @@ describe("extractDataFromRows()", () => {
 
     // with the saved moneys in the tournament (they hold the pot and eliminator
     // expenses the grid does not have), extracting the mock's grid rows
-    // gives back the mock's money rows: same rows, same order, same amounts
+    // gives back the (corrected) mock's money rows: same rows, same order, same amounts
     it("rebuilds mockTmntFullData.moneys from the grid rows and the saved moneys", () => {
       const result = extractDataFromRows(
         mockPlayerRows,
@@ -2137,7 +2171,7 @@ describe("extractDataFromRows()", () => {
       (m.category === PRIZEFUND || m.category === EXPENSES) &&
       (m.pot_id !== null || m.elim_id !== null);
 
-    const potIds = [potId1, potId2, potId3, potId4];
+    const potIds = [potId1, potId2, potId3, potId4, potId5];
     const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
     // pot and eliminator money out in mockTmntFullData.moneys
@@ -2148,6 +2182,7 @@ describe("extractDataFromRows()", () => {
       [potId2, 55, 5],
       [potId3, 90, 30],
       [potId4, 55, 5],
+      [potId5, 25, 5],
     ];
     const savedElimOut: [string, number, number][] = [
       // [elimId, prize fund, expenses]

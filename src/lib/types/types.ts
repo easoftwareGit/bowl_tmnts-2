@@ -13,7 +13,7 @@ export type roleTypes = "ADMIN" | "DIRECTOR" | "USER"
 
 export type idTypes = typeof idTypesArray[number];
 
-export type monetCatTypes = typeof MoneyCategory[keyof typeof MoneyCategory];
+export type moneyCatTypes = typeof MoneyCategory[keyof typeof MoneyCategory];
 
 export type registerUserType = {  
   email: string
@@ -1048,9 +1048,23 @@ export type reportGridCol = {
   align: "left" | "center" | "right",
 }
 
-export type testDateType = {
-  id: number,
-  sod: Date,
-  eod: Date,
-  gmt: Date,
+export type playerPayoutRow = {
+  player_id: string;  
+  div_id: string;
+  div_sort_order: number;
+  pot_id: string;
+  pot_sort_order: number;
+  brkt_id: string;
+  brkt_sort_order: number;
+  elim_id: string;
+  elim_sort_order: number;
+  description: string;
+  prizeStr: string;
+  prizeCents: number;
 }
+
+export type potGamePlayerPayouts = {
+  rows: playerPayoutRow[];
+  /** games not paid because one or more scores are missing */
+  incompleteGameNums: number[];
+};

@@ -265,13 +265,14 @@ const makeGameResult = (player: playerType): tmntGameResult => ({
  *  - a player who was never eliminated has alive true for every game,
  *    including the last game once it is bowled
  *  - hdcp is null in a scratch event
+ *  - position is always set, even while the elim is in progress
  */
 type rowValues = {
   player: playerType;
   startGame: number;
   games: (number | null)[];
   alive: (boolean | null)[];
-  position: number | null;
+  position: number;
   prize: number | null;
   hdcp?: number | null;
 };
@@ -341,22 +342,48 @@ const inProgressExample: exampleRow[] = finalExample.map((row) => ({
   prize: null,
 }));
 
+// Players 2 and 3 tie for 2nd and split $10: 3 players get a prize, 2 prize funds
+const tiedLastPlaceExample: exampleRow[] = finalExample.map((row, i) => {
+  if (i === 1) return { ...row, prize: 5 };
+  if (i === 2) return { games: [215, 230, 222], alive: [true, true, true], prize: 5 };
+  return row;
+});
+
+// final results of an elim with no prize funds
+const noPrizesExample: exampleRow[] = finalExample.map((row) => ({ ...row, prize: null }));
+
+// positions the way buildElimResultsRows sets them: ranked by the last completed
+// game, so players already eliminated tie for last. 1 to N when no game is complete
+const getPositions = (example: exampleRow[]): number[] => {
+  const numGames = at(example, 0).games.length;
+  let lastCompleted = -1;
+  for (let g = 0; g < numGames; g++) {
+    if (example.some((row) => at(row.alive, g) != null)) lastCompleted = g;
+  }
+  if (lastCompleted < 0) return example.map((_, i) => i + 1);
+
+  const scores = example.map((row) => at(row.games, lastCompleted) ?? 0);
+  return scores.map((score) => 1 + scores.filter((other) => other > score).length);
+};
+
 const buildRows = (
   example: exampleRow[],
-  final: boolean,
-  hdcp: number | null = null
-): elimResults[] =>
-  example.map((row, i) =>
+  hdcp: number | null = null,
+  startGame: number = mockElim1.start
+): elimResults[] => {
+  const positions = getPositions(example);
+  return example.map((row, i) =>
     makeRow({
       player: at(players, i),
-      startGame: mockElim1.start,
+      startGame,
       games: row.games,
       alive: row.alive,
-      position: final ? i + 1 : null,
+      position: at(positions, i),
       prize: row.prize,
       hdcp,
     })
   );
+};
 
 // what each game cell shows: its text and status icon, or null for a blank cell
 type cellView = { text: string; status: "Advanced" | "Eliminated" | null } | null;
@@ -461,7 +488,7 @@ describe("ElimsPage", () => {
     // only passed through to the mocked buildElimResultsRows
     tmntResults = players.map(makeGameResult);
 
-    elim1Rows = buildRows(finalExample, true);
+    elim1Rows = buildRows(finalExample);
     // elim 2 (games 4-6): game 4 bowled by 2 players, statuses not set yet
     elim2Rows = [0, 1].map((i) =>
       makeRow({
@@ -469,7 +496,7 @@ describe("ElimsPage", () => {
         startGame: mockElim2.start,
         games: [200 + i, null, null],
         alive: [null, null, null],
-        position: null,
+        position: i + 1,
         prize: null,
       })
     );
@@ -909,8 +936,7 @@ describe("ElimsPage", () => {
         elim1Rows = buildRows(
           finalExample.map((row, i) =>
             i === 0 ? { ...row, games: [145, ...row.games.slice(1)] } : row
-          ),
-          true
+          )
         );
         mockState.results.stale = true;
         mockState.elimPfs.stale = true;
@@ -926,7 +952,7 @@ describe("ElimsPage", () => {
         // fetches fulfilled with the corrected scores and the prizes
         const newResults = [...tmntResults];
         const newElimPfs = cloneDeep(mockElimPfs);
-        elim1Rows = buildRows(finalExample, true);
+        elim1Rows = buildRows(finalExample);
         mockState.results = { ...mockState.results, loadStatus: "succeeded", games: newResults };
         mockState.elimPfs = { ...mockState.elimPfs, loadStatus: "succeeded", elimPfs: newElimPfs };
         rerender(<ElimsPage />);
@@ -1321,7 +1347,7 @@ describe("ElimsPage", () => {
           startGame: 1,
           games: [200, null, null],
           alive: [null, null, null],
-          position: null,
+          position: i + 1,
           prize: null,
         })
       );
@@ -1421,23 +1447,60 @@ describe("ElimsPage", () => {
       expect(mockElimGame.mock.lastCall?.[0].gameNum).toBe(3);
     });
 
-    it("marks the last paying row as the cut row", () => {
-      render(<ElimsPage />);
-      const rows = getBodyRows();
-      // elim 1 pays 2 places, so index 1 is the cut row
-      expect(at(rows, 1)).toHaveClass("cut-row");
-      rows
-        .filter((_, i) => i !== 1)
-        .forEach((tr) => {
-          expect(tr).not.toHaveClass("cut-row");
-        });
-    });
+    describe("cut row", () => {
+      // checks that only the row at cutIndex is the cut row; -1 for no cut row
+      const expectCutRow = (cutIndex: number) => {
+        const cutRows = getBodyRows().flatMap((tr, i) =>
+          tr.classList.contains("cut-row") ? [i] : []
+        );
+        expect(cutRows).toEqual(cutIndex < 0 ? [] : [cutIndex]);
+      };
 
-    it("does not mark a cut row when the elim has no prize funds", () => {
-      mockState.elimPfs.elimPfs = elim2Pfs;
-      render(<ElimsPage />);
-      getBodyRows().forEach((tr) => {
-        expect(tr).not.toHaveClass("cut-row");
+      describe("results in progress", () => {
+        it("marks the last paying place", () => {
+          elim1Rows = buildRows(inProgressExample);
+          render(<ElimsPage />);
+          // elim 1 pays 2 places, so index 1 is the cut row
+          expectCutRow(1);
+        });
+
+        it("marks no row when the elim has no prize funds", () => {
+          mockState.elimPfs.elimPfs = elim2Pfs;
+          elim1Rows = buildRows(inProgressExample);
+          render(<ElimsPage />);
+          expectCutRow(-1);
+        });
+      });
+
+      describe("results final", () => {
+        it("marks the last player who gets a prize", () => {
+          render(<ElimsPage />);
+          expectCutRow(1);
+        });
+
+        it("marks the last player tied for the last paying place", () => {
+          // 2 prize funds, but 3 players get a prize
+          elim1Rows = buildRows(tiedLastPlaceExample);
+          render(<ElimsPage />);
+          expectCutRow(2);
+        });
+
+        it("marks the last player paid when there are more prize funds than finalists", () => {
+          // 3 prize funds, but only 2 finalists
+          mockState.elimPfs.elimPfs = [
+            ...elim1Pfs,
+            { ...at(elim1Pfs, 1), id: "epf_test_third_place", position: 3, amount: 5 },
+          ];
+          render(<ElimsPage />);
+          expectCutRow(1);
+        });
+
+        it("marks no row when no player gets a prize", () => {
+          mockState.elimPfs.elimPfs = elim2Pfs;
+          elim1Rows = buildRows(noPrizesExample);
+          render(<ElimsPage />);
+          expectCutRow(-1);
+        });
       });
     });
   });
@@ -1489,7 +1552,7 @@ describe("ElimsPage", () => {
 
     describe("results in progress (game 3 not bowled)", () => {
       beforeEach(() => {
-        elim1Rows = buildRows(inProgressExample, false);
+        elim1Rows = buildRows(inProgressExample);
       });
 
       it.each(inProgressExample.map((_, i) => [i + 1, i]))(
@@ -1517,8 +1580,7 @@ describe("ElimsPage", () => {
           games: [at(row.games, 0), i < 2 ? at(row.games, 1) : null, null],
           alive: [at(row.alive, 0), null, null],
           prize: null,
-        })),
-        false
+        }))
       );
       render(<ElimsPage />);
       expectGameCell(getCell(0, 3), { text: "255", status: null });
@@ -1528,7 +1590,7 @@ describe("ElimsPage", () => {
 
     it("shows the score with its handicap breakdown in a handicap division", () => {
       setElimsDiv(hdcpDiv);
-      elim1Rows = buildRows(finalExample, true, 15);
+      elim1Rows = buildRows(finalExample, 15);
       render(<ElimsPage />);
       // Player 1 game 1: 245 + 15
       const cell = getCell(0, 2);
@@ -1548,12 +1610,14 @@ describe("ElimsPage", () => {
   describe("positions and prizes", () => {
     describe("results in progress", () => {
       beforeEach(() => {
-        elim1Rows = buildRows(inProgressExample, false);
+        elim1Rows = buildRows(inProgressExample);
       });
 
       it("leaves the position blank", () => {
         render(<ElimsPage />);
-        getBodyRows().forEach((_, i) => {
+        elim1Rows.forEach((row, i) => {
+          // the row has a position, it is just not displayed
+          expect(row.position).not.toBeNull();
           expect(getCell(i, 0)).toBeEmptyDOMElement();
         });
       });
@@ -1567,6 +1631,48 @@ describe("ElimsPage", () => {
         });
       });
 
+      it("shows the prize funds before any game is complete", () => {
+        elim1Rows = buildRows(
+          finalExample.map((row, i) => ({
+            games: [i === 0 ? null : at(row.games, 0), null, null],
+            alive: [null, null, null],
+            prize: null,
+          }))
+        );
+        render(<ElimsPage />);
+        expect(getCell(0, 5)).toHaveTextContent(/^\$25\.00$/);
+        expect(getCell(1, 5)).toHaveTextContent(/^\$10\.00$/);
+      });
+
+      it("shows the prize funds until every finalist has a score for the last game", () => {
+        // Player 1 has bowled game 3, Player 2 has not
+        elim1Rows = buildRows(
+          inProgressExample.map((row, i) =>
+            i === 0 ? { ...row, games: [...row.games.slice(0, 2), 244] } : row
+          )
+        );
+        render(<ElimsPage />);
+        expectGameCell(getCell(0, 4), { text: "244", status: null });
+        expect(getCell(0, 5)).toHaveTextContent(/^\$25\.00$/);
+        expect(getCell(1, 5)).toHaveTextContent(/^\$10\.00$/);
+        expect(getCell(0, 0)).toBeEmptyDOMElement();
+      });
+
+      it("changes from the prize funds to the players' prizes once the last game is complete", () => {
+        const { rerender } = render(<ElimsPage />);
+        expect(getCell(1, 5)).toHaveTextContent(/^\$10\.00$/);
+        expect(getCell(2, 5)).toHaveTextContent(/^$/);
+
+        elim1Rows = buildRows(tiedLastPlaceExample);
+        mockState.results = { ...mockState.results, games: [...tmntResults] };
+        rerender(<ElimsPage />);
+
+        expect(getCell(0, 5)).toHaveTextContent(/^\$25\.00$/);
+        expect(getCell(1, 5)).toHaveTextContent(/^\$5\.00$/);
+        expect(getCell(2, 5)).toHaveTextContent(/^\$5\.00$/);
+        expect(getCell(0, 0)).toHaveTextContent(/^1$/);
+      });
+
       it("shows no prizes when the elim has no prize funds", () => {
         mockState.elimPfs.elimPfs = elim2Pfs;
         render(<ElimsPage />);
@@ -1577,10 +1683,46 @@ describe("ElimsPage", () => {
     });
 
     describe("results final", () => {
-      it("shows each player's position", () => {
+      it("shows the position for each player who gets a prize", () => {
         render(<ElimsPage />);
+        expect(getCell(0, 0)).toHaveTextContent(/^1$/);
+        expect(getCell(1, 0)).toHaveTextContent(/^2$/);
+      });
+
+      it("leaves the position blank for each player who does not get a prize", () => {
+        render(<ElimsPage />);
+        const noPrizeRows = elim1Rows.slice(2);
+        expect(noPrizeRows).toHaveLength(6);
+        noPrizeRows.forEach((row, i) => {
+          // eliminated players all have position 3, it is just not displayed
+          expect(row.position).toBe(3);
+          expect(row.prize).toBeNull();
+          expect(getCell(i + 2, 0)).toBeEmptyDOMElement();
+          // the player is still listed
+          expect(getCell(i + 2, 1)).toHaveTextContent(row.full_name);
+        });
+      });
+
+      it("shows the position for every player tied for the last paying place", () => {
+        elim1Rows = buildRows(tiedLastPlaceExample);
+        render(<ElimsPage />);
+        expect(getCell(0, 0)).toHaveTextContent(/^1$/);
+        expect(getCell(1, 0)).toHaveTextContent(/^2$/);
+        expect(getCell(2, 0)).toHaveTextContent(/^2$/);
+        expect(getCell(2, 5)).toHaveTextContent(/^\$5\.00$/);
+        elim1Rows.slice(3).forEach((_, i) => {
+          expect(getCell(i + 3, 0)).toBeEmptyDOMElement();
+        });
+      });
+
+      it("shows no positions when no player gets a prize", () => {
+        mockState.elimPfs.elimPfs = elim2Pfs;
+        elim1Rows = buildRows(noPrizesExample);
+        render(<ElimsPage />);
+        expect(getBodyRows()).toHaveLength(elim1Rows.length);
         elim1Rows.forEach((_, i) => {
-          expect(getCell(i, 0)).toHaveTextContent(new RegExp(`^${i + 1}$`));
+          expect(getCell(i, 0)).toBeEmptyDOMElement();
+          expect(getCell(i, 5)).toHaveTextContent(/^$/);
         });
       });
 
@@ -1596,8 +1738,7 @@ describe("ElimsPage", () => {
       it("uses the row's prize, not the prize fund amounts", () => {
         // a tie for first splits $25 + $10 = $35, so each gets $17.50
         elim1Rows = buildRows(
-          finalExample.map((row, i) => ({ ...row, prize: i < 2 ? 17.5 : null })),
-          true
+          finalExample.map((row, i) => ({ ...row, prize: i < 2 ? 17.5 : null }))
         );
         render(<ElimsPage />);
         expect(getCell(0, 5)).toHaveTextContent(/^\$17\.50$/);
@@ -1638,8 +1779,22 @@ describe("ElimsPage", () => {
       expectGameCell(getCell(1, 2), { text: "201", status: null });
       expect(getCell(0, 5)).toHaveTextContent(/^\$25\.00$/);
       expect(getCell(1, 5)).toHaveTextContent(/^\$10\.00$/);
-      // elim 2 pays 2 places
+      // elim 2 is in progress and pays 2 places
       expect(at(getBodyRows(), 1)).toHaveClass("cut-row");
+    });
+
+    it("shows the players' prizes for a finished elim that starts at game 4", async () => {
+      const user = userEvent.setup();
+      // games 4-6, last game is 6. Players 2 and 3 tie for the last paying place
+      elim2Rows = buildRows(tiedLastPlaceExample, null, mockElim2.start);
+      render(<ElimsPage />);
+      await user.click(at(getElimButtons(), 1));
+
+      expect(getCell(0, 5)).toHaveTextContent(/^\$25\.00$/);
+      expect(getCell(1, 5)).toHaveTextContent(/^\$5\.00$/);
+      expect(getCell(2, 5)).toHaveTextContent(/^\$5\.00$/);
+      expect(getCell(2, 0)).toHaveTextContent(/^2$/);
+      expect(at(getBodyRows(), 2)).toHaveClass("cut-row");
     });
 
     it("switches back to the first elim", async () => {
@@ -1669,7 +1824,7 @@ describe("ElimsPage", () => {
 
     it("uses the handicap division when a handicap elim is selected", async () => {
       const user = userEvent.setup();
-      const hdcpRows = buildRows(finalExample, true, 15);
+      const hdcpRows = buildRows(finalExample, 15);
       mockBuildElimResultsRows.mockImplementation((elimId) =>
         elimId === mockHdcpElim.id ? hdcpRows : elim1Rows
       );

@@ -1,3 +1,5 @@
+// test/lib/results/pots/potResults.test.tsx
+// tests for src/lib/results/pots/potResults.ts
 import {
   buildPotResultsRows,
   potGameResults,
@@ -11,14 +13,17 @@ import {
   tgrHdcpKey,
 } from "@/lib/types/resultsTypes";
 import { tmntFullType } from "@/lib/types/types";
-import { maxGames } from "@/lib/validation/constants";
+import { maxGames, ptGame, ptLastGame } from "@/lib/validation/constants";
 import { isValidBtDbId } from "@/lib/validation/validation";
 import {
   playerId1,
   playerId2,
+  playerId7,
+  potId1,
+  potId2,
   divId1,
   divId2,
-  mockTmntFullData
+  mockTmntFullData,
 } from "../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { cloneDeep } from "lodash";
 
@@ -52,7 +57,7 @@ const makeRow = (
   score: number | null = scoreWithHdcp,
 ): potResultsRowType => ({
   player_id,
-  div_id: "div_test",
+  div_id: divId1, // division of both scratch pots used below
   gameNum,
   score,
   hdcp: score == null || scoreWithHdcp == null ? null : scoreWithHdcp - score,
@@ -66,19 +71,21 @@ const makeRow = (
 
 const tmntFullData = mockTmntFullData as tmntFullType;
 
-// pot with the most entries
-const potIdCounts = new Map<string, number>();
-tmntFullData.potEntries.forEach((pe) =>
-  potIdCounts.set(pe.pot_id, (potIdCounts.get(pe.pot_id) ?? 0) + 1),
-);
-const potId = [...potIdCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+// every pot in the mock data has the same number of entries, so use named pots
+const potId = potId1; // scratch "Game" pot
+const lastGamePotId = potId2; // scratch "Last Game" pot
 
-const potPlayerIds: string[] = tmntFullData.potEntries
-  .filter((pe) => pe.pot_id === potId)
-  .map((pe) => pe.player_id);
-const potPlayer = (i: number) => potPlayerIds[i % potPlayerIds.length];
+const getPotPlayerIds = (pot_id: string): string[] =>
+  tmntFullData.potEntries
+    .filter((pe) => pe.pot_id === pot_id)
+    .map((pe) => pe.player_id);
 
-const notInPotPlayerId = "ply_00000000000000000000000000000000"; // valid player id
+// both scratch pots have the same players (see mock data preconditions)
+const potPlayerIds = getPotPlayerIds(potId);
+const potPlayer = (i: number) => potPlayerIds[i];
+
+// bowls in the scratch division, but did not enter any pots
+const notInPotPlayerId = playerId7;
 
 // a valid-format pot id that has no pot entries
 const makeUnusedPotId = (): string => {
@@ -98,10 +105,22 @@ const unusedPotId = makeUnusedPotId();
 
 describe("potResults", () => {
   describe("mock data preconditions", () => {
-    it("has a valid pot id with at least one pot entry", () => {
-      expect(potId).toBeDefined();
-      expect(isValidBtDbId(potId, "pot")).toBe(true);
-      expect(potPlayerIds.length).toBeGreaterThan(0);
+    it.each([
+      ["game", potId, ptGame],
+      ["last game", lastGamePotId, ptLastGame],
+    ])("has a valid scratch %s pot", (_label, id, potType) => {
+      expect(isValidBtDbId(id, "pot")).toBe(true);
+      const pot = tmntFullData.pots.find((p) => p.id === id);
+      expect(pot).toMatchObject({ div_id: divId1, pot_type: potType });
+    });
+
+    it("has at least 3 different players in the pots", () => {
+      expect(new Set(potPlayerIds).size).toBe(potPlayerIds.length);
+      expect(potPlayerIds.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("has the same players in both pots", () => {
+      expect(getPotPlayerIds(lastGamePotId)).toEqual(potPlayerIds);
     });
 
     it("has a valid unused pot id", () => {
@@ -111,7 +130,12 @@ describe("potResults", () => {
       ).toBe(false);
     });
 
-    it("does not include the not-in-pot player in the pot", () => {
+    it("has a scratch division player that is not in the pots", () => {
+      expect(
+        tmntFullData.divEntries.some(
+          (de) => de.player_id === notInPotPlayerId && de.div_id === divId1,
+        ),
+      ).toBe(true);
       expect(potPlayerIds).not.toContain(notInPotPlayerId);
     });
   });
@@ -239,7 +263,7 @@ describe("potResults", () => {
       it.each([
         ["empty string", ""],
         ["random string", "invalid"],
-        ["wrong id type", potId?.replace(/^pot_/, "div_")],
+        ["wrong id type", potId.replace(/^pot_/, "div_")],
         ["null", null as unknown as string],
         ["undefined", undefined as unknown as string],
       ])("invalid pot_id: %s", (_label, badId) => {
@@ -482,7 +506,7 @@ describe("potResults", () => {
       it.each([
         ["empty string", ""],
         ["random string", "invalid"],
-        ["wrong id type", potId?.replace(/^pot_/, "div_")],
+        ["wrong id type", lastGamePotId.replace(/^pot_/, "div_")],
         ["null", null as unknown as string],
         ["undefined", undefined as unknown as string],
       ])("invalid pot_id: %s", (_label, badId) => {
@@ -494,7 +518,7 @@ describe("potResults", () => {
       it("null tmntFullData", () => {
         expect(
           potLastGameResults(
-            potId,
+            lastGamePotId,
             null as unknown as tmntFullType,
             validRows,
             2,
@@ -505,7 +529,7 @@ describe("potResults", () => {
       it("undefined tmntFullData", () => {
         expect(
           potLastGameResults(
-            potId,
+            lastGamePotId,
             undefined as unknown as tmntFullType,
             validRows,
             2,
@@ -514,7 +538,7 @@ describe("potResults", () => {
       });
 
       it("empty potResultsRows", () => {
-        expect(potLastGameResults(potId, tmntFullData, [], 2)).toEqual([]);
+        expect(potLastGameResults(lastGamePotId, tmntFullData, [], 2)).toEqual([]);
       });
 
       it.each([
@@ -525,7 +549,7 @@ describe("potResults", () => {
       ])("non-array potResultsRows: %s", (_label, badRows) => {
         expect(
           potLastGameResults(
-            potId,
+            lastGamePotId,
             tmntFullData,
             badRows as unknown as potResultsRowType[],
             2,
@@ -544,7 +568,7 @@ describe("potResults", () => {
         ["string", "2" as unknown as number],
       ])("invalid numGames: %s", (_label, badNumGames) => {
         expect(
-          potLastGameResults(potId, tmntFullData, validRows, badNumGames),
+          potLastGameResults(lastGamePotId, tmntFullData, validRows, badNumGames),
         ).toEqual([]);
       });
 
@@ -556,7 +580,7 @@ describe("potResults", () => {
 
       it("tmntFullData with an empty potEntries array", () => {
         const noEntries: tmntFullType = { ...tmntFullData, potEntries: [] };
-        expect(potLastGameResults(potId, noEntries, validRows, 2)).toEqual([]);
+        expect(potLastGameResults(lastGamePotId, noEntries, validRows, 2)).toEqual([]);
       });
     });
 
@@ -568,13 +592,13 @@ describe("potResults", () => {
           makeRow(potPlayer(0), 3, 220),
           makeRow(potPlayer(1), 3, 230),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, 3);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 3);
         expect(result).toHaveLength(2);
         result.forEach((row) => expect(row.gameNum).toBe(3));
       });
 
       it("accepts numGames = 1", () => {
-        const result = potLastGameResults(potId, tmntFullData, validRows, 1);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, validRows, 1);
         expect(result).toEqual([validRows[0]]);
       });
 
@@ -583,12 +607,12 @@ describe("potResults", () => {
           makeRow(potPlayer(0), 1, 200),
           makeRow(potPlayer(0), maxGames, 250),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, maxGames);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, maxGames);
         expect(result).toEqual([rows[1]]);
       });
 
       it("returns an empty array when no rows are for the last game", () => {
-        const result = potLastGameResults(potId, tmntFullData, validRows, 3);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, validRows, 3);
         expect(result).toEqual([]);
       });
 
@@ -598,7 +622,7 @@ describe("potResults", () => {
           makeRow(potPlayer(0), 2, 200),
           makeRow(potPlayer(0), 4, 290),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, 2);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         expect(result).toEqual([rows[1]]);
       });
 
@@ -607,14 +631,14 @@ describe("potResults", () => {
           makeRow(potPlayer(0), 2, 200),
           makeRow(notInPotPlayerId, 2, 300),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, 2);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         expect(result).toHaveLength(1);
         expect(result[0].player_id).toBe(potPlayer(0));
       });
 
       it("returns an empty array when no rows belong to pot players", () => {
         const rows = [makeRow(notInPotPlayerId, 2, 300)];
-        expect(potLastGameResults(potId, tmntFullData, rows, 2)).toEqual([]);
+        expect(potLastGameResults(lastGamePotId, tmntFullData, rows, 2)).toEqual([]);
       });
 
       it("sorts rows by scoreWithHdcp, highest first", () => {
@@ -623,7 +647,7 @@ describe("potResults", () => {
           makeRow(potPlayer(1), 2, 250),
           makeRow(potPlayer(2), 2, 225),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, 2);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         expect(result.map((r) => r.scoreWithHdcp)).toEqual([250, 225, 200]);
       });
 
@@ -633,7 +657,7 @@ describe("potResults", () => {
           makeRow(potPlayer(1), 2, 200),
           makeRow(potPlayer(2), 2, 150),
         ];
-        const result = potLastGameResults(potId, tmntFullData, rows, 2);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         expect(result.map((r) => r.scoreWithHdcp)).toEqual([200, 150, null]);
       });
 
@@ -645,7 +669,7 @@ describe("potResults", () => {
           makeRow(potPlayer(1), 2, 240),
           makeRow(notInPotPlayerId, 2, 300),
         ];
-        const lastGame = potLastGameResults(potId, tmntFullData, rows, 2);
+        const lastGame = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         const allGames = potGameResults(potId, tmntFullData, rows, 2) as {
           gameNum: number;
           rows: potResultsRowType[];
@@ -660,20 +684,20 @@ describe("potResults", () => {
           makeRow(potPlayer(2), 2, 200),
         ];
         const copy = cloneDeep(rows);
-        potLastGameResults(potId, tmntFullData, rows, 2);
+        potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
         expect(rows).toEqual(copy);
       });
 
       it("returns a new array, not the input array", () => {
         const rows = [makeRow(potPlayer(0), 1, 200)];
-        const result = potLastGameResults(potId, tmntFullData, rows, 1);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 1);
         expect(result).not.toBe(rows);
         expect(result).toEqual(rows);
       });
 
       it("does not mutate tmntFullData", () => {
         const before = cloneDeep(tmntFullData.potEntries);
-        potLastGameResults(potId, tmntFullData, validRows, 2);
+        potLastGameResults(lastGamePotId, tmntFullData, validRows, 2);
         expect(tmntFullData.potEntries).toEqual(before);
       });
 
@@ -683,7 +707,7 @@ describe("potResults", () => {
           makeGameResult(notInPotPlayerId, divId1, [[250, 250], [260, 260]]),
         ];
         const rows = buildPotResultsRows(gameResults, 2);
-        const result = potLastGameResults(potId, tmntFullData, rows, 2);
+        const result = potLastGameResults(lastGamePotId, tmntFullData, rows, 2);
 
         expect(result.every((r) => r.player_id !== notInPotPlayerId)).toBe(true);
         expect(result[0]).toMatchObject({

@@ -74,11 +74,16 @@ const acdnErr = (pot: potType, errMsg: string) => ({
   message: getAcdnErrMsg(potName(pot), errMsg),
 });
 
-/** a pot type that is not used by any pot in the given division */
-const unusedPotType = (pots: potType[], divId: string) =>
-  [ptGame, ptLastGame, ptSeries].find(
-    (t) => !pots.some((p) => p.pot_type === t && p.div_id === divId),
-  )!;
+/** a pot type and division that no pot uses yet, so the pot can be added */
+const findUnusedPot = (pots: potType[]) => {
+  for (const div of divs) {
+    const potType = [ptGame, ptLastGame, ptSeries].find(
+      (t) => !pots.some((p) => p.pot_type === t && p.div_id === div.id),
+    );
+    if (potType) return { potType, div };
+  }
+  throw new Error("every division in the mock data already has every pot type");
+};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -206,16 +211,17 @@ describe("ZeroToNPots - interactions", () => {
       const pots = cleanPots();
       const { setPots } = renderPots({ pots });
 
-      await fillCreate(user, {
-        potType: unusedPotType(pots, divId1),
-        divName: scratchName,
-        fee: "5",
-      });
+      const { potType, div } = findUnusedPot(pots);
+      await fillCreate(user, { potType, divName: div.div_name, fee: "5" });
       await user.click(addBtn());
 
       const updated = lastArg<potType[]>(setPots);
       expect(updated).toHaveLength(pots.length + 1);
       expect(updated.slice(0, pots.length)).toEqual(pots);
+      expect(updated[pots.length]).toMatchObject({
+        pot_type: potType,
+        div_id: div.id,
+      });
     });
 
     it("gives the first new pot the next sort_order after the existing pots", async () => {
@@ -223,11 +229,8 @@ describe("ZeroToNPots - interactions", () => {
       const pots = cleanPots();
       const { setPots } = renderPots({ pots });
 
-      await fillCreate(user, {
-        potType: unusedPotType(pots, divId1),
-        divName: scratchName,
-        fee: "5",
-      });
+      const { potType, div } = findUnusedPot(pots);
+      await fillCreate(user, { potType, divName: div.div_name, fee: "5" });
       await user.click(addBtn());
 
       const updated = lastArg<potType[]>(setPots);

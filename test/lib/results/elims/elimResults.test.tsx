@@ -11,7 +11,7 @@ import {
   tgrHdcpKey,
   type tmntGameResult,
 } from "@/lib/types/resultsTypes";
-import type { elimPfType, tmntFullType } from "@/lib/types/types";
+import type { divType, elimPfType, tmntFullType } from "@/lib/types/types";
 import { getPlayerName } from "@/lib/getName";
 import {
   divId1,
@@ -74,6 +74,10 @@ type elimEntryRow = tmntFullType["elimEntries"][number];
  *   p7  190  191  192  193  228  199
  *   p8  230  231  232  263  261  239
  *
+ * Every player also bowls in the handicap division, so tmntResults has two
+ * rows per player. The handicap division rows, the wrong ones for these elims,
+ * are first: finding a row by player_id alone gets the wrong scores.
+ *
  * "Game N Alive" values:
  *   true  - in the elim for game N and advanced
  *   false - in the elim for game N and was eliminated
@@ -97,13 +101,42 @@ const unknownElimId = `elm_${"0".repeat(32)}`;
 const elim1MockPfs = mockElimPfs.filter((pf) => pf.elim_id === elimId1);
 const elim2MockPfs = mockElimPfs.filter((pf) => pf.elim_id === elimId2);
 
+const findHdcpDiv = (): divType => {
+  const div = mockTmntFullData.divs.find((d) => d.hdcp_per > 0);
+  if (!div) throw new Error("mock data has no handicap div");
+  return div;
+};
+const hdcpDiv = findHdcpDiv();
+
 /**
- * Builds tmntResults from mockGames, one row per player.
- * Only player_id, hdcp and the Game N / Game N + Hdcp columns are used by
- * buildElimResultsRows(); the other properties satisfy the type.
+ * Handicaps for the handicap division rows. They are picked to change who
+ * advances in elimId1:
+ *   game 1: p7 260, p3 255, p4 245, p6 239 advance
+ *   game 2: p7 261, p3 256 advance
+ *   game 3: p7 262, p3 257
+ * With the Scratch division rows the finalists are p8 and p5.
  */
-const buildResults = (
-  hdcpByPlayer: Record<string, number> = {},
+const hdcpDivHdcps: Record<string, number> = {
+  [playerId1]: 30,
+  [playerId2]: 20,
+  [playerId3]: 60,
+  [playerId4]: 40,
+  [playerId5]: 5,
+  [playerId6]: 10,
+  [playerId7]: 70,
+  [playerId8]: 0,
+  [playerId9]: 15,
+  [playerId10]: 25,
+};
+
+/**
+ * Builds the results for one division from mockGames, one row per player.
+ * Only player_id, div_id, hdcp and the Game N / Game N + Hdcp columns are used
+ * by buildElimResultsRows(); the other properties satisfy the type.
+ */
+const buildDivResults = (
+  div: Pick<divType, "id" | "div_name" | "sort_order">,
+  hdcpByPlayer: Record<string, number>,
 ): tmntGameResult[] => {
   const byPlayer = new Map<string, tmntGameResult>();
 
@@ -113,9 +146,9 @@ const buildResults = (
       const hdcp = hdcpByPlayer[game.player_id] ?? 0;
       result = {
         player_id: game.player_id,
-        div_id: divId1,
-        div_name: "Scratch",
-        sort_order: 1,
+        div_id: div.id,
+        div_name: div.div_name,
+        sort_order: div.sort_order,
         tmnt_name: mockTmntFullData.tmnt.tmnt_name,
         start_date: "2025-09-01",
         full_name: getPlayerName(mockTmntFullData.players, game.player_id),
@@ -132,6 +165,21 @@ const buildResults = (
 
   return [...byPlayer.values()];
 };
+
+/**
+ * Builds tmntResults: every player's handicap division row, then every
+ * player's Scratch division row. hdcpByPlayer is for the Scratch division
+ * rows, the ones the elims use.
+ */
+const buildResults = (
+  hdcpByPlayer: Record<string, number> = {},
+): tmntGameResult[] => [
+  ...buildDivResults(hdcpDiv, hdcpDivHdcps),
+  ...buildDivResults(
+    { id: divId1, div_name: "Scratch", sort_order: 1 },
+    hdcpByPlayer,
+  ),
+];
 
 /**
  * Returns a copy of results where the given players have null scores
@@ -155,6 +203,7 @@ const withNullScores = (
 /**
  * Returns a copy of results with one player's handicapped score for one game
  * replaced. The scratch score is set to match (score - hdcp).
+ * Only changes the player's Scratch division row, the one the elims use.
  */
 const withHdcpScore = (
   results: tmntGameResult[],
@@ -163,7 +212,7 @@ const withHdcpScore = (
   hdcpScore: number,
 ): tmntGameResult[] =>
   results.map((result) => {
-    if (result.player_id !== playerId) return result;
+    if (result.player_id !== playerId || result.div_id !== divId1) return result;
     const copy = cloneDeep(result);
     copy[tgrHdcpKey(game)] = hdcpScore;
     copy[tgrGameKey(game)] = hdcpScore - copy.hdcp;
@@ -179,14 +228,16 @@ const withAddedEntries = (entries: elimEntryRow[]): tmntFullType => ({
   elimEntries: [...mockTmntFullData.elimEntries, ...entries],
 });
 
-/** returns results with the given rows replacing the rows for the same players */
+/** returns results with the given rows replacing the same players' rows in the same division */
 const withReplacedResults = (
   results: tmntGameResult[],
   replacements: tmntGameResult[],
 ): tmntGameResult[] =>
   results.map(
     (result) =>
-      replacements.find((r) => r.player_id === result.player_id) ?? result,
+      replacements.find(
+        (r) => r.player_id === result.player_id && r.div_id === result.div_id,
+      ) ?? result,
   );
 
 /**
@@ -309,7 +360,7 @@ describe("buildElimResultsRows", () => {
 
     it("has no rows for players 9 and 10, who have results but are not entered", () => {
       // the mock has scores for all 10 players
-      expect(results).toHaveLength(10);
+      expect(new Set(results.map((r) => r.player_id)).size).toBe(10);
       const ids = rows.map((r) => r.player_id);
       expect(ids).not.toContain(playerId9);
       expect(ids).not.toContain(playerId10);
@@ -674,6 +725,221 @@ describe("buildElimResultsRows", () => {
       expect(rows).toHaveLength(6);
       expect(ids).not.toContain(playerId7);
       expect(ids).not.toContain(playerId8);
+    });
+  });
+
+  describe("players with results in two divisions", () => {
+    /** copy of the mock tournament with elimId1 moved to the handicap division */
+    const elim1InHdcpDiv: tmntFullType = {
+      ...mockTmntFullData,
+      elims: mockTmntFullData.elims.map((elim) =>
+        elim.id === elimId1 ? { ...elim, div_id: hdcpDiv.id } : elim,
+      ),
+    };
+
+    it("the mock has the wrong division's result first for every player", () => {
+      const elim1 = mockTmntFullData.elims.find((elim) => elim.id === elimId1);
+      expect(elim1?.div_id).toBe(divId1);
+      expect(hdcpDiv.id).not.toBe(divId1);
+
+      allPlayerIds.forEach((id) => {
+        const divIds = results
+          .filter((result) => result.player_id === id)
+          .map((result) => result.div_id);
+        expect(divIds).toEqual([hdcpDiv.id, divId1]);
+      });
+    });
+
+    it("uses each player's result from the elim's division, not the first one found", () => {
+      const rows = buildElimResultsRows(
+        elimId1,
+        mockTmntFullData,
+        results,
+        elim1MockPfs,
+      );
+
+      expect(rows).toHaveLength(8);
+      allPlayerIds.forEach((id) => {
+        const row = rowFor(rows, id);
+        const scratchResult = results.find(
+          (result) => result.player_id === id && result.div_id === divId1,
+        );
+        expect(row.hdcp).toBe(0);
+        expect(row[tgrGameKey(1)]).toBe(scratchResult?.[tgrGameKey(1)]);
+        expect(row[tgrHdcpKey(1)]).toBe(scratchResult?.[tgrHdcpKey(1)]);
+      });
+      // p7: 190 in the Scratch division, 190 + 70 in the handicap division
+      expect(rowFor(rows, playerId7)[tgrHdcpKey(1)]).toBe(190);
+    });
+
+    it("picks the finalists and prize winners from the elim's division", () => {
+      const rows = buildElimResultsRows(
+        elimId1,
+        mockTmntFullData,
+        results,
+        elim1MockPfs,
+      );
+
+      // p7 and p3 would be the finalists with the handicap division results
+      const finalists = rows.filter((row) => row[erAliveKey(3)] === true);
+      expect(finalists.map((row) => row.player_id)).toEqual([
+        playerId8,
+        playerId5,
+      ]);
+      const paid = rows.filter((row) => row.prize !== null);
+      expect(paid.map((row) => row.player_id)).toEqual([playerId8, playerId5]);
+    });
+
+    it("uses the handicap division's results for an elim in the handicap division", () => {
+      const rows = buildElimResultsRows(
+        elimId1,
+        elim1InHdcpDiv,
+        results,
+        elim1MockPfs,
+      );
+
+      const p7Row = rowFor(rows, playerId7);
+      expect(p7Row.hdcp).toBe(70);
+      expect(p7Row[tgrGameKey(1)]).toBe(190);
+      expect(p7Row[tgrHdcpKey(1)]).toBe(260);
+
+      const finalists = rows.filter((row) => row[erAliveKey(3)] === true);
+      expect(finalists.map((row) => row.player_id)).toEqual([
+        playerId7,
+        playerId3,
+      ]);
+    });
+
+    it("finds the handicap division's results when they are last", () => {
+      const rows = buildElimResultsRows(
+        elimId1,
+        elim1InHdcpDiv,
+        [...results].reverse(),
+        elim1MockPfs,
+      );
+
+      allPlayerIds.forEach((id) => {
+        expect(rowFor(rows, id).hdcp).toBe(hdcpDivHdcps[id]);
+      });
+    });
+
+    it("has no row for a player whose only result is in another division", () => {
+      const noScratchP7 = results.filter(
+        (result) => result.player_id !== playerId7 || result.div_id !== divId1,
+      );
+
+      const rows = buildElimResultsRows(
+        elimId1,
+        mockTmntFullData,
+        noScratchP7,
+        elim1MockPfs,
+      );
+
+      expect(rows).toHaveLength(7);
+      expect(rows.map((row) => row.player_id)).not.toContain(playerId7);
+    });
+  });
+
+  /**
+   * All 8 players are entered in elimId1, but only some have a result in the
+   * elim's division. The number advancing is based on the players entered:
+   *   game 1: 4 advance, game 2: 2 advance
+   * If fewer players than that have results, they all advance.
+   */
+  describe("entered players with no results", () => {
+    /** results where only the given players have a Scratch division row */
+    const withScratchResultsOnlyFor = (playerIds: string[]): tmntGameResult[] =>
+      results.filter(
+        (result) =>
+          result.div_id !== divId1 || playerIds.includes(result.player_id),
+      );
+
+    const buildRowsFor = (playerIds: string[]): elimResults[] =>
+      buildElimResultsRows(
+        elimId1,
+        mockTmntFullData,
+        withScratchResultsOnlyFor(playerIds),
+        elim1MockPfs,
+      );
+
+    it("advances everyone when fewer players have results than the number advancing", () => {
+      // game 1: 4 advance, but only 3 have results: p8 230, p5 225, p1 201
+      const rows = buildRowsFor([playerId1, playerId5, playerId8]);
+
+      expect(rows).toHaveLength(3);
+      expect(aliveCount(rows, 1)).toBe(3);
+      // p1 advanced, so the game 2 score is kept
+      expect(rowFor(rows, playerId1)[tgrHdcpKey(2)]).toBe(202);
+    });
+
+    it("eliminates players again once there are more players than the number advancing", () => {
+      // game 2: 2 of the 3 advance: p8 231, p5 226; p1 202 out
+      const rows = buildRowsFor([playerId1, playerId5, playerId8]);
+
+      expect(aliveCount(rows, 2)).toBe(2);
+      expect(rowFor(rows, playerId1)[erAliveKey(2)]).toBe(false);
+      expect(rowFor(rows, playerId1)[tgrHdcpKey(3)]).toBeNull();
+      expect(rows.map((r) => r.player_id)).toEqual([
+        playerId8,
+        playerId5,
+        playerId1,
+      ]);
+    });
+
+    it("advances everyone when exactly the number advancing have results", () => {
+      const rows = buildRowsFor([playerId1, playerId3, playerId4, playerId7]);
+
+      expect(rows).toHaveLength(4);
+      expect(aliveCount(rows, 1)).toBe(4);
+      expect(aliveCount(rows, 2)).toBe(2);
+    });
+
+    it("eliminates only the lowest player when one more than the number advancing has results", () => {
+      // game 1: p8 230, p5 225, p4 205, p1 201 advance; p7 190 out.
+      // 4 advance because 8 are entered, not 3 because 5 have results
+      const rows = buildRowsFor([
+        playerId1,
+        playerId4,
+        playerId5,
+        playerId7,
+        playerId8,
+      ]);
+
+      expect(aliveCount(rows, 1)).toBe(4);
+      expect(rowFor(rows, playerId7)[erAliveKey(1)]).toBe(false);
+    });
+
+    it("keeps the only player with results alive in every game", () => {
+      // fewer players than the number advancing in game 1 (4) and game 2 (2)
+      const rows = buildRowsFor([playerId7]);
+
+      expect(rows).toHaveLength(1);
+      [1, 2, 3].forEach((game) => {
+        expect(aliveCount(rows, game)).toBe(1);
+      });
+      expect(rowFor(rows, playerId7)[tgrHdcpKey(3)]).toBe(192);
+      expect(rowFor(rows, playerId7).position).toBe(1);
+    });
+
+    it("works for an elim that starts at game 4", () => {
+      // game 4: 4 advance, but only 3 have results. game 5: p8 261, p3 242
+      // advance; p5 182 out
+      const rows = buildElimResultsRows(
+        elimId2,
+        mockTmntFullData,
+        withScratchResultsOnlyFor([playerId3, playerId5, playerId8]),
+        elim2MockPfs,
+      );
+
+      expect(aliveCount(rows, 4)).toBe(3);
+      expect(aliveCount(rows, 5)).toBe(2);
+      expect(rowFor(rows, playerId5)[erAliveKey(5)]).toBe(false);
+    });
+
+    it("returns an empty array when no entered player has results", () => {
+      // tmntResults is not empty: it still has the handicap division rows
+      expect(withScratchResultsOnlyFor([]).length).toBeGreaterThan(0);
+      expect(buildRowsFor([])).toEqual([]);
     });
   });
 

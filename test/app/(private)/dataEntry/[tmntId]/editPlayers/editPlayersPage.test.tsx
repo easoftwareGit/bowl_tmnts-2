@@ -31,6 +31,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import {
   playerEntryRow,
@@ -160,8 +161,9 @@ const tmntId = mockTmntFullData.tmnt.id;
 const otherTmntId = "tmt_00000000000000000000000000000000";
 const mockGuard = useUnsavedChangesGuard as jest.Mock;
 
-// 1 and 2 are in the scratch division, 3 and 4 in the handicap division
-const potIds = [potId1, potId2, potId3, potId4];
+// 1 and 2 are in the scratch division, 3 and 4 in the handicap division;
+// pot 5 (Series) is in the scratch division
+const potIds = [potId1, potId2, potId3, potId4, potId5];
 const brktIds = [brktId1, brktId2, brktId3, brktId4];
 const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
@@ -440,7 +442,7 @@ describe("EditPlayersPage", () => {
 
       // mock data: players 1-8 in both divisions, player 9 in div1 only,
       // player 10 in div2 only -> 9 entries in each division;
-      // players 1-6 in all 4 pots, players 1-8 in all 4 eliminators
+      // players 1-6 in all 5 pots, players 1-8 in all 4 eliminators
       expect(screen.getByTestId(`inputDivEntryCount${divId1}`)).toHaveValue("9");
       expect(screen.getByTestId(`inputDivEntryCount${divId2}`)).toHaveValue("9");
       potIds.forEach((potId) => {

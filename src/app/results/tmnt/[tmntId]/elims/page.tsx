@@ -35,6 +35,7 @@ import {
 import {
   buildElimResultsRows,
   elimResults,  
+  erAliveKey,  
   getElimAdvancingScores,
 } from "@/lib/results/elims/elimResults";
 import ElimGame from "./elimGame";
@@ -314,9 +315,16 @@ const ElimsPage = () => {
     [elimResultsRows, activeElim],
   );
 
-  const resultsFinal =
-    elimResultsRows.length > 0 && elimResultsRows[0]?.position != null;
-  const lastCashIndex = justElimPfs.length - 1;
+  // players are only marked alive in the last game once it is completed.
+  // position can't be used: it is also set while the elim is in progress
+  const lastGame = activeElim ? activeElim.start + activeElim.games - 1 : 0;
+  const resultsFinal = elimResultsRows.some(
+    (row) => row[erAliveKey(lastGame)] === true,
+  );
+    // final: the last player paid, so a tie for the last place is above the line
+  const lastCashIndex = resultsFinal
+    ? elimResultsRows.filter((row) => row.prize != null).length - 1
+    : justElimPfs.length - 1;
 
   /*********************************************/
   /* render loading/error until data is loaded */
@@ -520,7 +528,7 @@ const ElimsPage = () => {
                           className={index === lastCashIndex ? "cut-row" : ""}
                         >
                           <td className="text-center align-middle">
-                            {row.position}
+                            {(row.prize != null ? row.position : "")}
                           </td>
                           <td className="text-start align-middle">
                             <Link

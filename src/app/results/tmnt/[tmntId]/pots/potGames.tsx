@@ -69,7 +69,6 @@ const PotGames = ({
     <div className="d-flex justify-content-center">
 
       {/* scrolls sideways when the pot columns do not fit the page */}
-      {/* <div className="overflow-x-auto" data-testid="pots-columns-scroll"> */}
       <FitWindowScroll testId="pots-columns-scroll">
         <div
           className="d-flex flex-nowrap align-items-start gap-2 pb-2"
@@ -107,33 +106,6 @@ const PotGames = ({
               ))}
             </tbody>
           </table>          
-          {/* <table
-            className="table table-sm table-striped table-hover w-auto flex-shrink-0"
-            data-testid="pot-payouts"
-          >
-            <thead style={{ position: "sticky", top: 0, zIndex: 1 }}>
-              <tr>
-                <th
-                  className="text-center align-middle"
-                  style={{ width: potPayoutWidth }}
-                >
-                  Game $
-                </th>
-              </tr>
-            </thead>
-            <tbody className="table-group-divider small">
-              {potPrizeFund.map((potPrize) => (
-                <tr key={potPrize.id}>
-                  <td className="text-center align-middle text-success">
-                    {formatValueSymbSep2Dec(
-                      potPrize.amount.toString(),
-                      localConfig,
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table> */}
 
           {gameResults.map(({ gameNum, rows }) => (
             <table
@@ -169,8 +141,7 @@ const PotGames = ({
               </tbody>
             </table>
           ))}
-        </div>
-      {/* </div> */}
+        </div>      
       </FitWindowScroll>
     </div>
   );

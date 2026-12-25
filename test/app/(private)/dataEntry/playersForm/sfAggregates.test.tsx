@@ -27,6 +27,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
 // ---------------------------------------------------------------------------
@@ -36,7 +37,7 @@ import {
 const { divs, pots, brkts, elims } = mockTmntFullData;
 
 // ids in mockTmntFullData, in sort order
-const potIds = [potId1, potId2, potId3, potId4];
+const potIds = [potId1, potId2, potId3, potId4, potId5];
 const brktIds = [brktId1, brktId2, brktId3, brktId4];
 const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
@@ -154,6 +155,7 @@ describe("createAggregates", () => {
         entryFeeColName(potId2),
         entryFeeColName(potId3),
         entryFeeColName(potId4),
+        entryFeeColName(potId5),
         entryNumBrktsColName(brktId1),
         entryFeeColName(brktId1),
         entryNumBrktsColName(brktId2),
@@ -195,8 +197,8 @@ describe("createAggregates", () => {
     it("is used by every Sum aggregate", () => {
       const footers = new Set(sumAggregates().map((a) => a.footerTemplate));
 
-      // feeTotal 1 + divs 2 + pots 4 + brkts 4 x 2 (count and fee) + elims 4
-      expect(sumAggregates()).toHaveLength(19);
+      // feeTotal 1 + divs 2 + pots 5 + brkts 4 x 2 (count and fee) + elims 4
+      expect(sumAggregates()).toHaveLength(20);
       expect(footers.size).toBe(1);
     });
 

@@ -11,7 +11,6 @@ import type {
   elimType,
   brktType,
   potType,  
-  testDateType,
   dataOneTmntType,
   playerType,
   divEntryType,
@@ -692,13 +691,6 @@ export const linkedInitDataOneTmnt = (userId: string): dataOneTmntType => {
 
   return initData;
 };
-
-export const initTestDate: testDateType = {
-  id: 0,
-  sod: new Date(Date.UTC(2000, 0, 1)),
-  eod: new Date(Date.UTC(2000, 0, 1, 23, 59, 59, 999)),
-  gmt: new Date(Date.UTC(2000, 0, 1, 1, 2, 3, 0))        
-}
 
 export const noUpdates: putManyReturnType = {
   updates: 0,

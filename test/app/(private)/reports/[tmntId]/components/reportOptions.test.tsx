@@ -33,6 +33,7 @@ const reports = [
   { id: "scoreGrid", label: "Scores Grid" },
   { id: "balanceSheet", label: "Balance Sheet" },
   { id: "dirExpenses", label: "Director Expenses" },
+  { id: "playerPayout", label: "Player Payout" },
 ];
 
 // reports that are enabled at each stage
@@ -41,8 +42,14 @@ const entriesReportIds = [
   "recapsPerTeam",
   "balanceSheet",
   "dirExpenses",
+  "playerPayout",
 ];
 const scoresReportIds = reports.map(({ id }) => id);
+
+// reports that need scores, so are disabled at the ENTRIES stage
+const scoresOnlyReports = reports.filter(
+  ({ id }) => !entriesReportIds.includes(id),
+);
 
 // every stage before entries (e.g. DEFINE); no reports are enabled
 const preEntryStages = Object.values(SquadStage).filter(
@@ -50,6 +57,8 @@ const preEntryStages = Object.values(SquadStage).filter(
 );
 
 const noReportsTitle = /No reports enabled yet/;
+const noReportsFullTitle =
+  "No reports enabled yet. Edit players, then Validate & Save.";
 
 /***********
  * Helpers *
@@ -119,6 +128,13 @@ describe("ReportOptions", () => {
       );
     });
 
+    it("lists the Player Payout report last", () => {
+      renderReportOptions();
+      const options = screen.getAllByRole("option") as HTMLOptionElement[];
+      expect(options[options.length - 1]).toHaveValue("playerPayout");
+      expect(options[options.length - 1]).toHaveTextContent("Player Payout");
+    });
+
     it("selects the first report by default", () => {
       renderReportOptions();
       expect(getSelect()).toHaveValue("recapsPerPair");
@@ -149,9 +165,12 @@ describe("ReportOptions", () => {
       }
     });
 
+    // the Scores Grid needs the scores
     it("disables only the Scores Grid at the ENTRIES stage", () => {
       renderReportOptions({ stage: SquadStage.ENTRIES });
+      expect(scoresOnlyReports.map(({ id }) => id)).toEqual(["scoreGrid"]);
       expect(getOption("Scores Grid")).toBeDisabled();
+      expect(getOption("Player Payout")).toBeEnabled();
       expect(getOption("Director Expenses")).toBeEnabled();
       expect(getOption("Balance Sheet")).toBeEnabled();
     });
@@ -188,6 +207,14 @@ describe("ReportOptions", () => {
         expect(screen.getByTitle(noReportsTitle)).toContainElement(
           getGenerateButton(),
         );
+        unmount();
+      });
+    });
+
+    it("spells the tooltip correctly", () => {
+      preEntryStages.forEach((stage) => {
+        const { unmount } = renderReportOptions({ stage });
+        expect(screen.getByTitle(noReportsFullTitle)).toBeInTheDocument();
         unmount();
       });
     });
@@ -238,14 +265,25 @@ describe("ReportOptions", () => {
       expect(mockPush).toHaveBeenCalledWith(`/reports/${tmntId}/dirExpenses`);
     });
 
-    it("does not go to a disabled report, even if it is selected", () => {
-      // a disabled option can't be picked in the browser, but the value can
-      // still be set; handlePrint must refuse it
-      renderReportOptions({ stage: SquadStage.ENTRIES });
-      selectReport("scoreGrid");
+    it("goes to the Player Payout report", () => {
+      renderReportOptions();
+      selectReport("playerPayout");
       fireEvent.click(getGenerateButton());
-      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith(`/reports/${tmntId}/playerPayout`);
     });
+
+    // a disabled option can't be picked in the browser, but the value can
+    // still be set; handlePrint must refuse it
+    it.each(scoresOnlyReports)(
+      "does not go to '$label' at the ENTRIES stage, even if it is selected",
+      ({ id }) => {
+        renderReportOptions({ stage: SquadStage.ENTRIES });
+        selectReport(id);
+        fireEvent.click(getGenerateButton());
+        expect(mockPush).not.toHaveBeenCalled();
+      },
+    );
 
     it("uses the tmntId it was given", () => {
       renderReportOptions({ tmntId: "tmt_other" });
@@ -357,6 +395,27 @@ describe("ReportOptions", () => {
       selectReport("dirExpenses");
       rerender(<ReportOptions {...props} stage={SquadStage.SCORES} />);
       expect(getSelect()).toHaveValue("dirExpenses");
+    });
+
+    it("keeps Player Payout selected when the stage changes", () => {
+      const { props, rerender } = renderReportOptions({ stage: SquadStage.SCORES });
+      selectReport("playerPayout");
+      rerender(<ReportOptions {...props} stage={SquadStage.ENTRIES} />);
+      expect(getSelect()).toHaveValue("playerPayout");
+      // enabled at both stages, so Generate still works
+      fireEvent.click(getGenerateButton());
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith(`/reports/${tmntId}/playerPayout`);
+    });
+
+    it("keeps the Scores Grid selected, but does not go to it, when the stage changes to ENTRIES", () => {
+      const { props, rerender } = renderReportOptions({ stage: SquadStage.SCORES });
+      selectReport("scoreGrid");
+      rerender(<ReportOptions {...props} stage={SquadStage.ENTRIES} />);
+      expect(getSelect()).toHaveValue("scoreGrid");
+      // still selected, but now disabled, so Generate does nothing
+      fireEvent.click(getGenerateButton());
+      expect(mockPush).not.toHaveBeenCalled();
     });
   });
 });

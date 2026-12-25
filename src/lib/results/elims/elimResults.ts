@@ -45,7 +45,7 @@ const getAllPlayerData = (
   const allPlayerData: elimResults[] = [];
   elimPlayerIds.forEach((playerId) => {
     const playerResults = tmntResults.find(
-      (result) => result.player_id === playerId,
+      (result) => result.player_id === playerId && result.div_id === elim.div_id,
     );
     if (playerResults) {
       const playerRow: elimResults = {
@@ -140,8 +140,9 @@ export const buildElimResultsRows = (
     }
 
     // handicap score of the last advancing player (ties at that score advance)
-    const advancingScore = alivePlayers[numAdvancing - 1][tgrHdcpKey(game)] ?? 0;
-
+    const lastAdvancing = alivePlayers[Math.min(numAdvancing, alivePlayers.length) - 1];
+    const advancingScore = lastAdvancing?.[tgrHdcpKey(game)] ?? 0;    
+    
     alivePlayers.forEach((row) => {
       row[erAliveKey(game)] = (row[tgrHdcpKey(game)] ?? 0) >= advancingScore;
     });

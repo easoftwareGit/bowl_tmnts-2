@@ -3,6 +3,8 @@ import {
   formatValue2Dec,
   formatValuePercent2Dec,
   formatDecimalValue,
+  toTruncatedCents,
+  formatCents,
 } from "@/lib/currency/formatValue";
 import { IntlConfig } from "@/lib/currency/components/CurrencyInputProps";
 import { getLocaleConfig } from "@/lib/currency/components/utils";
@@ -199,6 +201,102 @@ describe("formatValues.ts", () => {
     it("should handle very large decimal values", () => {
       const result = formatValuePercent2Dec(123456789.1234);
       expect(result).toBe("12345678912.34%");
+    });
+  });
+
+  describe("toTruncatedCents", () => {
+    it("should convert whole dollars to cents", () => {
+      expect(toTruncatedCents(10)).toBe(1000);
+    });
+    it("should return 0 for 0 dollars", () => {
+      expect(toTruncatedCents(0)).toBe(0);
+    });
+    it("should convert dollars with exactly two decimals to cents", () => {
+      expect(toTruncatedCents(12.34)).toBe(1234);
+    });
+    it("should convert dollars with one decimal to cents", () => {
+      expect(toTruncatedCents(3.1)).toBe(310);
+    });
+    it("should round down (truncate), not round to nearest: 35 / 3 -> 1166", () => {
+      expect(toTruncatedCents(35 / 3)).toBe(1166);
+    });
+    it("should truncate 11.669 to 1166, not round up to 1167", () => {
+      expect(toTruncatedCents(11.669)).toBe(1166);
+    });
+    it("should truncate 2 / 3 to 66", () => {
+      expect(toTruncatedCents(2 / 3)).toBe(66);
+    });
+    it("should truncate an amount under one cent to 0", () => {
+      expect(toTruncatedCents(0.009)).toBe(0);
+    });
+    it("should convert one cent", () => {
+      expect(toTruncatedCents(0.01)).toBe(1);
+    });
+    it("should convert a large amount", () => {
+      expect(toTruncatedCents(1234567.89)).toBe(123456789);
+    });
+    it("should always return a whole number of cents", () => {
+      [35 / 3, 2 / 3, 12.34, 1234567.89, 0.01, 100 / 7].forEach((dollars) => {
+        expect(Number.isInteger(toTruncatedCents(dollars))).toBe(true);
+      });
+    });
+
+    // Each of these amounts times 100 is just under a whole number in
+    // floating point (4.35 * 100 = 434.99999999999994). They pass only if
+    // truncateToTwoDecimals guards against it; otherwise a cent is lost.
+    describe("floating point amounts just under a whole cent", () => {
+      it("should convert 0.29 to 29", () => {
+        expect(toTruncatedCents(0.29)).toBe(29);
+      });
+      it("should convert 0.57 to 57", () => {
+        expect(toTruncatedCents(0.57)).toBe(57);
+      });
+      it("should convert 1.15 to 115", () => {
+        expect(toTruncatedCents(1.15)).toBe(115);
+      });
+      it("should convert 4.35 to 435", () => {
+        expect(toTruncatedCents(4.35)).toBe(435);
+      });
+    });
+  });
+
+  describe("formatCents", () => {
+    it("should format whole dollars in cents", () => {
+      expect(formatCents(1000)).toBe("$10.00");
+    });
+    it("should format 0 cents", () => {
+      expect(formatCents(0)).toBe("$0.00");
+    });
+    it("should format one cent", () => {
+      expect(formatCents(1)).toBe("$0.01");
+    });
+    it("should format single digit cents", () => {
+      expect(formatCents(5)).toBe("$0.05");
+    });
+    it("should pad ten cents to two decimals", () => {
+      expect(formatCents(10)).toBe("$0.10");
+    });
+    it("should format dollars and cents", () => {
+      expect(formatCents(1166)).toBe("$11.66");
+    });
+    it("should add group separators", () => {
+      expect(formatCents(123456)).toBe("$1,234.56");
+    });
+    it("should format a large amount", () => {
+      expect(formatCents(123456789)).toBe("$1,234,567.89");
+    });
+  });
+
+  describe("toTruncatedCents and formatCents together", () => {
+    it("should format a truncated amount: 35 / 3 -> $11.66", () => {
+      expect(formatCents(toTruncatedCents(35 / 3))).toBe("$11.66");
+    });
+    it("should total the amounts shown, not the raw amounts ($11.66 + $11.66 = $23.32)", () => {
+      const cents = toTruncatedCents(35 / 3) + toTruncatedCents(35 / 3);
+      expect(cents).toBe(2332);
+      expect(formatCents(cents)).toBe("$23.32");
+      // the raw total would truncate to $23.33
+      expect(formatCents(toTruncatedCents((35 / 3) * 2))).toBe("$23.33");
     });
   });
 });

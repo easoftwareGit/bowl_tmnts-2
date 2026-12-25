@@ -18,8 +18,7 @@ import PotGames from "@/app/results/tmnt/[tmntId]/pots/potGames";
 import PotLastGame from "@/app/results/tmnt/[tmntId]/pots/potLastGame";
 import PotSeries from "@/app/results/tmnt/[tmntId]/pots/potsSeries";
 import { getPotShortName } from "@/lib/getName";
-import { initPot } from "@/lib/db/initVals";
-import { ptGame, ptLastGame } from "@/lib/validation/constants";
+import { ptGame, ptLastGame, ptSeries } from "@/lib/validation/constants";
 import { tmntGameResult } from "@/lib/types/resultsTypes";
 import { potPfType, potType, tmntFullType } from "@/lib/types/types";
 import {
@@ -33,7 +32,7 @@ import {
   potId2,
   potId3,
   potId4,
-  squadId1,
+  potId5,
   tmntId,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
 
@@ -209,7 +208,6 @@ const lastProps = <P,>(lastCall: [P] | undefined): P => {
 // ---------------------------------------------------------------------------
 
 const otherTmntId = "tmt_00000000000000000000000000000000";
-const seriesPotId = "pot_99999999999999999999999999999999";
 const numGames = 6; // mock squad has 6 games
 
 // mock tmnt has max_score_300: true
@@ -228,7 +226,7 @@ describe("PotsPage", () => {
   let tmntFullData: tmntFullType;
   let gamePot: potType; // mock pots[0]
   let lastGamePot: potType; // mock pots[1]
-  let seriesPot: potType; // added, same div and squad as the mock pots
+  let seriesPot: potType; // mock pots[4], same div as the other two
   let tmntResults: tmntGameResult[];
   let potPfs: potPfType[];
   let potResultsRows: potResultsRowType[];
@@ -296,15 +294,7 @@ describe("PotsPage", () => {
     tmntFullData = cloneDeep(mockTmntFullData);
     gamePot = at(tmntFullData.pots, 0);
     lastGamePot = at(tmntFullData.pots, 1);
-    seriesPot = {
-      ...initPot,
-      id: seriesPotId,
-      squad_id: squadId1,
-      div_id: divId1,
-      sort_order: 3,
-      fee: "20",
-      pot_type: "Series",
-    };
+    seriesPot = at(tmntFullData.pots, 4);
     tmntFullData.pots = [gamePot, lastGamePot, seriesPot];
 
     // only passed through: calcNumGames and buildPotResultsRows are mocked
@@ -324,7 +314,7 @@ describe("PotsPage", () => {
 
   // -------------------------------------------------------------------------
   describe("mock data", () => {
-    it("has a game pot then a last game pot for each division", () => {
+    it("has a game pot then a last game pot for each division, then a scratch series pot", () => {
       const mockPots = mockTmntFullData.pots.map(({ id, div_id, pot_type }) => ({
         id,
         div_id,
@@ -335,10 +325,11 @@ describe("PotsPage", () => {
         { id: potId2, div_id: divId1, pot_type: ptLastGame },
         { id: potId3, div_id: divId2, pot_type: ptGame },
         { id: potId4, div_id: divId2, pot_type: ptLastGame },
+        { id: potId5, div_id: divId1, pot_type: ptSeries },
       ]);
     });
 
-    it("has one prize for each game pot and two for each last game pot", () => {
+    it("has one prize for each game and series pot, and two for each last game pot", () => {
       const amountsFor = (potId: string) =>
         potPfs.filter((pf) => pf.pot_id === potId).map((pf) => Number(pf.amount));
 
@@ -348,6 +339,8 @@ describe("PotsPage", () => {
       // last game pots: 1st and 2nd place
       expect(amountsFor(potId2)).toEqual([45, 10]);
       expect(amountsFor(potId4)).toEqual([45, 10]);
+      // series pot: 1st place only, paid once
+      expect(amountsFor(potId5)).toEqual([25]);
     });
   });
 
@@ -1248,8 +1241,8 @@ describe("PotsPage", () => {
   // -------------------------------------------------------------------------
   describe("pots in more than one division", () => {
     beforeEach(() => {
-      // all 4 mock pots: scratch game, scratch last game,
-      // handicap game, handicap last game
+      // all 5 mock pots: scratch game, scratch last game,
+      // handicap game, handicap last game, scratch series
       tmntFullData.pots = cloneDeep(mockTmntFullData.pots);
       setTmntHook();
     });
@@ -1257,7 +1250,7 @@ describe("PotsPage", () => {
     it("renders a button for each pot in both divisions", () => {
       render(<PotsPage />);
       const buttons = getPotButtons();
-      expect(buttons).toHaveLength(4);
+      expect(buttons).toHaveLength(5);
       tmntFullData.pots.forEach((pot, i) => {
         expect(at(buttons, i)).toHaveTextContent(getPotShortName(pot, tmntFullData.divs));
       });
@@ -1295,6 +1288,18 @@ describe("PotsPage", () => {
       expect(at(getPotButtons(), 3)).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByTestId("pot-last-game")).toHaveTextContent(potId4);
       expect(lastProps(mockPotLastGame.mock.lastCall).pot_id).toBe(potId4);
+    });
+
+    it("renders PotSeries when the series pot, listed after the other division's pots, is selected", async () => {
+      const user = userEvent.setup();
+      render(<PotsPage />);
+
+      await user.click(at(getPotButtons(), 4));
+
+      expect(at(getPotButtons(), 4)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+      expect(screen.getByTestId("pot-series")).toHaveTextContent(potId5);
+      expect(lastProps(mockPotSeries.mock.lastCall).pot_id).toBe(potId5);
     });
   });  
 });

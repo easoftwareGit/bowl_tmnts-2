@@ -38,6 +38,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
   mockByePlayer,
   timeStampNumber,
 } from "../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
@@ -54,6 +55,7 @@ const cloneTmnt = (): tmntFullType => cloneDeep(mockTmntFullData);
 //   divId2 (Handicap) "64"  players 1-8, "85" player 10
 //   potId1 / potId3   "20"  players 1-6
 //   potId2 / potId4   "10"  players 1-6
+//   potId5 (Series)   "5"   players 1-6
 //   brktId1 / brktId2       player 1: 10 brackets, fee "50"; players 2-8: 8 brackets, fee "40"
 //   brktId3 / brktId4       players 1-8: 8 brackets, fee "40"
 //   elimId1 - elimId4 "5"   players 1-8
@@ -70,16 +72,16 @@ const potPlayerIds = [
 ];
 const noPotPlayerIds = [playerId7, playerId8];
 
-const potIds = [potId1, potId2, potId3, potId4];
+const potIds = [potId1, potId2, potId3, potId4, potId5];
 const brktIds = [brktId1, brktId2, brktId3, brktId4];
 const elimIds = [elimId1, elimId2, elimId3, elimId4];
 
-// pot fees for one player: 20 + 10 + 20 + 10
-const allPotFees = 60;
-// player 1: divs 85 + 64, pots 60, brkts 50 + 50 + 40 + 40, elims 4 x 5
-const player1FeeTotal = 409;
-// players 2-6: divs 85 + 64, pots 60, brkts 4 x 40, elims 4 x 5
-const players2To6FeeTotal = 389;
+// pot fees for one player: 20 + 10 + 20 + 10 + 5
+const allPotFees = 65;
+// player 1: divs 85 + 64, pots 65, brkts 50 + 50 + 40 + 40, elims 4 x 5
+const player1FeeTotal = 414;
+// players 2-6: divs 85 + 64, pots 65, brkts 4 x 40, elims 4 x 5
+const players2To6FeeTotal = 394;
 // players 7-8 (no pots): divs 85 + 64, brkts 4 x 40, elims 4 x 5
 const players7To8FeeTotal = 329;
 // player 9: divId1 only; player 10: divId2 only
@@ -431,6 +433,7 @@ describe("populatePlayerRows()", () => {
         expect(rowFor(rows, playerId)[entryFeeColName(potId2)]).toBe(10);
         expect(rowFor(rows, playerId)[entryFeeColName(potId3)]).toBe(20);
         expect(rowFor(rows, playerId)[entryFeeColName(potId4)]).toBe(10);
+        expect(rowFor(rows, playerId)[entryFeeColName(potId5)]).toBe(5);
       });
     });
 
@@ -457,6 +460,7 @@ describe("populatePlayerRows()", () => {
       expect(r3[entryFeeColName(potId2)]).toBe(10);
       expect(r3[entryFeeColName(potId3)]).toBe(20);
       expect(r3[entryFeeColName(potId4)]).toBe(10);
+      expect(r3[entryFeeColName(potId5)]).toBe(5);
     });
   });
 
@@ -650,7 +654,7 @@ describe("populatePlayerRows()", () => {
 
       const r1 = rowFor(rows, playerId1);
       expect(Number.isFinite(r1.feeTotal)).toBe(true);
-      // all 4 pot fees count as 0
+      // all 5 pot fees count as 0
       expect(r1.feeTotal).toBe(player1FeeTotal - allPotFees);
     });
 

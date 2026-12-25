@@ -114,3 +114,28 @@ export const calcPrizes = <T,>(
   return prizes;
 }
 
+/**
+ * Returns the ordinal name for a given position.
+ *
+ * @param {number} position - the position number
+ * @returns {string} the ordinal name (e.g., "1st", "2nd", "3rd", "11th",
+ *   "21st"), or "" if position is not a whole number above 0
+ */
+export const positionName = (position: number): string => {
+  if (!Number.isInteger(position) || position <= 0) return "";
+
+  // 11, 12 and 13 use "th", and so do 111, 112 and 113
+  const lastTwoDigits = position % 100;
+  if (lastTwoDigits >= 11 && lastTwoDigits <= 13) return `${position}th`;
+
+  switch (position % 10) {
+    case 1:
+      return `${position}st`;
+    case 2:
+      return `${position}nd`;
+    case 3:
+      return `${position}rd`;
+    default:
+      return `${position}th`;
+  }
+};

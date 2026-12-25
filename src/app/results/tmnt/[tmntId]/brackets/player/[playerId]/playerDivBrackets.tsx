@@ -13,6 +13,7 @@ import { getLocaleConfig } from "@/lib/currency/components/utils";
 import { getResultClassName } from "../../resultClassName";
 import { missingDataError } from "./playerBrktData";
 import { calcHandicap } from "@/lib/db/helpers";
+import { calcPlayerBrktEarnings } from "@/lib/results/brackets/brktEarnings";
 
 type PlayerDivBrktProps = {
   playerId: string;
@@ -89,10 +90,6 @@ const PlayerDivBrkts = ({
   if (brktList.brackets.length === 0)
     return missingDataError("Brackets not found.");
   if (!isNumber(brkt.fee)) return missingDataError("Bracket fee not found.");
-  // if (!isNumber(brkt.first))
-  //   return missingDataError("Bracket first amount not found.");
-  // if (!isNumber(brkt.second))
-  //   return missingDataError("Bracket second amount not found.");
 
   const playerName = fullName(playerRow.first_name, playerRow.last_name);
   const tmntId = tmntFullData.tmnt.id;
@@ -151,27 +148,7 @@ const PlayerDivBrkts = ({
     );
   };
 
-  /**
-   * Calculate total earnings for all the player's brackets
-   *
-   * note: this is only called when the player has a game 3 score
-   *
-   * @return {number} - total earnings for all of one player's brackets
-   */
-  const calcTotalEarnings = (): number =>
-    playerOneBrktIds.reduce((sum, oneBrktId) => {
-      const bindex = brktList.bracketIndexMap?.get(oneBrktId);
-      if (bindex === undefined) return sum;
-      const oneBrkt = brktList.brackets[bindex];
-      if (!oneBrkt) return sum;
-      if (
-        oneBrkt.winnerIds.has(playerId) ||
-        oneBrkt.runnerUpIds.has(playerId)
-      ) {
-        return sum + oneBrkt.playerEarnings(playerId);
-      }
-      return sum;
-    }, 0);  
+  const calcTotalEarnings = (): number => calcPlayerBrktEarnings(brktList, playerId);
 
   const bracketSummaryElement = (): JSX.Element => {    
     const summaryWidth = "230px";

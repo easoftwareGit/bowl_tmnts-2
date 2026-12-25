@@ -1,6 +1,10 @@
 // test/lib/results/calcResults.test.tsx
 // tests for src/lib/results/calcResult.ts
-import { calcPositions, calcPrizes } from "@/lib/results/calcResults";
+import {
+  calcPositions,
+  calcPrizes,
+  positionName,
+} from "@/lib/results/calcResults";
 import type {
   divPfType,
   elimPfType,
@@ -621,5 +625,61 @@ describe("calcPrizes", () => {
       expect(JSON.stringify(results)).toBe(resultsBefore);
       expect(JSON.stringify(funds)).toBe(fundsBefore);
     });
+  });
+});
+
+describe("positionName", () => {
+  it.each([
+    [1, "1st"],
+    [2, "2nd"],
+    [3, "3rd"],
+    [4, "4th"],
+    [9, "9th"],
+    [10, "10th"],
+    [20, "20th"],
+    [100, "100th"],
+  ])("returns the name for position %p", (position, expected) => {
+    expect(positionName(position)).toBe(expected);
+  });
+
+  // these end in 1, 2 or 3, but use "th"
+  it.each([
+    [11, "11th"],
+    [12, "12th"],
+    [13, "13th"],
+    [111, "111th"],
+    [112, "112th"],
+    [113, "113th"],
+  ])("uses 'th' for position %p", (position, expected) => {
+    expect(positionName(position)).toBe(expected);
+  });
+
+  it.each([
+    [21, "21st"],
+    [22, "22nd"],
+    [23, "23rd"],
+    [24, "24th"],
+    [31, "31st"],
+    [101, "101st"],
+    [102, "102nd"],
+    [103, "103rd"],
+  ])("uses the last digit for position %p", (position, expected) => {
+    expect(positionName(position)).toBe(expected);
+  });
+
+  it.each([0, -1, NaN, Infinity, 1.5])(
+    "returns an empty string for %p, which is not a position",
+    (position) => {
+      expect(positionName(position)).toBe("");
+    },
+  );
+
+  it("names the positions from calcPositions, including ties", () => {
+    const results = buildResults();
+    setValue(results, 10, 1666); // player 10 ties player 8 for first
+
+    expect(
+      calcPositions(results, "total + Hdcp").map((position) => positionName(position)),
+    ).toEqual(["1st", "1st", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"]);
   });
 });

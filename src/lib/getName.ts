@@ -72,7 +72,7 @@ export const getBrktOrElimName = (feature: brktType | elimType | undefined, divs
  * 
  * @param {playerType[]} players - array of players
  * @param {string} playerId - id of player
- * @param {boolean} firstLast - whether to return "last, first" or "first last"
+ * @param {boolean} firstLast - true for "first last", false for "last, first"
  * @returns {string} - name of player or empty string
  */
 export const getPlayerName = (

@@ -83,6 +83,8 @@ export const potGameResults = (
   if (!tmntFullData) return noGameResults;
   if (!Array.isArray(potResultsRows) || potResultsRows.length === 0) return noGameResults;
   if (!Number.isInteger(numGames!) || numGames < 1 || numGames > maxGames) return noGameResults;
+  const pot_DivId = tmntFullData.pots.find((pot) => pot.id === pot_id)?.div_id ?? null;
+  if (!pot_DivId) return noGameResults;
 
   const potPlayers = tmntFullData.potEntries.filter(
     (potEntry) => potEntry.pot_id === pot_id,
@@ -92,13 +94,16 @@ export const potGameResults = (
   }
   const potPlayerIds = new Set(potPlayers.map((potPlayer) => potPlayer.player_id));
   // game numbers 1..numGames
-  const gameNums = Array.from({ length: numGames }, (_, i) => i + 1);
+  const gameNums = Array.from({ length: numGames }, (_, i) => i + 1);  
 
   return gameNums.map((gameNum) => ({
     gameNum,
     rows: potResultsRows
       .filter(
-        (row) => row.gameNum === gameNum && potPlayerIds.has(row.player_id),
+        (row) =>
+          row.gameNum === gameNum &&
+          potPlayerIds.has(row.player_id) &&
+          row.div_id === pot_DivId,
       )
       .sort((a, b) => (b.scoreWithHdcp ?? 0) - (a.scoreWithHdcp ?? 0)),
   }));
@@ -124,6 +129,8 @@ export const potLastGameResults = (
   if (!tmntFullData) return [];
   if (!Array.isArray(potResultsRows) || potResultsRows.length === 0) return [];
   if (!Number.isInteger(numGames!) || numGames < 1 || numGames > maxGames) return [];
+    const pot_DivId = tmntFullData.pots.find((pot) => pot.id === pot_id)?.div_id ?? null;
+  if (!pot_DivId) return [];
 
   const potPlayers = tmntFullData.potEntries.filter(
     (potEntry) => potEntry.pot_id === pot_id,
@@ -132,6 +139,10 @@ export const potLastGameResults = (
 
   const potPlayerIds = new Set(potPlayers.map((potPlayer) => potPlayer.player_id));
   return potResultsRows
-    .filter((row) => row.gameNum === numGames && potPlayerIds.has(row.player_id))
+    .filter((row) =>
+      row.gameNum === numGames &&
+      potPlayerIds.has(row.player_id) &&
+      row.div_id === pot_DivId
+    )
     .sort((a, b) => (b.scoreWithHdcp ?? 0) - (a.scoreWithHdcp ?? 0));
 };

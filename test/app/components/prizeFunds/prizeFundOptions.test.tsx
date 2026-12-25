@@ -17,6 +17,7 @@ import {
   potId2,
   potId3,
   potId4,
+  potId5,
   elimId1,
   elimId2,
   elimId3,
@@ -112,6 +113,7 @@ describe("PrizeFundOptions", () => {
         potId2,
         potId3,
         potId4,
+        potId5,
         elimId1,
         elimId2,
         elimId3,
@@ -317,12 +319,14 @@ describe("PrizeFundOptions", () => {
       );
     });
 
-    // one of each kind from the scratch and the handicap division.
+    // one of each kind from the scratch and the handicap division,
+    // and the Series pot.
     // elim ids start with "elm", but the url uses "elim"
     it.each([
       ["div", divId2],
       ["pot", potId1],
       ["pot", potId4],
+      ["pot", potId5],
       ["elim", elimId1],
       ["elim", elimId4],
     ])("navigates to %s prize fund %s", (path, id) => {
