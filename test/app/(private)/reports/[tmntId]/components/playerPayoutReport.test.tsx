@@ -8,7 +8,7 @@
 //     BracketLists; it returns the amounts in brktEarnings below
 
 import type { CSSProperties, ReactNode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import PlayerPayoutReport from "@/app/(private)/reports/[tmntId]/components/PlayerPayoutReport";
 import type { brktListRecord } from "@/components/brackets/buildBrktLists";
@@ -86,7 +86,7 @@ jest.mock("@react-pdf/renderer", () => {
     Text: ({ children, render: renderText }: MockProps) =>
       createElement(
         "span",
-        null,
+        { "data-testid": "text" },
         renderText ? renderText({ pageNumber: 1, totalPages: 1 }) : children,
       ),
     StyleSheet: { create: (styles: unknown) => styles },
@@ -200,7 +200,9 @@ const renderReport = (props: Partial<reportProps> = {}) =>
 
 /** the text in a row's cells, joined by " | "; blank cells are left out */
 const rowText = (row: HTMLElement): string =>
-  Array.from(row.children, (cell) => cell.textContent?.trim())
+  within(row)
+    .getAllByTestId("text")
+    .map((text) => text.textContent?.trim())
     .filter(Boolean)
     .join(" | ");
 
@@ -351,7 +353,7 @@ describe("PlayerPayoutReport", () => {
     it("passes onRender to the document", () => {
       const onRender = jest.fn();
       renderReport({ onRender });
-      screen.getByRole("button", { name: "rendered" }).click();
+      fireEvent.click(screen.getByRole("button", { name: "rendered" }));
       expect(onRender).toHaveBeenCalledTimes(1);
     });
 
@@ -369,7 +371,7 @@ describe("PlayerPayoutReport", () => {
 
       expect(screen.getByText("No tournament data found.")).toBeInTheDocument();
       expect(screen.queryByText("Player Payout")).not.toBeInTheDocument();
-      screen.getByRole("button", { name: "rendered" }).click();
+      fireEvent.click(screen.getByRole("button", { name: "rendered" }));
       expect(onRender).toHaveBeenCalledTimes(1);
     });
   });
@@ -638,10 +640,12 @@ describe("PlayerPayoutReport", () => {
   describe("columns and lines", () => {
     /** the text and the line width of each cell in a row */
     const getCells = (row: HTMLElement) =>
-      Array.from(row.children, (cell) => [
-        cell.textContent?.trim(),
-        Number(cell.getAttribute("data-line")),
-      ]);
+      within(row)
+        .getAllByTestId("cell")
+        .map((cell) => [
+          cell.textContent?.trim(),
+          Number(cell.getAttribute("data-line")),
+        ]);
 
     /** the last player's rows, then the report total */
     const getLastRows = (): HTMLElement[] => getPageRowElements().at(-1)!.slice(-4, -1);
