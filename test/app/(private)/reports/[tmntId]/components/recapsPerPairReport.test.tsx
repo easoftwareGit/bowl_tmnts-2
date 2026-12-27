@@ -17,11 +17,12 @@ import {
   playerId9,
   playerId10,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
-import type { divEntryType, tmntFullType } from "@/lib/types/types";
+import type { divEntryType, playerType, tmntFullType } from "@/lib/types/types";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
 import { calcHandicap } from "@/lib/db/helpers";
 import { clipText } from "@/lib/reportTools";
 import { fullName } from "@/lib/getName";
+import { getStandingsUrl } from "@/app/(private)/reports/getStandingsUrl";
 
 /*****************************
  * @react-pdf/renderer mock  *
@@ -31,6 +32,7 @@ import { fullName } from "@/lib/getName";
 // direct node access:
 // - a View with flexDirection "row" -> role="row"
 // - a View with a width (a grid cell) -> role="cell"
+// - a View with wrap={false} (the QR code and its text) -> data-testid="pdf-qr-block"
 // - a View with no style (a scratch or handicap block) -> data-testid="pdf-block"
 jest.mock("@react-pdf/renderer", () => {
   const mockReact = jest.requireActual<typeof import("react")>("react");
@@ -44,6 +46,8 @@ jest.mock("@react-pdf/renderer", () => {
     title?: string;
     size?: string;
     style?: StyleProp;
+    wrap?: boolean;
+    src?: string;
     onRender?: () => void;
   };
 
@@ -65,7 +69,14 @@ jest.mock("@react-pdf/renderer", () => {
         { "data-testid": "pdf-page", "data-size": size, style: flatten(style) },
         children,
       ),
-    View: ({ children, style }: MockProps) => {
+    View: ({ children, style, wrap }: MockProps) => {
+      if (wrap === false) {
+        return mockReact.createElement(
+          "div",
+          { "data-testid": "pdf-qr-block", style: flatten(style) },
+          children,
+        );
+      }
       if (!style) {
         return mockReact.createElement(
           "div",
@@ -82,11 +93,30 @@ jest.mock("@react-pdf/renderer", () => {
             : undefined;
       return mockReact.createElement("div", { role, style: flat }, children);
     },
+    Link: ({ children, src }: MockProps) =>
+      mockReact.createElement("a", { href: src }, children),
     Text: ({ children, style }: MockProps) =>
       mockReact.createElement("span", { style: flatten(style) }, children),
     StyleSheet: {
       create: <T,>(styles: T): T => styles,
     },
+  };
+});
+
+/***************
+ * QrCode mock *
+ ***************/
+// QrCode has its own tests, here only the props it is given matter
+jest.mock("@/app/(private)/reports/QrCode", () => {
+  const mockReact = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: ({ value, size }: { value: string; size?: number }) =>
+      mockReact.createElement("span", {
+        "data-testid": "qr-code",
+        "data-value": value,
+        "data-size": size,
+      }),
   };
 });
 
@@ -107,22 +137,25 @@ const hdcpDiv = divs.find((d) => d.id === divId2)!;
 const scratchEntries = divEntries.filter((de) => de.div_id === divId1);
 const hdcpEntries = divEntries.filter((de) => de.div_id === divId2);
 
-// the row set names on each page of the mock data report, in order
-// (one entry per player row: a player in two divisions has two)
-const MOCK_PAGE1_NAMES = [
-  "John Doe", "John Doe", // 29 A
-  "Jane Doe", "Jane Doe", // 29 B
-  "Dave Johnson",         // 29 C, Scratch only
-  "Joe Doe", "Joe Doe",   // 30 A
-  "Jill Doe", "Jill Doe", // 30 B
+// the players on each page of the mock data report, in order. A player is on
+// the report once: handicap (H) if any division entered has a handicap,
+// scratch (S) if not
+const MOCK_PAGE1: [string, "S" | "H"][] = [
+  ["John Doe", "H"],     // 29 A
+  ["Jane Doe", "H"],     // 29 B
+  ["Dave Johnson", "S"], // 29 C, Scratch only
+  ["Joe Doe", "H"],      // 30 A
+  ["Jill Doe", "H"],     // 30 B
 ];
-const MOCK_PAGE2_NAMES = [
-  "Tom Smith", "Tom Smith",     // 31 A
-  "Tony Smith", "Tony Smith",   // 31 B
-  "Dana Williams",              // 31 C, HDCP only
-  "Tina Smith", "Tina Smith",   // 32 A
-  "Terri Smith", "Terri Smith", // 32 B
+const MOCK_PAGE2: [string, "S" | "H"][] = [
+  ["Tom Smith", "H"],     // 31 A
+  ["Tony Smith", "H"],    // 31 B
+  ["Dana Williams", "H"], // 31 C, HDCP only
+  ["Tina Smith", "H"],    // 32 A
+  ["Terri Smith", "H"],   // 32 B
 ];
+
+const standingsUrl = getStandingsUrl(mockTmntFullData.tmnt.id);
 
 const tmntTitle = `Mock Tournament ${dateTo_MMddyyyy("2025-09-01")}`;
 
@@ -155,8 +188,7 @@ const scratchOnlyTmnt = () => withDivEntries(scratchEntries, true);
 
 /**
  * player 1 in both divisions, players 2-9 in Scratch only.
- * page 1: [1] John (Scratch), [2] +/-, [3] John (HDCP), [4] Hdcp, [5] Total,
- * [6] Jane, [7] +/- ...
+ * page 1: [0] header, [1] John, [2] Hdcp, [3] Total, [4] Jane, [5] +/- ...
  */
 const mixedTmnt = () =>
   withDivEntries(
@@ -170,6 +202,28 @@ const allHdcpTmnt = () =>
     players.map((p, i) => makeDivEntry(100 + i, p.id, divId2)),
     true,
   );
+
+/**
+ * players on lanes 29 & 30 only, all copies of player 1.
+ *
+ * @param hdcpCount - number of players in the HDCP division
+ * @param scratchCount - number of players in the Scratch division
+ */
+const onePairTmnt = (hdcpCount: number, scratchCount: number): tmntFullType => {
+  const data = cloneDeep(mockTmntFullData);
+  data.players = Array.from(
+    { length: hdcpCount + scratchCount },
+    (_, i): playerType => ({
+      ...player1,
+      id: `ply_${String(i + 1).padStart(32, "0")}`,
+      position: String.fromCharCode("A".charCodeAt(0) + i),
+    }),
+  );
+  data.divEntries = data.players.map((p, i) =>
+    makeDivEntry(i + 1, p.id, i < hdcpCount ? divId2 : divId1),
+  );
+  return data;
+};
 
 /***********
  * Helpers *
@@ -185,7 +239,7 @@ const getPageRows = (page: HTMLElement) => within(page).getAllByRole("row");
 
 const getCells = (row: HTMLElement) => within(row).getAllByRole("cell");
 
-/** checks the text of each cell in a row */
+/** checks the exact text of each cell in a row */
 const expectCellTexts = (row: HTMLElement, texts: string[]) => {
   const cells = getCells(row);
   expect(cells).toHaveLength(texts.length);
@@ -193,7 +247,8 @@ const expectCellTexts = (row: HTMLElement, texts: string[]) => {
     if (text === "") {
       expect(cells[i]).toHaveTextContent(/^$/);
     } else {
-      expect(cells[i]).toHaveTextContent(text);
+      // getByText matches the whole text, so "G1" does not match "G10"
+      expect(within(cells[i]).getByText(text)).toBeInTheDocument();
     }
   });
 };
@@ -208,6 +263,20 @@ const blanks = (count: number) => Array.from({ length: count }, () => "");
  */
 const nameCellText = (row: HTMLElement): string =>
   (getCells(row)[0].textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** checks the players on a page, in order, and the format of each one */
+const expectPlayers = (page: HTMLElement, expected: [string, "S" | "H"][]) => {
+  expect(getPlayerRows(page).map(nameCellText)).toEqual(
+    expected.map(([name]) => name),
+  );
+  const rows = getPageRows(page);
+  expected.forEach(([name, format]) => {
+    // the row after the player row is +/- or Hdcp
+    const nextRow = rows[playerRowIndex(rows, name) + 1];
+    const label = format === "S" ? "+/-" : "Hdcp";
+    expect(within(nextRow).getByText(label)).toBeInTheDocument();
+  });
+};
 
 /** index of a player's row in a page's rows; throws if the player is not there */
 const playerRowIndex = (rows: HTMLElement[], name: string): number => {
@@ -244,6 +313,7 @@ describe("RecapsPerPairReport", () => {
       );
       expect(screen.getByText("No tournament data found.")).toBeInTheDocument();
       expect(getPages()).toHaveLength(1);
+      expect(screen.queryByTestId("qr-code")).not.toBeInTheDocument();
     });
 
     it("passes onRender to the No Data document", () => {
@@ -273,6 +343,7 @@ describe("RecapsPerPairReport", () => {
       );
       expect(screen.getByText("No entries yet")).toBeInTheDocument();
       expect(getPages()).toHaveLength(1);
+      expect(screen.queryByTestId("qr-code")).not.toBeInTheDocument();
     });
 
     it("shows 'No entries yet' when the only player is a bye", () => {
@@ -349,8 +420,8 @@ describe("RecapsPerPairReport", () => {
       renderReport(data);
       const pages = getPages();
       expect(pages).toHaveLength(2);
-      expect(getPlayerRows(pages[0])).toHaveLength(MOCK_PAGE1_NAMES.length);
-      expect(getPlayerRows(pages[1])).toHaveLength(MOCK_PAGE2_NAMES.length);
+      expectPlayers(pages[0], MOCK_PAGE1);
+      expectPlayers(pages[1], MOCK_PAGE2);
       expect(screen.queryByText(/^Bye/)).not.toBeInTheDocument();
     });
 
@@ -475,6 +546,48 @@ describe("RecapsPerPairReport", () => {
     });
   });
 
+  describe("a player is on the report once", () => {
+    // which division is used has its own tests, in getRecapDiv.test.tsx
+
+    it("uses the handicap format for a player in Scratch and HDCP", () => {
+      renderReport(mixedTmnt());
+      expect(screen.getAllByText("John Doe")).toHaveLength(1);
+      expectPlayers(getPages()[0], [
+        ["John Doe", "H"],
+        ["Jane Doe", "S"],
+        ["Dave Johnson", "S"],
+        ["Joe Doe", "S"],
+        ["Jill Doe", "S"],
+      ]);
+    });
+
+    it("uses the handicap format when HDCP is sorted before Scratch", () => {
+      const data = mixedTmnt();
+      data.divs.find((d) => d.id === divId1)!.sort_order = 2;
+      data.divs.find((d) => d.id === divId2)!.sort_order = 1;
+      renderReport(data);
+      const rows = getPageRows(getPages()[0]);
+      expect(screen.getAllByText("John Doe")).toHaveLength(1);
+      expect(within(rows[2]).getByText("Hdcp")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["Scratch", divId1, "+/-"],
+      ["HDCP", divId2, "Hdcp"],
+    ])("lists a player in two %s divisions once", (_, divId, label) => {
+      const divId3 = "div_00000000000000000000000000000003";
+      const data = withDivEntries(
+        [makeDivEntry(1, playerId1, divId), makeDivEntry(2, playerId1, divId3)],
+        true,
+      );
+      const div = data.divs.find((d) => d.id === divId)!;
+      data.divs.push({ ...div, id: divId3, sort_order: 3 });
+      renderReport(data);
+      expect(screen.getAllByText("John Doe")).toHaveLength(1);
+      expect(screen.getAllByText(label)).toHaveLength(1);
+    });
+  });
+
   describe("header row", () => {
     it("has Name, a blank title column, one column per game and Total", () => {
       renderReport();
@@ -527,6 +640,27 @@ describe("RecapsPerPairReport", () => {
         "Gm 3",
         "Total",
       ]);
+    });
+
+    // the columns are narrower with more than 8 games
+    it.each([
+      [7, "Gm "],
+      [8, "Gm "],
+      [9, "G"],
+      [10, "G"],
+      [12, "G"],
+    ])("with %i games the game columns start with '%s'", (numGames, prefix) => {
+      const data = cloneDeep(mockTmntFullData);
+      data.events[0].games = numGames;
+      renderReport(data);
+      getPages().forEach((page) => {
+        expectCellTexts(getPageRows(page)[0], [
+          "Name",
+          "",
+          ...Array.from({ length: numGames }, (_, i) => `${prefix}${i + 1}`),
+          "Total",
+        ]);
+      });
     });
   });
 
@@ -621,23 +755,20 @@ describe("RecapsPerPairReport", () => {
     );
 
     // page 1 with mixedTmnt:
-    // [0] header, [1] John (Scratch), [2] +/-, [3] John (HDCP), [4] Hdcp,
-    // [5] total, [6] Jane, [7] +/- ...
+    // [0] header, [1] John, [2] Hdcp, [3] Total, [4] Jane, [5] +/- ...
 
-    it("gives a player in two divisions a row set for each, in division order", () => {
+    it("has a player row, an Hdcp row and a Total row", () => {
       renderReport(mixedTmnt());
       const rows = getPageRows(getPages()[0]);
-      // John twice, then Jane, Dave, Joe and Jill
-      expect(getPlayerRows(getPages()[0])).toHaveLength(6);
       expectCellTexts(rows[1], ["John Doe", "Score", ...blanks(games + 1)]);
-      expect(rows[2]).toHaveTextContent("+/-");
-      expectCellTexts(rows[3], ["John Doe", "Score", ...blanks(games + 1)]);
-      expect(rows[4]).toHaveTextContent("Hdcp");
+      expect(within(rows[2]).getByText("Hdcp")).toBeInTheDocument();
+      expectCellTexts(rows[3], ["", "Total", ...blanks(games + 1)]);
+      expectCellTexts(rows[4], ["Jane Doe", "Score", ...blanks(games + 1)]);
     });
 
     it("shows the average and the handicap per game and in total", () => {
       renderReport(mixedTmnt());
-      const hdcpRow = getPageRows(getPages()[0])[4];
+      const hdcpRow = getPageRows(getPages()[0])[2];
       expectCellTexts(hdcpRow, [
         `Average: ${player1.average}`,
         "Hdcp",
@@ -648,7 +779,7 @@ describe("RecapsPerPairReport", () => {
 
     it("right aligns the handicap values", () => {
       renderReport(mixedTmnt());
-      const cells = getCells(getPageRows(getPages()[0])[4]);
+      const cells = getCells(getPageRows(getPages()[0])[2]);
       expect(within(cells[2]).getByText(hdcp1.toFixed(0))).toHaveStyle({
         textAlign: "right",
       });
@@ -660,21 +791,15 @@ describe("RecapsPerPairReport", () => {
       div.int_hdcp = false;
       const hdcp = calcHandicap(player1.average, div.hdcp_from, div.hdcp_per, false);
       renderReport(data);
-      const cells = getCells(getPageRows(getPages()[0])[4]);
+      const cells = getCells(getPageRows(getPages()[0])[2]);
       expect(cells[2]).toHaveTextContent(hdcp.toFixed(1));
       expect(cells[games + 2]).toHaveTextContent((hdcp * games).toFixed(1));
     });
 
-    it("follows the handicap row with a Total row", () => {
-      renderReport(mixedTmnt());
-      const totalsRow = getPageRows(getPages()[0])[5];
-      expectCellTexts(totalsRow, ["", "Total", ...blanks(games + 1)]);
-    });
-
     it("groups the handicap and total rows in one block", () => {
       renderReport(mixedTmnt());
-      // block 0 = John's scratch block, block 1 = John's handicap block
-      const hdcpBlock = screen.getAllByTestId("pdf-block")[1];
+      // block 0 = John's handicap block, block 1 = Jane's scratch block
+      const [hdcpBlock] = screen.getAllByTestId("pdf-block");
       expect(within(hdcpBlock).getAllByRole("row")).toHaveLength(2);
       expect(within(hdcpBlock).getByText("Hdcp")).toBeInTheDocument();
       expect(within(hdcpBlock).getByText("Total")).toBeInTheDocument();
@@ -683,7 +808,7 @@ describe("RecapsPerPairReport", () => {
     it("draws a thick bottom border under the last total row of the pair", () => {
       renderReport(allHdcpTmnt());
       const rows = getPageRows(getPages()[0]);
-      // [0] header, then 3 rows per player: player, Hdcp, total
+      // [0] header, then 3 rows per player: player, Hdcp, Total
       // 5 players on lanes 29 & 30
       expect(rows).toHaveLength(1 + 5 * 3);
       getCells(rows[15]).forEach((cell) => {
@@ -694,23 +819,47 @@ describe("RecapsPerPairReport", () => {
       });
     });
 
-    it("does not show a +/- row for a handicap only player", () => {
+    it("does not show +/- rows when every player has a handicap", () => {
       renderReport(allHdcpTmnt());
       expect(screen.queryByText("+/-")).not.toBeInTheDocument();
     });
+  });
 
-    it("orders a player's divisions by sort order, not array order", () => {
-      const data = mixedTmnt();
-      data.divs.find((d) => d.id === divId1)!.sort_order = 2;
-      data.divs.find((d) => d.id === divId2)!.sort_order = 1;
-      renderReport(data);
-      const rows = getPageRows(getPages()[0]);
-      expect(rows[2]).toHaveTextContent("Hdcp");
-      expect(rows[5]).toHaveTextContent("+/-");
+  describe("thick line between players", () => {
+    it("draws a thick line across the top of every player's row but the first", () => {
+      renderReport();
+      getPages().forEach((page) => {
+        const [firstRow, ...otherRows] = getPlayerRows(page);
+        // the first player is under the thick line of the header
+        getCells(firstRow).forEach((cell) => {
+          expect(cell).toHaveStyle({ borderTopWidth: "1px" });
+        });
+        expect(otherRows).toHaveLength(4);
+        otherRows.forEach((row) => {
+          const cells = getCells(row);
+          expect(cells).toHaveLength(games + 3);
+          cells.forEach((cell) => {
+            // 1 taller than the first row, for the thicker line
+            expect(cell).toHaveStyle({ borderTopWidth: "2px", height: "17px" });
+          });
+        });
+      });
+    });
+
+    it("does not draw thick lines between the rows of one player", () => {
+      renderReport();
+      // Hdcp, Total and +/- rows
+      screen.getAllByTestId("pdf-block").forEach((block) => {
+        within(block).getAllByRole("row").forEach((row) => {
+          getCells(row).forEach((cell) => {
+            expect(cell).not.toHaveStyle({ borderTopWidth: "2px" });
+          });
+        });
+      });
     });
   });
 
-  describe("thick bottom line under the last row set of the pair", () => {
+  describe("thick bottom line under the last player of the pair", () => {
     const expectThick = (row: HTMLElement) => {
       getCells(row).forEach((cell) => {
         expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
@@ -734,7 +883,28 @@ describe("RecapsPerPairReport", () => {
       expectThick(rows[6]);
     });
 
-    it("closes the grid only after the last division when the last player is in two divisions", () => {
+    it("closes the grid when the last player is scratch and the others handicap", () => {
+      // Jill (30 B) in Scratch only, everyone else HDCP
+      renderReport(
+        withDivEntries(
+          [
+            ...hdcpEntries.filter((de) => de.player_id !== playerId4),
+            makeDivEntry(100, playerId4, divId1),
+          ],
+          true,
+        ),
+      );
+      const rows = getPageRows(getPages()[0]);
+      // [1..3] John, [4..6] Jane, [7..9] Joe, [10] Jill, [11] +/-
+      // Dave is in Scratch only, so he has no entry here
+      expect(rows).toHaveLength(12);
+      expect(within(rows[9]).getByText("Total")).toBeInTheDocument();
+      expectNotThick(rows[9]);
+      expect(within(rows[11]).getByText("+/-")).toBeInTheDocument();
+      expectThick(rows[11]);
+    });
+
+    it("closes the grid when the last player is handicap and the others scratch", () => {
       // Jill (30 B) is in Scratch and HDCP, everyone else Scratch only
       renderReport(
         withDivEntries(
@@ -743,12 +913,12 @@ describe("RecapsPerPairReport", () => {
         ),
       );
       const rows = getPageRows(getPages()[0]);
-      // [9] Jill (Scratch), [10] +/-, [11] Jill (HDCP), [12] Hdcp, [13] Total
-      expect(rows).toHaveLength(14);
-      expect(rows[10]).toHaveTextContent("+/-");
+      // [1..8] John, Jane, Dave and Joe, [9] Jill, [10] Hdcp, [11] Total
+      expect(rows).toHaveLength(12);
+      expectNotThick(rows[8]);
       expectNotThick(rows[10]);
-      expect(rows[13]).toHaveTextContent("Total");
-      expectThick(rows[13]);
+      expect(within(rows[11]).getByText("Total")).toBeInTheDocument();
+      expectThick(rows[11]);
     });
 
     it("closes the grid on the previous player when the last player has no entries", () => {
@@ -778,6 +948,94 @@ describe("RecapsPerPairReport", () => {
     });
   });
 
+  describe("QR code", () => {
+    it("puts one QR code for the standings page on every page", () => {
+      renderReport();
+      const pages = getPages();
+      expect(pages).toHaveLength(2);
+      pages.forEach((page) => {
+        // getByTestId throws if there is more than one
+        expect(within(page).getByTestId("qr-code")).toHaveAttribute(
+          "data-value",
+          standingsUrl,
+        );
+      });
+    });
+
+    it("uses the id of the tournament in the report", () => {
+      const data = cloneDeep(mockTmntFullData);
+      data.tmnt.id = "tmt_other";
+      renderReport(data);
+      expect(within(getPages()[0]).getByTestId("qr-code")).toHaveAttribute(
+        "data-value",
+        getStandingsUrl("tmt_other"),
+      );
+    });
+
+    it("links to the standings page when clicked in the PDF viewer", () => {
+      renderReport();
+      const link = within(getPages()[0]).getByRole("link");
+      expect(link).toHaveAttribute("href", standingsUrl);
+      expect(within(link).getByTestId("qr-code")).toBeInTheDocument();
+    });
+
+    it("is at the bottom of the page, with the text to the right of it", () => {
+      renderReport();
+      const qrBlock = within(getPages()[0]).getByTestId("pdf-qr-block");
+      expect(qrBlock).toHaveStyle({
+        marginTop: "auto",
+        paddingTop: "10px",
+        flexDirection: "row",
+      });
+      expect(within(qrBlock).getByTestId("qr-code")).toBeInTheDocument();
+      expect(within(qrBlock).getByText("Scan for standings")).toHaveStyle({
+        marginLeft: "8px",
+      });
+    });
+
+    // a handicap player uses 3 rows and a scratch player 2. More than 33 rows
+    // leave no room for the large QR code (72)
+    it.each([
+      [1, 0, 72],
+      [10, 0, 72],
+      [11, 0, 72], // 33 rows
+      [12, 0, 49], // 36 rows
+      [0, 16, 72], // 32 rows
+      [0, 17, 49], // 34 rows
+      [9, 3, 72], // 33 rows
+      [10, 2, 49], // 34 rows
+    ])(
+      "with %i handicap and %i scratch players the QR code is %i",
+      (hdcpCount, scratchCount, size) => {
+        renderReport(onePairTmnt(hdcpCount, scratchCount));
+        const [page] = getPages();
+        expect(getPageRows(page)).toHaveLength(
+          1 + hdcpCount * 3 + scratchCount * 2,
+        );
+        expect(within(page).getByTestId("qr-code")).toHaveAttribute(
+          "data-size",
+          String(size),
+        );
+      },
+    );
+
+    it("sets the size for each page on its own", () => {
+      // 12 handicap players on lanes 29 & 30, 1 on lanes 31 & 32
+      const data = onePairTmnt(13, 0);
+      data.players[12].lane = 31;
+      renderReport(data);
+      const [page1, page2] = getPages();
+      expect(within(page1).getByTestId("qr-code")).toHaveAttribute(
+        "data-size",
+        "49",
+      );
+      expect(within(page2).getByTestId("qr-code")).toHaveAttribute(
+        "data-size",
+        "72",
+      );
+    });
+  });
+
   describe("players without entries", () => {
     it("leaves out a player with no division entries", () => {
       const data = withDivEntries(
@@ -785,9 +1043,7 @@ describe("RecapsPerPairReport", () => {
         true,
       );
       renderReport(data);
-      const playerRows = getPlayerRows(getPages()[0]);
-      // John had two row sets
-      expect(playerRows).toHaveLength(MOCK_PAGE1_NAMES.length - 2);
+      expectPlayers(getPages()[0], MOCK_PAGE1.slice(1));
       expect(screen.queryByText("John Doe")).not.toBeInTheDocument();
     });
 
@@ -797,7 +1053,7 @@ describe("RecapsPerPairReport", () => {
           makeDivEntry(100, playerId1, "div_00000000000000000000000000000000"),
         ]),
       );
-      expect(getPlayerRows(getPages()[0])).toHaveLength(MOCK_PAGE1_NAMES.length);
+      expectPlayers(getPages()[0], MOCK_PAGE1);
     });
   });
 
@@ -809,24 +1065,16 @@ describe("RecapsPerPairReport", () => {
       expect(hdcpEntries.some((de) => de.player_id === playerId9)).toBe(false);
     });
 
-    it("gives every division entry a row set, in lane, position and division order", () => {
+    it("lists every player once, in lane and position order", () => {
       renderReport();
       const [page1, page2] = getPages();
-      expect(getPlayerRows(page1).map(nameCellText)).toEqual(MOCK_PAGE1_NAMES);
-      expect(getPlayerRows(page2).map(nameCellText)).toEqual(MOCK_PAGE2_NAMES);
-      expect(screen.getAllByText("+/-")).toHaveLength(9);
+      expectPlayers(page1, MOCK_PAGE1);
+      expectPlayers(page2, MOCK_PAGE2);
+      expect(screen.getAllByText("+/-")).toHaveLength(1);
       expect(screen.getAllByText("Hdcp")).toHaveLength(9);
     });
 
-    it("gives player 9 only a Scratch row set", () => {
-      renderReport();
-      const rows = getPageRows(getPages()[0]);
-      const i = playerRowIndex(rows, "Dave Johnson");
-      expect(rows[i + 1]).toHaveTextContent("+/-");
-      expect(screen.getAllByText("Dave Johnson")).toHaveLength(1);
-    });
-
-    it("gives player 10 only an HDCP row set, with her average and handicap", () => {
+    it("shows the average and handicap of player 10, who is in HDCP only", () => {
       const hdcp10 = calcHandicap(
         player10.average,
         hdcpDiv.hdcp_from,

@@ -5690,7 +5690,7 @@ async function playersUpsert() {
           last_name: "Smith",
           average: 215,
           lane: 33,
-          position: "A",
+          position: "Z",
         },
         create: {
           id: "ply_a13758cff1cc4bab9d9133e661bd49b0",
@@ -5699,7 +5699,7 @@ async function playersUpsert() {
           last_name: "Smith",
           average: 215,
           lane: 33,
-          position: "A",
+          position: "Z",
         },
       });
       player = await prisma.player.upsert({

@@ -1,5 +1,5 @@
 import React from "react";
-import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
+import { Document, Link, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
 import {
   removeByePlayers,
   sortedDivsByOrder,
@@ -16,187 +16,168 @@ import type {
 import { fullName } from "@/lib/getName";
 import { calcHandicap } from "@/lib/db/helpers";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
+import QrCode from "../../QrCode";
+import { getStandingsUrl } from "../../getStandingsUrl";
+import { getRecapDiv } from "./getRecapDiv";
 
 type Props = {
   tmntFullData: tmntFullType;
   onRender?: () => void;
 };
 
-/** most report lines on one page */
-export const maxLineCount = 32;
-/** lines in a scratch recap: title, name, lane, header, score, +/-, blank, cut */
-export const scratchRecapLines = 8;
-/** lines in a handicap recap: title, name, ave, lane, header, score, hdcp, total, blank, cut */
-export const hdcpRecapLines = 10;
+/** recaps on one page: 2 across the top and 2 across the bottom */
+export const recapsPerPage = 4;
 
-const titleColWidth = 45;
-const gameColWidth = 50;
-const totalColWidth = 55;
+/*************************************************
+ * sizes, in points (72 = 1 inch), LETTER portrait *
+ *************************************************/
 
-const paddingSize = 2;
-const cellFontSize = 10;
-const cellHeight = 22;
+/** 1/2 inch, no printing closer than this to the edge of the paper */
+const pageMargin = 36;
+/** each recap gets a quarter of the paper: 4.25 x 5.5 inches */
+const recapWidth = 306;
+const recapHeight = 396;
+/**
+ * 1/2 inch on all 4 sides of a recap, leaves 234 x 324 (3.25 x 4.5 inches).
+ * The same next to the edge of the paper and next to the cut lines, so a
+ * recap is centered after it is cut out.
+ */
+const recapPadding = 36;
+const recapContentHeight = recapHeight - recapPadding * 2;
+
+/** height of one line above the grid: title, name, average, lane */
+const infoLineHeight = 16;
+const scratchInfoLines = 3;
+const hdcpInfoLines = 4;
+
+const scratchHeaderHeight = 18;
+/** taller, "Score + Hdcp" takes 2 lines */
+const hdcpHeaderHeight = 28;
+
+const maxRowHeight = 22;
+
+/** thick line around the grid, under the header and above the totals row */
+const thickLine = 2;
+const thinLine = 1;
 const lineColor = "#000000";
+/** 25% black, light gray */
+const cutLineColor = "#BFBFBF";
+
+/** space between the grid and the QR code */
+const qrCodeGap = 10;
+const largeQrCodeSize = 72;
+const smallQrCodeSize = 49;
+/** most games with the large QR code, more games use the small one */
+const scratchMaxGamesLargeQr = 9;
+const hdcpMaxGamesLargeQr = 8;
+
+type recapSizes = {
+  headerHeight: number;
+  rowHeight: number;
+  qrCodeSize: number;
+};
+
+/**
+ * Row height and QR code size that fit the recap's height. More games make
+ * the rows shorter, the small QR code leaves more height for the rows.
+ */
+const getRecapSizes = (games: number, gotHdcp: boolean): recapSizes => {
+  const infoLines = gotHdcp ? hdcpInfoLines : scratchInfoLines;
+  const headerHeight = gotHdcp ? hdcpHeaderHeight : scratchHeaderHeight;
+  const maxGamesLargeQr = gotHdcp ? hdcpMaxGamesLargeQr : scratchMaxGamesLargeQr;
+  const qrCodeSize = games > maxGamesLargeQr ? smallQrCodeSize : largeQrCodeSize;
+  const rowCount = games + 1; // one row per game and the totals row
+
+  const rowsHeight =
+    recapContentHeight -
+    infoLines * infoLineHeight -
+    headerHeight -
+    thickLine * 2 -
+    qrCodeGap -
+    qrCodeSize;
+
+  const rowHeight = Math.min(maxRowHeight, Math.floor(rowsHeight / rowCount));
+  return { headerHeight, rowHeight, qrCodeSize };
+};
+
+/****************
+ * grid columns *
+ ****************/
+
+// the widths add up to 230: 234 less the thick line on both sides of the grid.
+// align is for the cells, header labels are always centered
+
+const scratchCols: reportGridCol[] = [
+  { key: "game", label: "", width: 62, align: "left" },
+  { key: "score", label: "Score", width: 62, align: "center" },
+  { key: "plusMinus", label: "+/-", width: 48, align: "center" },
+  { key: "totalPlusMinus", label: "Total +/-", width: 58, align: "center" },
+];
+
+const hdcpCols: reportGridCol[] = [
+  { key: "game", label: "", width: 52, align: "left" },
+  { key: "score", label: "Score", width: 42, align: "center" },
+  { key: "hdcp", label: "Hdcp", width: 42, align: "right" },
+  { key: "scorePlusHdcp", label: "Score + Hdcp", width: 42, align: "center" },
+  { key: "total", label: "Total", width: 52, align: "center" },
+];
 
 const styles = StyleSheet.create({
-  page: {
-    padding: 36,
+  // only for pages with a message, the recaps have their own padding
+  messagePage: {
+    padding: pageMargin,
   },
 
-  title: {
-    fontSize: 16,
-    marginBottom: 4,
+  // 2 recaps fit across, so every 3rd recap starts the bottom row
+  recaps: {
+    flexDirection: "row",
+    flexWrap: "wrap",
   },
 
-  nonTitleHeader: {
-    fontSize: 12,
-    marginBottom: 4
+  recap: {
+    width: recapWidth,
+    height: recapHeight,
+    padding: recapPadding,
   },
 
-  tableRow: {
+  infoLine: {
+    flexDirection: "row",
+    height: infoLineHeight,
+    fontSize: 11,
+  },
+
+  // long names end in "..." so the recap never gets taller.
+  // the tournament name leaves room for the date
+  tmntName: {
+    maxWidth: 170,
+    maxLines: 1,
+    textOverflow: "ellipsis",
+  },
+
+  tmntDate: {
+    marginLeft: 3,
+  },
+
+  playerName: {
+    maxWidth: 226,
+    maxLines: 1,
+    textOverflow: "ellipsis",
+  },
+
+  grid: {
+    borderWidth: thickLine,
+    borderColor: lineColor,
+  },
+
+  gridRow: {
     flexDirection: "row",
   },
 
-  headerCell: {
-    borderTopWidth: 2,
-    borderBottomWidth: 2,
-    borderLeftWidth: 1,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-  },
-
-  headerTitleCell: {
-    borderTopWidth: 2,
-    borderBottomWidth: 2,
-    borderLeftWidth: 2,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-  },
-
-  headerTotalCell: {
-    borderTopWidth: 2,
-    borderBottomWidth: 2,
-    borderLeftWidth: 1,
-    borderRightWidth: 2,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-  },
-
-  titleCell: {
-    borderTopWidth: 1,
-    borderBottomWidth: 0,
-    borderLeftWidth: 2,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    overflow: "hidden",
-    height: cellHeight,
-  },
-
   cell: {
-    borderTopWidth: 1,
-    borderBottomWidth: 0,
-    borderLeftWidth: 1,
-    borderRightWidth: 0,
     borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
+    paddingHorizontal: 2,
+    fontSize: 10,
     justifyContent: "center",
-    height: cellHeight,
-  },
-
-  titleHdcpCell: {
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
-    borderLeftWidth: 2,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  totalCell: {
-    borderTopWidth: 1,
-    borderBottomWidth: 0,
-    borderLeftWidth: 1,
-    borderRightWidth: 2,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  lastRowTitleCell: {
-    borderTopWidth: 0,
-    borderBottomWidth: 2,
-    borderLeftWidth: 2,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  lastRowCell: {
-    borderTopWidth: 1,
-    borderBottomWidth: 2,
-    borderLeftWidth: 1,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  lastRowTotalCell: {
-    borderTopWidth: 1,
-    borderBottomWidth: 2,
-    borderLeftWidth: 1,
-    borderRightWidth: 2,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  blankLineCells: {
-    borderTopWidth: 0,
-    borderBottomWidth: 0,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
-  },
-
-  cutLineCells: {
-    borderTopWidth: 1,
-    borderBottomWidth: 0,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
-    borderColor: lineColor,
-    padding: paddingSize,
-    fontSize: cellFontSize,
-    justifyContent: "center",
-    height: cellHeight,
   },
 
   leftText: {
@@ -209,53 +190,41 @@ const styles = StyleSheet.create({
 
   rightText: {
     textAlign: "right",
-  }
+  },
+
+  qrCode: {
+    marginTop: qrCodeGap,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  qrCodeText: {
+    marginLeft: 8,
+    fontSize: 10,
+  },
+
+  // guides for cutting the page into 4 recaps
+  verticalCutLine: {
+    position: "absolute",
+    top: pageMargin,
+    bottom: pageMargin,
+    left: recapWidth,
+    borderLeftWidth: thinLine,
+    borderColor: cutLineColor,
+  },
+
+  horizontalCutLine: {
+    position: "absolute",
+    top: recapHeight,
+    left: pageMargin,
+    right: pageMargin,
+    borderTopWidth: thinLine,
+    borderColor: cutLineColor,
+  },
 });
 
 /** the type of one entry in styles */
 type pdfStyle = (typeof styles)[keyof typeof styles];
-
-/** cell styles for the first, middle and last columns of a row */
-type rowCellStyles = {
-  first: pdfStyle;
-  middle: pdfStyle;
-  last: pdfStyle;
-};
-
-/** the same style for every column */
-const allCells = (style: pdfStyle): rowCellStyles => ({
-  first: style,
-  middle: style,
-  last: style,
-});
-
-const headerRowStyles: rowCellStyles = {
-  first: styles.headerTitleCell,
-  middle: styles.headerCell,
-  last: styles.headerTotalCell,
-};
-
-const scoreRowStyles: rowCellStyles = {
-  first: styles.titleCell,
-  middle: styles.cell,
-  last: styles.totalCell,
-};
-
-const hdcpRowStyles: rowCellStyles = {
-  first: styles.titleHdcpCell,
-  middle: styles.cell,
-  last: styles.totalCell,
-};
-
-/** the bottom row of the grid: +/- for scratch, Total for handicap */
-const lastRowStyles: rowCellStyles = {
-  first: styles.lastRowTitleCell,
-  middle: styles.lastRowCell,
-  last: styles.lastRowTotalCell,
-};
-
-const blankRowStyles = allCells(styles.blankLineCells);
-const cutRowStyles = allCells(styles.cutLineCells);
 
 const getTextStyle = (align: reportGridCol["align"]): pdfStyle =>
   align === "center"
@@ -264,151 +233,93 @@ const getTextStyle = (align: reportGridCol["align"]): pdfStyle =>
       ? styles.rightText
       : styles.leftText;
 
-/***************************
- * create columns for grid *
- ***************************/
+/********
+ * grid *
+ ********/
 
 /**
- * Columns for one row: a title column, one column per game and a total
- * column.
+ * One row of the grid.
  *
- * @param keyPrefix - makes the column keys unique within the row
- * @param title - title column label and alignment
- * @param game - label and alignment for each game column
- * @param total - total column label and alignment
+ * @param cols - scratchCols or hdcpCols, with the label to show in each cell
+ * @param rowKey - unique key for the row
+ * @param height - row height
+ * @param topLine - thickness of the line above the row
  */
-const createRowCols = (
-  keyPrefix: string,
-  games: number,
-  title: Pick<reportGridCol, "label" | "align">,
-  game: Pick<reportGridCol, "label" | "align">,
-  total: Pick<reportGridCol, "label" | "align">,
-): reportGridCol[] => {
-  const titleCol: reportGridCol = {
-    key: `${keyPrefix}_title`,
-    width: titleColWidth,
-    ...title,
-  };
-  const gameCols: reportGridCol[] = Array.from(
-    { length: games },
-    (_, i): reportGridCol => ({
-      key: `${keyPrefix}_game${i + 1}`,
-      width: gameColWidth,
-      ...game,
-    }),
-  );
-  const totalCol: reportGridCol = {
-    key: `${keyPrefix}_total`,
-    width: totalColWidth,
-    ...total,
-  };
-  return [titleCol, ...gameCols, totalCol];
-};
-
-const createHeaderCols = (games: number): reportGridCol[] => {
-  const cols = createRowCols(
-    "header",
-    games,
-    { label: "", align: "left" },
-    { label: "", align: "center" },
-    { label: "Total", align: "center" },
-  );
-  // game columns are labeled Gm 1, Gm 2, ...
-  return cols.map((col, i) =>
-    i > 0 && i <= games ? { ...col, label: `Gm ${i}` } : col,
-  );
-};
-
-const createScoreCols = (games: number): reportGridCol[] =>
-  createRowCols(
-    "score",
-    games,
-    { label: "Score", align: "right" },
-    { label: "", align: "left" },
-    { label: "", align: "left" },
-  );
-
-const createHdcpCols = (
-  player: playerType,
-  games: number,
-  div: divType,
-): reportGridCol[] => {
-  const hdcp = calcHandicap(
-    player.average, div.hdcp_from, div.hdcp_per, div.int_hdcp
-  );
-  const decimals = div.int_hdcp ? 0 : 1;
-  const totalHdcp = hdcp * games;
-  return createRowCols(
-    "hdcp",
-    games,
-    { label: "Hdcp", align: "right" },
-    { label: hdcp.toFixed(decimals), align: "right" },
-    { label: totalHdcp.toFixed(decimals), align: "right" },
-  );
-};
-
-const createTotalsCols = (games: number): reportGridCol[] =>
-  createRowCols(
-    "totals",
-    games,
-    { label: "Total", align: "right" },
-    { label: "", align: "center" },
-    { label: "", align: "center" },
-  );
-
-const createPlusMinusCols = (games: number): reportGridCol[] =>
-  createRowCols(
-    "pm",
-    games,
-    { label: "+/-", align: "right" },
-    { label: "", align: "center" },
-    { label: "", align: "center" },
-  );
-
-const createBlankCols = (games: number): reportGridCol[] =>
-  createRowCols(
-    "blank",
-    games,
-    { label: "", align: "center" },
-    { label: "", align: "center" },
-    { label: "", align: "right" },
-  );
-
-const createCutCols = (games: number): reportGridCol[] =>
-  createRowCols(
-    "cut",
-    games,
-    { label: "", align: "center" },
-    { label: "", align: "center" },
-    { label: "", align: "right" },
-  );
-
-/*******************
- * create grid row *
- *******************/
-
 const createRow = (
   cols: reportGridCol[],
   rowKey: string,
-  cellStyles: rowCellStyles,
+  height: number,
+  topLine: number,
 ): React.ReactNode => (
-  <View key={rowKey} style={styles.tableRow}>
-    {cols.map((col, index) => {
-      const cellStyle =
-        index === 0
-          ? cellStyles.first
-          : index === cols.length - 1
-            ? cellStyles.last
-            : cellStyles.middle;
-
-      return (
-        <View key={col.key} style={[cellStyle, { width: col.width }]}>
-          <Text style={getTextStyle(col.align)}>{col.label}</Text>
-        </View>
-      );
-    })}
+  <View key={rowKey} style={styles.gridRow}>
+    {cols.map((col, index) => (
+      <View
+        key={col.key}
+        style={[
+          styles.cell,
+          {
+            width: col.width,
+            height,
+            borderTopWidth: topLine,
+            // the grid draws the line to the left of the first column
+            borderLeftWidth: index === 0 ? 0 : thinLine,
+          },
+        ]}
+      >
+        <Text style={getTextStyle(col.align)}>{col.label}</Text>
+      </View>
+    ))}
   </View>
 );
+
+/** the columns with new labels, columns not in labels are blank */
+const withLabels = (
+  cols: reportGridCol[],
+  labels: Record<string, string>,
+): reportGridCol[] =>
+  cols.map((col) => ({ ...col, label: labels[col.key] ?? "" }));
+
+/**
+ * The whole grid: header, one row per game and the totals row. The handicap
+ * is filled in, everything else is blank to write in.
+ */
+const createGrid = (
+  player: playerType,
+  div: divType,
+  games: number,
+  sizes: recapSizes,
+): React.ReactNode => {
+  const gotHdcp = div.hdcp_per > 0;
+  const cols = gotHdcp ? hdcpCols : scratchCols;
+  const hdcp = gotHdcp
+    ? calcHandicap(player.average, div.hdcp_from, div.hdcp_per, div.int_hdcp)
+    : 0;
+  const decimals = div.int_hdcp ? 0 : 1;
+
+  // scratchCols has no hdcp column, so the hdcp labels are not used there
+  const headerCols = cols.map(
+    (col): reportGridCol => ({ ...col, align: "center" }),
+  );
+  const totalsCols = withLabels(cols, { hdcp: (hdcp * games).toFixed(decimals) });
+
+  return (
+    <View style={styles.grid}>
+      {createRow(headerCols, "header", sizes.headerHeight, 0)}
+      {Array.from({ length: games }, (_, i) =>
+        createRow(
+          withLabels(cols, {
+            game: `Game ${i + 1}`,
+            hdcp: hdcp.toFixed(decimals),
+          }),
+          `game${i + 1}`,
+          sizes.rowHeight,
+          i === 0 ? thickLine : thinLine,
+        ),
+      )}
+      {createRow(totalsCols, "totals", sizes.rowHeight, thickLine)}
+    </View>
+  );
+};
 
 /**********
  * Report *
@@ -421,7 +332,7 @@ export default function RecapsPerTeamReport({
   if (!tmntFullData || !tmntObjectHasData(tmntFullData)) {
     return (
       <Document title="No Data" onRender={onRender}>
-        <Page size="LETTER" style={styles.page}>
+        <Page size="LETTER" style={styles.messagePage}>
           <Text>No tournament data found.</Text>
         </Page>
       </Document>
@@ -443,7 +354,7 @@ export default function RecapsPerTeamReport({
   if (entered.length === 0) {
     return (
       <Document title="Recaps per Team" onRender={onRender}>
-        <Page size="LETTER" style={styles.page}>
+        <Page size="LETTER" style={styles.messagePage}>
           <Text>No entries yet</Text>
         </Page>
       </Document>
@@ -468,6 +379,7 @@ export default function RecapsPerTeamReport({
     ? dateTo_MMddyyyy(tmntFullData.tmnt.start_date_str)
     : "";
   const games = tmntFullData.events[0].games;
+  const standingsUrl = getStandingsUrl(tmntFullData.tmnt.id);
 
   const sortedPlayers = sortedPlayersByLanePos(entered);
   const sortedDivs = sortedDivsByOrder(tmntFullData.divs);
@@ -480,96 +392,61 @@ export default function RecapsPerTeamReport({
   }
 
   // the same for every recap
-  const headerCols = createHeaderCols(games);
-  const scoreCols = createScoreCols(games);
-  const plusMinusCols = createPlusMinusCols(games);
-  const totalsCols = createTotalsCols(games);
-  const blankCols = createBlankCols(games);
-  const cutCols = createCutCols(games);
+  const scratchSizes = getRecapSizes(games, false);
+  const hdcpSizes = getRecapSizes(games, true);
 
-  const pages: React.ReactNode[] = [];
-  let currentPageRows: React.ReactNode[] = [];
-  let pageNum = 1;
-  let lineCount = 0;
-
-  const flushPage = () => {
-    if (currentPageRows.length === 0) return;
-
-    pages.push(
-      <Page key={`page-${pageNum}`} size="LETTER" style={styles.page}>
-        {currentPageRows}
-      </Page>,
-    );
-
-    currentPageRows = [];
-  };
+  const recaps: React.ReactNode[] = [];
 
   for (const player of sortedPlayers) {
-    const playerDivEntries = divEntriesByPlayer.get(player.id) ?? [];
+    const div = getRecapDiv(sortedDivs, divEntriesByPlayer.get(player.id) ?? []);
+    if (!div) continue;
 
-    for (const div of sortedDivs) {
-      const divEntry = playerDivEntries.find((pde) => pde.div_id === div.id);
-      if (!divEntry) continue;
+    const playerName = fullName(player.first_name, player.last_name);
+    const gotHdcp = div.hdcp_per > 0;
+    const sizes = gotHdcp ? hdcpSizes : scratchSizes;
 
-      const gotHdcp = div.hdcp_per > 0;
-      const linesNeeded = gotHdcp ? hdcpRecapLines : scratchRecapLines;
-
-      // Start a new page BEFORE adding this player/div recap.
-      if (lineCount + linesNeeded > maxLineCount) {
-        flushPage();
-        pageNum++;
-        lineCount = 0;
-      }
-
-      const recapKey = `${player.id}-${div.id}`;
-      const playerName = fullName(player.first_name, player.last_name);
-
-      // wrap={false} keeps the whole recap on one page, even if the line
-      // estimate is off, so a recap is never split when cut into strips
-      currentPageRows.push(
-        <View key={`recap-${recapKey}`} wrap={false}>
-          <View key={`header-${recapKey}`}>
-            <Text style={styles.title}>
-              {tmntName} {tmntDateStr}
-            </Text>
-            <Text style={styles.nonTitleHeader}>Name: {playerName}</Text>
-            {gotHdcp && (
-              <Text style={styles.nonTitleHeader}>Ave: {player.average}</Text>
-            )}
-            <Text style={styles.nonTitleHeader}>
-              Starting Lane: {player.lane} - {player.position}
-            </Text>
-            {createRow(headerCols, `${recapKey}-header`, headerRowStyles)}
-            {createRow(scoreCols, `${recapKey}-score`, scoreRowStyles)}
+    recaps.push(
+      <View key={player.id} style={styles.recap} wrap={false}>
+        <View style={styles.infoLine}>
+          <Text style={styles.tmntName}>{tmntName}</Text>
+          <Text style={styles.tmntDate}>{tmntDateStr}</Text>
+        </View>
+        <View style={styles.infoLine}>
+          <Text style={styles.playerName}>Name: {playerName}</Text>
+        </View>
+        {gotHdcp && (
+          <View style={styles.infoLine}>
+            <Text>Average: {player.average}</Text>
           </View>
+        )}
+        <View style={styles.infoLine}>
+          <Text>
+            Starting Lane: {player.lane}-{player.position}
+          </Text>
+        </View>
 
-          {gotHdcp ? (
-            <View key={`${recapKey}-hdcp-block`}>
-              {createRow(
-                createHdcpCols(player, games, div),
-                `${recapKey}-hdcp`,
-                hdcpRowStyles,
-              )}
-              {createRow(totalsCols, `${recapKey}-totals`, lastRowStyles)}
-            </View>
-          ) : (
-            <View key={`${recapKey}-scratch-block`}>
-              {createRow(plusMinusCols, `${recapKey}-pm`, lastRowStyles)}
-            </View>
-          )}
+        {createGrid(player, div, games, sizes)}
 
-          <View key={`${recapKey}-blank-cut`}>
-            {createRow(blankCols, `${recapKey}-blank`, blankRowStyles)}
-            {createRow(cutCols, `${recapKey}-cut`, cutRowStyles)}
-          </View>
-        </View>,
-      );
-
-      lineCount += linesNeeded;
-    }
+        <View style={styles.qrCode}>
+          <Link src={standingsUrl}>
+            <QrCode value={standingsUrl} size={sizes.qrCodeSize} />
+          </Link>
+          <Text style={styles.qrCodeText}>Scan for standings</Text>
+        </View>
+      </View>,
+    );
   }
 
-  flushPage();
+  const pages: React.ReactNode[] = [];
+  for (let i = 0; i < recaps.length; i += recapsPerPage) {
+    pages.push(
+      <Page key={`page-${i}`} size="LETTER">
+        <View style={styles.recaps}>{recaps.slice(i, i + recapsPerPage)}</View>
+        <View style={styles.verticalCutLine} />
+        <View style={styles.horizontalCutLine} />
+      </Page>,
+    );
+  }
 
   return <Document title="Recaps per Team" onRender={onRender}>{pages}</Document>;
 }

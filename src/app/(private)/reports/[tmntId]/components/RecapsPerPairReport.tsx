@@ -1,5 +1,5 @@
 import React from "react";
-import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
+import { Document, Link, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
 import {
   clipText,
   removeByePlayers,
@@ -18,13 +18,16 @@ import { isOdd } from "@/lib/validation/validation";
 import { fullName } from "@/lib/getName";
 import { calcHandicap } from "@/lib/db/helpers";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
+import QrCode from "../../QrCode";
+import { getStandingsUrl } from "../../getStandingsUrl";
+import { getRecapDiv } from "./getRecapDiv";
 
 type Props = {
   tmntFullData: tmntFullType;
   onRender?: () => void;
 };
 
-/** one player's rows for one division */
+/** one player's rows, div sets the format: scratch or handicap */
 type rowSetType = {
   player: playerType;
   div: divType;
@@ -37,10 +40,24 @@ const titleColWidth = 37;
 const gameColWidth = 40;
 const totalColWidth = 40;
 
+/** most games with "Gm 1" column headers, more games use the shorter "G1" */
+const maxGamesLongHeader = 8;
+
 const paddingSize = 2;
 const cellFontSize = 10;
 const cellHeight = 16;
 const lineColor = "#000000";
+
+/** printed width and height of the QR code, in points (72 = 1 inch) */
+const largeQrCodeSize = 72;
+const smallQrCodeSize = 49;
+/** least space between the grid and the QR code */
+const qrCodeGap = 10;
+/** rows in the grid for one player: Score and +/-, or Score, Hdcp and Total */
+const scratchRows = 2;
+const hdcpRows = 3;
+/** most player rows on a page with the large QR code: 11 handicap players */
+const maxRowsLargeQr = 33;
 
 const styles = StyleSheet.create({
   page: {
@@ -151,6 +168,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
+  // added to every cell in a player's first row, for a thick line between
+  // players. 1 taller, so the thicker line does not take space from the text
+  playerSeparator: {
+    borderTopWidth: 2,
+    height: cellHeight + 1,
+  },
+
   lastRowNameCell: {
     borderTopWidth: 0,
     borderBottomWidth: 2,
@@ -194,7 +218,20 @@ const styles = StyleSheet.create({
 
   rightText: {
     textAlign: "right",
-  }
+  },
+
+  // marginTop "auto" moves it down to the bottom of the page
+  qrCode: {
+    marginTop: "auto",
+    paddingTop: qrCodeGap,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  qrCodeText: {
+    marginLeft: 8,
+    fontSize: 10,
+  },
 });
 
 /** the type of one entry in styles */
@@ -301,9 +338,11 @@ const createHeaderCols = (games: number): reportGridCol[] => {
     { label: "", align: "center" },
     { label: "Total", align: "center" },
   );
-  // game columns are labeled Gm 1, Gm 2, ... (columns 2 to games + 1)
+  // game columns are labeled Gm 1, Gm 2, ... or G1, G2, ... when there are more
+  // than 8 games and the columns are narrower (columns 2 to games + 1)
+  const gamePrefix = games > maxGamesLongHeader ? "G" : "Gm ";
   return cols.map((col, i) =>
-    i >= 2 && i <= games + 1 ? { ...col, label: `Gm ${i - 1}` } : col,
+    i >= 2 && i <= games + 1 ? { ...col, label: `${gamePrefix}${i - 1}` } : col,
   );
 };
 
@@ -366,10 +405,19 @@ const createTotalsCols = (games: number): reportGridCol[] =>
  * create grid row *
  *******************/
 
+/**
+ * One row of the grid.
+ *
+ * @param cols - the columns, with the label to show in each cell
+ * @param rowKey - unique key for the row
+ * @param cellStyles - styles for the first, middle and last columns
+ * @param extraStyle - added to every cell in the row
+ */
 const createRow = (
   cols: reportGridCol[],
   rowKey: string,
   cellStyles: rowCellStyles,
+  extraStyle?: pdfStyle,
 ): React.ReactNode => (
   <View key={rowKey} style={styles.tableRow}>
     {cols.map((col, index) => {
@@ -381,7 +429,7 @@ const createRow = (
             : cellStyles.middle;
 
       return (
-        <View key={col.key} style={[cellStyle, { width: col.width }]}>
+        <View key={col.key} style={[cellStyle, { ...extraStyle, width: col.width }]}>
           <Text style={getTextStyle(col.align)}>{col.label}</Text>
         </View>
       );
@@ -395,6 +443,15 @@ const createRow = (
 
 /** the odd lane of the pair a lane belongs to: 29 and 30 are pair 29 */
 const getLeftLane = (lane: number): number => (isOdd(lane) ? lane : lane - 1);
+
+/** the small QR code is used when the grid leaves no room for the large one */
+const getQrCodeSize = (rowSets: rowSetType[]): number => {
+  const rowCount = rowSets.reduce(
+    (count, { div }) => count + (div.hdcp_per > 0 ? hdcpRows : scratchRows),
+    0,
+  );
+  return rowCount > maxRowsLargeQr ? smallQrCodeSize : largeQrCodeSize;
+};
 
 /**********
  * Report *
@@ -454,6 +511,7 @@ export default function RecapsPerPairReport({
     ? dateTo_MMddyyyy(tmntFullData.tmnt.start_date_str)
     : "";
   const games = tmntFullData.events[0].games;
+  const standingsUrl = getStandingsUrl(tmntFullData.tmnt.id);
 
   const sortedPlayers = sortedPlayersByLanePos(entered);
   const sortedDivs = sortedDivsByOrder(tmntFullData.divs);
@@ -465,18 +523,17 @@ export default function RecapsPerPairReport({
     divEntriesByPlayer.set(divEntry.player_id, existing);
   }
 
-  // one row set per player per division entered, grouped by pair of lanes
-  // (odd lane, even lane). Map keeps the lane order of sortedPlayers.
+  // one row set per player, grouped by pair of lanes (odd lane, even lane).
+  // Map keeps the lane order of sortedPlayers.
   const rowSetsByPair = new Map<number, rowSetType[]>();
   for (const player of sortedPlayers) {
-    const playerDivEntries = divEntriesByPlayer.get(player.id) ?? [];
-    for (const div of sortedDivs) {
-      if (!playerDivEntries.some((pde) => pde.div_id === div.id)) continue;
-      const leftLane = getLeftLane(player.lane);
-      const pairRowSets = rowSetsByPair.get(leftLane) ?? [];
-      pairRowSets.push({ player, div });
-      rowSetsByPair.set(leftLane, pairRowSets);
-    }
+    const div = getRecapDiv(sortedDivs, divEntriesByPlayer.get(player.id) ?? []);
+    if (!div) continue;
+
+    const leftLane = getLeftLane(player.lane);
+    const pairRowSets = rowSetsByPair.get(leftLane) ?? [];
+    pairRowSets.push({ player, div });
+    rowSetsByPair.set(leftLane, pairRowSets);
   }
 
   // the same for every player
@@ -488,14 +545,21 @@ export default function RecapsPerPairReport({
 
   for (const [leftLane, rowSets] of rowSetsByPair) {
     const rows = rowSets.map(({ player, div }, i) => {
-      const rowKey = `${player.id}-${div.id}`;
+      const rowKey = player.id;
       // the last row set of the pair closes the grid with a thick line
       const bottomStyles =
         i === rowSets.length - 1 ? lastBottomRowStyles : bottomRowStyles;
+      // the first player is already under the thick line of the header
+      const separator = i > 0 ? styles.playerSeparator : undefined;
 
       return (
         <React.Fragment key={rowKey}>
-          {createRow(createPlayerCols(player, games), rowKey, playerRowStyles)}
+          {createRow(
+            createPlayerCols(player, games),
+            rowKey,
+            playerRowStyles,
+            separator,
+          )}
           {div.hdcp_per > 0 ? (
             <View key={`${rowKey}-hdcp-block`}>
               {createRow(
@@ -520,6 +584,13 @@ export default function RecapsPerPairReport({
         <Text style={styles.pairOfLanes}>Lanes {leftLane} & {leftLane + 1}</Text>
         {createRow(headerCols, `header_${leftLane}`, headerRowStyles)}
         {rows}
+
+        <View style={styles.qrCode} wrap={false}>
+          <Link src={standingsUrl}>
+            <QrCode value={standingsUrl} size={getQrCodeSize(rowSets)} />
+          </Link>
+          <Text style={styles.qrCodeText}>Scan for standings</Text>
+        </View>
       </Page>,
     );
   }

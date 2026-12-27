@@ -7,9 +7,7 @@ import { render, screen, within, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { cloneDeep } from "lodash";
 import RecapsPerTeamReport, {
-  hdcpRecapLines,
-  maxLineCount,
-  scratchRecapLines,
+  recapsPerPage,
 } from "@/app/(private)/reports/[tmntId]/components/RecapsPerTeamReport";
 import {
   mockTmntFullData,
@@ -18,13 +16,17 @@ import {
   divId2,
   playerId1,
   playerId2,
-  playerId9,
-  playerId10,
 } from "../../../../../mocks/tmnts/tmntFullData/mockTmntFullData";
-import type { divEntryType, playerType, tmntFullType } from "@/lib/types/types";
+import type {
+  divEntryType,
+  divType,
+  playerType,
+  tmntFullType,
+} from "@/lib/types/types";
 import { dateTo_MMddyyyy } from "@/lib/dateTools";
 import { fullName } from "@/lib/getName";
 import { calcHandicap } from "@/lib/db/helpers";
+import { getStandingsUrl } from "@/app/(private)/reports/getStandingsUrl";
 
 /*****************************
  * @react-pdf/renderer mock  *
@@ -32,10 +34,11 @@ import { calcHandicap } from "@/lib/db/helpers";
 // Primitives become plain DOM elements and style arrays are flattened so
 // toHaveStyle works. Views are given roles so tests can reach them without
 // direct node access:
+// - a View with wrap={false} (a whole recap) -> data-testid="pdf-recap"
+// - a View with position "absolute" -> data-testid="pdf-cut-line"
+// - a View with a borderWidth (the grid) -> role="table"
 // - a View with flexDirection "row" -> role="row"
 // - a View with a width (a grid cell) -> role="cell"
-// - a View with wrap={false} (a whole recap) -> data-testid="pdf-recap"
-// - any other View with no style (a block in a recap) -> data-testid="pdf-block"
 jest.mock("@react-pdf/renderer", () => {
   const mockReact = jest.requireActual<typeof import("react")>("react");
 
@@ -49,6 +52,7 @@ jest.mock("@react-pdf/renderer", () => {
     size?: string;
     style?: StyleProp;
     wrap?: boolean;
+    src?: string;
     onRender?: () => void;
   };
 
@@ -71,34 +75,49 @@ jest.mock("@react-pdf/renderer", () => {
         children,
       ),
     View: ({ children, style, wrap }: MockProps) => {
-      if (wrap === false) {
-        return mockReact.createElement(
-          "div",
-          { "data-testid": "pdf-recap", "data-wrap": "false" },
-          children,
-        );
-      }
-      if (!style) {
-        return mockReact.createElement(
-          "div",
-          { "data-testid": "pdf-block" },
-          children,
-        );
-      }
       const flat = flatten(style);
-      const role =
-        flat.flexDirection === "row"
-          ? "row"
-          : flat.width !== undefined
-            ? "cell"
-            : undefined;
-      return mockReact.createElement("div", { role, style: flat }, children);
+      const attributes =
+        wrap === false
+          ? { "data-testid": "pdf-recap" }
+          : flat.position === "absolute"
+            ? { "data-testid": "pdf-cut-line" }
+            : flat.borderWidth !== undefined
+              ? { role: "table" }
+              : flat.flexDirection === "row"
+                ? { role: "row" }
+                : flat.width !== undefined
+                  ? { role: "cell" }
+                  : {};
+      return mockReact.createElement(
+        "div",
+        { ...attributes, style: flat },
+        children,
+      );
     },
+    Link: ({ children, src }: MockProps) =>
+      mockReact.createElement("a", { href: src }, children),
     Text: ({ children, style }: MockProps) =>
       mockReact.createElement("span", { style: flatten(style) }, children),
     StyleSheet: {
       create: <T,>(styles: T): T => styles,
     },
+  };
+});
+
+/***************
+ * QrCode mock *
+ ***************/
+// QrCode has its own tests, here only the props it is given matter
+jest.mock("@/app/(private)/reports/QrCode", () => {
+  const mockReact = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: ({ value, size }: { value: string; size?: number }) =>
+      mockReact.createElement("span", {
+        "data-testid": "qr-code",
+        "data-value": value,
+        "data-size": size,
+      }),
   };
 });
 
@@ -111,32 +130,29 @@ const games = mockTmntFullData.events[0].games; // 6
 
 const player1 = players.find((p) => p.id === playerId1)!;
 const player2 = players.find((p) => p.id === playerId2)!;
-const player9 = players.find((p) => p.id === playerId9)!;
-const player10 = players.find((p) => p.id === playerId10)!;
+const scratchDiv = divs.find((d) => d.id === divId1)!;
 const hdcpDiv = divs.find((d) => d.id === divId2)!;
+
+const divId3 = "div_00000000000000000000000000000003";
 
 // mockTmntFullData division entries:
 // players 1-8 in Scratch and HDCP, player 9 in Scratch only,
-// player 10 in HDCP only: 9 Scratch + 9 HDCP = 18 recaps
-const scratchEntries = divEntries.filter((de) => de.div_id === divId1);
-const hdcpEntries = divEntries.filter((de) => de.div_id === divId2);
-
-// recaps in mockTmntFullData order: by lane and position, then division
-// sort order (S = Scratch, H = HDCP)
+// player 10 in HDCP only. One recap per player = 10 recaps.
+// In lane and position order (S = scratch recap, H = handicap recap)
 const MOCK_RECAPS: [string, "S" | "H"][] = [
-  ["John Doe", "S"], ["John Doe", "H"],       // 29 A
-  ["Jane Doe", "S"], ["Jane Doe", "H"],       // 29 B
-  ["Dave Johnson", "S"],                      // 29 C
-  ["Joe Doe", "S"], ["Joe Doe", "H"],         // 30 A
-  ["Jill Doe", "S"], ["Jill Doe", "H"],       // 30 B
-  ["Tom Smith", "S"], ["Tom Smith", "H"],     // 31 A
-  ["Tony Smith", "S"], ["Tony Smith", "H"],   // 31 B
-  ["Dana Williams", "H"],                     // 31 C
-  ["Tina Smith", "S"], ["Tina Smith", "H"],   // 32 A
-  ["Terri Smith", "S"], ["Terri Smith", "H"], // 32 B
+  ["John Doe", "H"],      // 29 A
+  ["Jane Doe", "H"],      // 29 B
+  ["Dave Johnson", "S"],  // 29 C
+  ["Joe Doe", "H"],       // 30 A
+  ["Jill Doe", "H"],      // 30 B
+  ["Tom Smith", "H"],     // 31 A
+  ["Tony Smith", "H"],    // 31 B
+  ["Dana Williams", "H"], // 31 C
+  ["Tina Smith", "H"],    // 32 A
+  ["Terri Smith", "H"],   // 32 B
 ];
 
-const tmntTitle = `Mock Tournament ${dateTo_MMddyyyy("2025-09-01")}`;
+const standingsUrl = getStandingsUrl(mockTmntFullData.tmnt.id);
 
 /** a division entry for a player in a division */
 const makeDivEntry = (
@@ -150,35 +166,29 @@ const makeDivEntry = (
   div_id: divId,
 });
 
-/** mock data with extra division entries */
-const withDivEntries = (
-  extra: divEntryType[],
-  replace = false,
+/** mock data with only these players, entered in these divisions */
+const tmntWith = (
+  entries: { player: playerType; divIds: string[] }[],
+  tmntDivs: divType[] = divs,
 ): tmntFullType => {
   const data = cloneDeep(mockTmntFullData);
-  data.divEntries = replace ? extra : [...data.divEntries, ...extra];
+  data.divs = cloneDeep(tmntDivs);
+  data.players = cloneDeep(entries.map(({ player }) => player));
+  data.divEntries = entries.flatMap(({ player, divIds }, i) =>
+    divIds.map((divId, j) => makeDivEntry(i * 10 + j + 1, player.id, divId)),
+  );
   return data;
 };
 
-/** every player in the HDCP division only (10 recaps) */
-const allHdcpTmnt = () =>
-  withDivEntries(
-    players.map((p, i) => makeDivEntry(100 + i, p.id, divId2)),
-    true,
-  );
-
-/** only the mock's Scratch entries: players 1-9 (9 recaps) */
-const scratchOnlyTmnt = () => withDivEntries(scratchEntries, true);
-
-/**
- * player 1 in both divisions, players 2-9 in Scratch only (10 recaps).
- * Recap 0 is player 1 Scratch, recap 1 is player 1 HDCP.
- */
-const mixedTmnt = () =>
-  withDivEntries(
-    [...scratchEntries, makeDivEntry(100, playerId1, divId2)],
-    true,
-  );
+/** player 1 with a scratch recap, player 2 with a handicap recap */
+const scratchAndHdcpTmnt = (numGames = games) => {
+  const data = tmntWith([
+    { player: player1, divIds: [divId1] },
+    { player: player2, divIds: [divId2] },
+  ]);
+  data.events[0].games = numGames;
+  return data;
+};
 
 const nameText = (player: playerType) =>
   `Name: ${fullName(player.first_name, player.last_name)}`;
@@ -198,23 +208,15 @@ const getRecaps = () => screen.getAllByTestId("pdf-recap");
 const recapCount = (page: HTMLElement) =>
   within(page).getAllByTestId("pdf-recap").length;
 
-/**
- * The 3 blocks of the nth recap (0 based) in the document:
- * heading: title, name, (ave), lane, header row, score row
- * middle: scratch block (+/- row) or handicap block (Hdcp and Total rows)
- * blankCut: blank and cut line rows
- */
-const getRecap = (n: number) => {
-  const recap = getRecaps()[n];
-  const [heading, middle, blankCut] = within(recap).getAllByTestId("pdf-block");
-  return { recap, heading, middle, blankCut };
-};
+const getGrid = (recap: HTMLElement) => within(recap).getByRole("table");
 
-const getRows = (block: HTMLElement) => within(block).getAllByRole("row");
+/** the header, one row per game and the totals row */
+const getRows = (recap: HTMLElement) =>
+  within(getGrid(recap)).getAllByRole("row");
 
 const getCells = (row: HTMLElement) => within(row).getAllByRole("cell");
 
-/** checks the text of each cell in a row */
+/** checks the exact text of each cell in a row */
 const expectCellTexts = (row: HTMLElement, texts: string[]) => {
   const cells = getCells(row);
   expect(cells).toHaveLength(texts.length);
@@ -222,18 +224,40 @@ const expectCellTexts = (row: HTMLElement, texts: string[]) => {
     if (text === "") {
       expect(cells[i]).toHaveTextContent(/^$/);
     } else {
-      expect(cells[i]).toHaveTextContent(text);
+      // getByText matches the whole text, so "Game 1" does not match "Game 10"
+      expect(within(cells[i]).getByText(text)).toBeInTheDocument();
     }
   });
 };
 
-const blanks = (count: number) => Array.from({ length: count }, () => "");
+/**
+ * Thickness of the line on one side of a cell. Read from the style attribute,
+ * because toHaveStyle does not match a border width of 0.
+ */
+const getLineWidth = (cell: HTMLElement, side: "top" | "left"): number => {
+  const css = cell.getAttribute("style") ?? "";
+  const match = css.match(new RegExp(`border-${side}-width: (\\d+)`));
+  return match ? Number(match[1]) : 0;
+};
+
+const SCRATCH_HEADER = ["", "Score", "+/-", "Total +/-"];
+const HDCP_HEADER = ["", "Score", "Hdcp", "Score + Hdcp", "Total"];
+
+/** checks if a recap has the scratch or the handicap layout */
+const expectLayout = (recap: HTMLElement, layout: "S" | "H") => {
+  const [headerRow] = getRows(recap);
+  expectCellTexts(headerRow, layout === "S" ? SCRATCH_HEADER : HDCP_HEADER);
+};
 
 /*********
  * Tests *
  *********/
 
 describe("RecapsPerTeamReport", () => {
+  it("exports the number of recaps on a page", () => {
+    expect(recapsPerPage).toBe(4);
+  });
+
   describe("no data", () => {
     it.each([
       ["tmntFullData is null", null],
@@ -250,6 +274,10 @@ describe("RecapsPerTeamReport", () => {
       );
       expect(screen.getByText("No tournament data found.")).toBeInTheDocument();
       expect(getPages()).toHaveLength(1);
+      expect(getPages()[0]).toHaveAttribute("data-size", "LETTER");
+      expect(getPages()[0]).toHaveStyle({ padding: "36px" });
+      expect(screen.queryByTestId("qr-code")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("pdf-cut-line")).not.toBeInTheDocument();
     });
 
     it("passes onRender to the No Data document", () => {
@@ -267,12 +295,6 @@ describe("RecapsPerTeamReport", () => {
     });
   });
 
-  it("exports the paging line counts", () => {
-    expect(maxLineCount).toBe(32);
-    expect(scratchRecapLines).toBe(8);
-    expect(hdcpRecapLines).toBe(10);
-  });
-
   describe("no entries", () => {
     it("shows 'No entries yet' when there are no players", () => {
       const data = cloneDeep(mockTmntFullData);
@@ -285,7 +307,11 @@ describe("RecapsPerTeamReport", () => {
       );
       expect(screen.getByText("No entries yet")).toBeInTheDocument();
       expect(getPages()).toHaveLength(1);
-      expect(screen.queryAllByTestId("pdf-recap")).toHaveLength(0);
+      expect(getPages()[0]).toHaveAttribute("data-size", "LETTER");
+      expect(getPages()[0]).toHaveStyle({ padding: "36px" });
+      expect(screen.queryByTestId("pdf-recap")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("qr-code")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("pdf-cut-line")).not.toBeInTheDocument();
     });
 
     it("shows 'No entries yet' when the only player is a bye", () => {
@@ -337,7 +363,9 @@ describe("RecapsPerTeamReport", () => {
     });
 
     it("throws when there are players but no division entries", () => {
-      expect(() => renderReport(withDivEntries([], true))).toThrow(
+      const data = cloneDeep(mockTmntFullData);
+      data.divEntries = [];
+      expect(() => renderReport(data)).toThrow(
         "Recaps per Team: no division entries found for this tournament.",
       );
     });
@@ -385,390 +413,457 @@ describe("RecapsPerTeamReport", () => {
       );
       expect(onRender).toHaveBeenCalledTimes(1);
     });
-
-    it("renders LETTER size pages with 36 padding", () => {
-      renderReport();
-      getPages().forEach((page) => {
-        expect(page).toHaveAttribute("data-size", "LETTER");
-        expect(page).toHaveStyle({ padding: "36px" });
-      });
-    });
   });
 
-  describe("recaps with mockTmntFullData", () => {
-    it("the mock has 9 Scratch and 9 HDCP division entries", () => {
-      expect(divEntries).toHaveLength(18);
-      expect(scratchEntries).toHaveLength(9);
-      expect(hdcpEntries).toHaveLength(9);
-      expect(scratchEntries.some((de) => de.player_id === playerId10)).toBe(false);
-      expect(hdcpEntries.some((de) => de.player_id === playerId9)).toBe(false);
-    });
-
-    it("makes one recap per division entry", () => {
-      renderReport();
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length);
-      expect(screen.getAllByText("+/-")).toHaveLength(9);
-      expect(screen.getAllByText("Hdcp")).toHaveLength(9);
-    });
-
-    it("orders the recaps by lane and position, then division", () => {
+  describe("one recap per player", () => {
+    it("makes one recap for each player in the mock data, by lane and position", () => {
       renderReport();
       const recaps = getRecaps();
       expect(recaps).toHaveLength(MOCK_RECAPS.length);
-      MOCK_RECAPS.forEach(([name, div], i) => {
-        const { heading, middle } = getRecap(i);
-        expect(within(heading).getByText(`Name: ${name}`)).toBeInTheDocument();
-        expect(
-          within(middle).getByText(div === "S" ? "+/-" : "Hdcp"),
-        ).toBeInTheDocument();
+      MOCK_RECAPS.forEach(([name, layout], i) => {
+        expect(within(recaps[i]).getByText(`Name: ${name}`)).toBeInTheDocument();
+        expectLayout(recaps[i], layout);
       });
     });
 
-    it("makes only a Scratch recap for player 9 and only an HDCP recap for player 10", () => {
-      renderReport();
-      expect(screen.getAllByText(nameText(player9))).toHaveLength(1);
-      expect(screen.getAllByText(nameText(player10))).toHaveLength(1);
-      // Dave Johnson is recap 4 (Scratch), Dana Williams is recap 13 (HDCP)
-      expect(within(getRecap(4).middle).getByText("+/-")).toBeInTheDocument();
-      expect(within(getRecap(13).middle).getByText("Hdcp")).toBeInTheDocument();
+    it.each<[string, string[], "S" | "H"]>([
+      ["scratch for a scratch division", [divId1], "S"],
+      ["handicap for a handicap division", [divId2], "H"],
+      ["handicap for scratch and handicap", [divId1, divId2], "H"],
+      ["handicap for handicap and scratch", [divId2, divId1], "H"],
+    ])("uses %s", (_, divIds, layout) => {
+      renderReport(tmntWith([{ player: player1, divIds }]));
+      expect(getRecaps()).toHaveLength(1);
+      expectLayout(getRecaps()[0], layout);
     });
 
-    it("shows the tournament name and date at the top of every recap", () => {
-      renderReport();
-      expect(screen.getAllByText(tmntTitle)).toHaveLength(MOCK_RECAPS.length);
-      expect(within(getRecap(0).heading).getByText(tmntTitle)).toHaveStyle({
-        fontSize: "16px",
-      });
-    });
-
-    it("shows the player's name and starting lane", () => {
-      renderReport();
-      const { heading } = getRecap(0);
-      expect(within(heading).getByText(nameText(player1))).toBeInTheDocument();
-      expect(
-        within(heading).getByText(
-          `Starting Lane: ${player1.lane} - ${player1.position}`,
+    it("uses handicap when the handicap division is sorted first", () => {
+      renderReport(
+        tmntWith(
+          [{ player: player1, divIds: [divId1, divId2] }],
+          [
+            { ...scratchDiv, sort_order: 2 },
+            { ...hdcpDiv, sort_order: 1 },
+          ],
         ),
-      ).toBeInTheDocument();
+      );
+      expect(getRecaps()).toHaveLength(1);
+      expectLayout(getRecaps()[0], "H");
     });
 
-    it("does not show the average for a scratch division", () => {
-      renderReport(scratchOnlyTmnt());
-      expect(screen.queryByText(/^Ave: /)).not.toBeInTheDocument();
+    it("makes one scratch recap for two scratch divisions", () => {
+      renderReport(
+        tmntWith(
+          [{ player: player1, divIds: [divId1, divId3] }],
+          [scratchDiv, hdcpDiv, { ...scratchDiv, id: divId3, sort_order: 3 }],
+        ),
+      );
+      expect(getRecaps()).toHaveLength(1);
+      expectLayout(getRecaps()[0], "S");
     });
 
-    it("shows the average only on the HDCP recaps", () => {
-      renderReport();
-      expect(screen.getAllByText(/^Ave: /)).toHaveLength(9);
-      expect(within(getRecap(0).heading).queryByText(/^Ave: /)).not.toBeInTheDocument();
-      expect(
-        within(getRecap(1).heading).getByText(`Ave: ${player1.average}`),
-      ).toBeInTheDocument();
-    });
-  });
-
-  describe("header row", () => {
-    it("has a blank title column, one column per game and Total", () => {
-      renderReport();
-      const [headerRow] = getRows(getRecap(0).heading);
-      expectCellTexts(headerRow, [
-        "",
-        ...Array.from({ length: games }, (_, i) => `Gm ${i + 1}`),
-        "Total",
-      ]);
+    it("makes one handicap recap for two handicap divisions", () => {
+      // like under age 50 and age 50+, both with the same handicap
+      renderReport(
+        tmntWith(
+          [{ player: player1, divIds: [divId2, divId3] }],
+          [scratchDiv, hdcpDiv, { ...hdcpDiv, id: divId3, sort_order: 3 }],
+        ),
+      );
+      expect(getRecaps()).toHaveLength(1);
+      expectLayout(getRecaps()[0], "H");
     });
 
-    it("uses column widths 45, 50 per game and 55", () => {
-      renderReport();
-      const cells = getCells(getRows(getRecap(0).heading)[0]);
-      expect(cells[0]).toHaveStyle({ width: "45px" });
-      expect(cells[1]).toHaveStyle({ width: "50px" });
-      expect(cells[games]).toHaveStyle({ width: "50px" });
-      expect(cells[games + 1]).toHaveStyle({ width: "55px" });
+    it("uses the first handicap division in sort order when the handicaps differ", () => {
+      const firstDiv: divType = {
+        ...hdcpDiv,
+        id: divId3,
+        hdcp_per: hdcpDiv.hdcp_per / 2,
+        sort_order: 1,
+      };
+      // the first division is last in the array and in the entries
+      renderReport(
+        tmntWith(
+          [{ player: player1, divIds: [divId2, divId3] }],
+          [{ ...hdcpDiv, sort_order: 2 }, firstDiv],
+        ),
+      );
+      const hdcp = calcHandicap(
+        player1.average,
+        firstDiv.hdcp_from,
+        firstDiv.hdcp_per,
+        firstDiv.int_hdcp,
+      );
+      const gameCells = getCells(getRows(getRecaps()[0])[1]);
+      expect(within(gameCells[2]).getByText(hdcp.toFixed(0))).toBeInTheDocument();
     });
 
-    it("draws thick top, bottom and outer borders", () => {
-      renderReport();
-      const cells = getCells(getRows(getRecap(0).heading)[0]);
-      expect(cells[0]).toHaveStyle({
-        borderTopWidth: "2px",
-        borderBottomWidth: "2px",
-        borderLeftWidth: "2px",
-      });
-      expect(cells[1]).toHaveStyle({ borderLeftWidth: "1px" });
-      expect(cells[games + 1]).toHaveStyle({ borderRightWidth: "2px" });
+    it("treats a division with a negative hdcp_per as scratch", () => {
+      renderReport(
+        tmntWith(
+          [{ player: player1, divIds: [divId2] }],
+          [scratchDiv, { ...hdcpDiv, hdcp_per: -0.5 }],
+        ),
+      );
+      expectLayout(getRecaps()[0], "S");
     });
 
-    it("centers the game and Total labels", () => {
-      renderReport();
-      const header = getRecap(0).heading;
-      expect(within(header).getByText("Gm 1")).toHaveStyle({ textAlign: "center" });
-      expect(within(header).getByText("Total")).toHaveStyle({ textAlign: "center" });
+    it("skips a player with no division entries", () => {
+      renderReport(
+        tmntWith([
+          { player: player1, divIds: [] },
+          { player: player2, divIds: [divId1] },
+        ]),
+      );
+      expect(getRecaps()).toHaveLength(1);
+      expect(screen.getByText(nameText(player2))).toBeInTheDocument();
+      expect(screen.queryByText(nameText(player1))).not.toBeInTheDocument();
     });
 
-    it("uses the number of games in the first event", () => {
-      const data = cloneDeep(mockTmntFullData);
-      data.events[0].games = 3;
-      renderReport(data);
-      expectCellTexts(getRows(getRecap(0).heading)[0], [
-        "",
-        "Gm 1",
-        "Gm 2",
-        "Gm 3",
-        "Total",
-      ]);
-    });
-  });
-
-  describe("score row", () => {
-    it("has a right aligned 'Score' label and blank cells to write in", () => {
-      renderReport();
-      const scoreRow = getRows(getRecap(0).heading)[1];
-      expectCellTexts(scoreRow, ["Score", ...blanks(games + 1)]);
-      expect(within(scoreRow).getByText("Score")).toHaveStyle({
-        textAlign: "right",
-      });
-    });
-
-    it("uses 22pt tall cells with thick outer borders", () => {
-      renderReport();
-      const cells = getCells(getRows(getRecap(0).heading)[1]);
-      cells.forEach((cell) => {
-        expect(cell).toHaveStyle({ height: "22px" });
-      });
-      expect(cells[0]).toHaveStyle({ borderLeftWidth: "2px" });
-      expect(cells[games + 1]).toHaveStyle({ borderRightWidth: "2px" });
+    it("skips a division entry for a division that does not exist", () => {
+      const unknownDivId = "div_00000000000000000000000000000000";
+      renderReport(
+        tmntWith([
+          { player: player1, divIds: [unknownDivId] },
+          { player: player2, divIds: [unknownDivId, divId1] },
+        ]),
+      );
+      expect(getRecaps()).toHaveLength(1);
+      expect(within(getRecaps()[0]).getByText(nameText(player2))).toBeInTheDocument();
     });
   });
 
-  describe("scratch division block", () => {
-    it("has one +/- row with blank cells", () => {
-      renderReport();
-      const rows = getRows(getRecap(0).middle);
-      expect(rows).toHaveLength(1);
-      expectCellTexts(rows[0], ["+/-", ...blanks(games + 1)]);
-    });
+  describe("lines above the grid", () => {
+    /** the text of the name, average and lane lines, in order */
+    const getInfoLines = (recap: HTMLElement) =>
+      within(recap).getAllByText(/^(Name|Average|Starting Lane): /);
 
-    it("closes the grid with a thick bottom border", () => {
+    it("shows the tournament name and date on every recap", () => {
       renderReport();
-      const cells = getCells(getRows(getRecap(0).middle)[0]);
-      cells.forEach((cell) => {
-        expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
+      const dateText = dateTo_MMddyyyy("2025-09-01");
+      getRecaps().forEach((recap) => {
+        expect(within(recap).getByText("Mock Tournament")).toBeInTheDocument();
+        expect(within(recap).getByText(dateText)).toBeInTheDocument();
       });
-      expect(cells[0]).toHaveStyle({ borderLeftWidth: "2px" });
-      expect(cells[games + 1]).toHaveStyle({ borderRightWidth: "2px" });
     });
 
-    it("does not show a handicap row", () => {
-      renderReport(scratchOnlyTmnt());
-      expect(screen.queryByText("Hdcp")).not.toBeInTheDocument();
+    it("shows the name and starting lane on a scratch recap, no average", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const lines = getInfoLines(getRecaps()[0]);
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toHaveTextContent(nameText(player1));
+      expect(lines[1]).toHaveTextContent(
+        `Starting Lane: ${player1.lane}-${player1.position}`,
+      );
+    });
+
+    it("shows the name, average and starting lane on a handicap recap", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const lines = getInfoLines(getRecaps()[1]);
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toHaveTextContent(nameText(player2));
+      expect(lines[1]).toHaveTextContent(`Average: ${player2.average}`);
+      expect(lines[2]).toHaveTextContent(
+        `Starting Lane: ${player2.lane}-${player2.position}`,
+      );
+    });
+
+    it("limits the width of long names, so the recap never gets taller", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const [recap] = getRecaps();
+      expect(within(recap).getByText("Mock Tournament")).toHaveStyle({
+        maxWidth: "170px",
+        textOverflow: "ellipsis",
+      });
+      expect(within(recap).getByText(nameText(player1))).toHaveStyle({
+        maxWidth: "226px",
+        textOverflow: "ellipsis",
+      });
     });
   });
 
-  describe("handicap division block", () => {
-    const hdcp1 = calcHandicap(
-      player1.average,
+  describe("scratch grid", () => {
+    it("has a header, one blank row per game and a blank totals row", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const rows = getRows(getRecaps()[0]);
+      expect(rows).toHaveLength(games + 2);
+      expectCellTexts(rows[0], SCRATCH_HEADER);
+      for (let game = 1; game <= games; game++) {
+        expectCellTexts(rows[game], [`Game ${game}`, "", "", ""]);
+      }
+      expectCellTexts(rows[games + 1], ["", "", "", ""]);
+    });
+
+    it("uses column widths 62, 62, 48 and 58 in every row", () => {
+      renderReport(scratchAndHdcpTmnt());
+      getRows(getRecaps()[0]).forEach((row) => {
+        const cells = getCells(row);
+        [62, 62, 48, 58].forEach((width, i) => {
+          expect(cells[i]).toHaveStyle({ width: `${width}px` });
+        });
+      });
+    });
+  });
+
+  describe("handicap grid", () => {
+    const hdcp2 = calcHandicap(
+      player2.average,
       hdcpDiv.hdcp_from,
       hdcpDiv.hdcp_per,
       hdcpDiv.int_hdcp,
     );
 
-    it("shows the average for a handicap division", () => {
-      renderReport(mixedTmnt());
-      // recap 0 = player 1 Scratch, recap 1 = player 1 HDCP
-      expect(
-        within(getRecap(1).heading).getByText(`Ave: ${player1.average}`),
-      ).toBeInTheDocument();
-      expect(
-        within(getRecap(0).heading).queryByText(/^Ave: /),
-      ).not.toBeInTheDocument();
-    });
-
-    it("has an Hdcp row with the handicap per game and in total", () => {
-      renderReport(mixedTmnt());
-      const [hdcpRow] = getRows(getRecap(1).middle);
-      expectCellTexts(hdcpRow, [
-        "Hdcp",
-        ...Array.from({ length: games }, () => hdcp1.toFixed(0)),
-        (hdcp1 * games).toFixed(0),
+    it("has the handicap for each game and in total, the rest is blank", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const rows = getRows(getRecaps()[1]);
+      expect(rows).toHaveLength(games + 2);
+      expectCellTexts(rows[0], HDCP_HEADER);
+      for (let game = 1; game <= games; game++) {
+        expectCellTexts(rows[game], [
+          `Game ${game}`, "", hdcp2.toFixed(0), "", "",
+        ]);
+      }
+      expectCellTexts(rows[games + 1], [
+        "", "", (hdcp2 * games).toFixed(0), "", "",
       ]);
     });
 
-    it("has a Total row with blank cells and a thick bottom border", () => {
-      renderReport(mixedTmnt());
-      const rows = getRows(getRecap(1).middle);
-      expect(rows).toHaveLength(2);
-      expectCellTexts(rows[1], ["Total", ...blanks(games + 1)]);
-      getCells(rows[1]).forEach((cell) => {
-        expect(cell).toHaveStyle({ borderBottomWidth: "2px" });
+    it("shows 1 decimal when the division does not use whole numbers", () => {
+      const data = scratchAndHdcpTmnt();
+      const div = data.divs.find((d) => d.id === divId2)!;
+      div.int_hdcp = false;
+      const hdcp = calcHandicap(
+        player2.average, div.hdcp_from, div.hdcp_per, false,
+      );
+      renderReport(data);
+      const rows = getRows(getRecaps()[1]);
+      expectCellTexts(rows[1], ["Game 1", "", hdcp.toFixed(1), "", ""]);
+      expectCellTexts(rows[games + 1], [
+        "", "", (hdcp * games).toFixed(1), "", "",
+      ]);
+    });
+
+    it("uses column widths 52, 42, 42, 42 and 52 in every row", () => {
+      renderReport(scratchAndHdcpTmnt());
+      getRows(getRecaps()[1]).forEach((row) => {
+        const cells = getCells(row);
+        [52, 42, 42, 42, 52].forEach((width, i) => {
+          expect(cells[i]).toHaveStyle({ width: `${width}px` });
+        });
       });
     });
 
-    it("right aligns the handicap values", () => {
-      renderReport(mixedTmnt());
-      const cells = getCells(getRows(getRecap(1).middle)[0]);
-      expect(within(cells[1]).getByText(hdcp1.toFixed(0))).toHaveStyle({
+    it("centers the header, left aligns the games and right aligns the handicap", () => {
+      renderReport(scratchAndHdcpTmnt());
+      const [headerRow, game1Row] = getRows(getRecaps()[1]);
+      expect(within(headerRow).getByText("Hdcp")).toHaveStyle({
+        textAlign: "center",
+      });
+      expect(within(game1Row).getByText("Game 1")).toHaveStyle({
+        textAlign: "left",
+      });
+      expect(within(game1Row).getByText(hdcp2.toFixed(0))).toHaveStyle({
         textAlign: "right",
       });
     });
+  });
 
-    it("shows the handicap with 1 decimal when the division does not use whole numbers", () => {
-      const data = mixedTmnt();
-      const div = data.divs.find((d) => d.id === divId2)!;
-      div.int_hdcp = false;
-      const hdcp = calcHandicap(player1.average, div.hdcp_from, div.hdcp_per, false);
-      renderReport(data);
-      const [hdcpRow] = getRows(getRecap(1).middle);
-      const cells = getCells(hdcpRow);
-      expect(cells[1]).toHaveTextContent(hdcp.toFixed(1));
-      expect(cells[games + 1]).toHaveTextContent((hdcp * games).toFixed(1));
-    });
-
-    it("treats a division with a negative hdcp_per as scratch", () => {
-      const data = mixedTmnt();
-      data.divs.find((d) => d.id === divId2)!.hdcp_per = -0.5;
-      renderReport(data);
-      expect(within(getRecap(1).middle).getByText("+/-")).toBeInTheDocument();
-      expect(screen.queryByText("Hdcp")).not.toBeInTheDocument();
-      expect(screen.queryByText(/^Ave: /)).not.toBeInTheDocument();
-    });
-
-    it("does not show a +/- row", () => {
-      renderReport(allHdcpTmnt());
-      expect(screen.queryByText("+/-")).not.toBeInTheDocument();
-    });
-
-    it("shows player 10's handicap from the mock data", () => {
-      const hdcp10 = calcHandicap(
-        player10.average,
-        hdcpDiv.hdcp_from,
-        hdcpDiv.hdcp_per,
-        hdcpDiv.int_hdcp,
-      );
-      renderReport();
-      // Dana Williams, recap 13
-      const { heading, middle } = getRecap(13);
-      expect(within(heading).getByText(nameText(player10))).toBeInTheDocument();
-      expect(
-        within(heading).getByText(`Ave: ${player10.average}`),
-      ).toBeInTheDocument();
-      expectCellTexts(getRows(middle)[0], [
-        "Hdcp",
-        ...Array.from({ length: games }, () => hdcp10.toFixed(0)),
-        (hdcp10 * games).toFixed(0),
-      ]);
+  it("uses the number of games in the first event", () => {
+    renderReport(scratchAndHdcpTmnt(3));
+    getRecaps().forEach((recap) => {
+      expect(getRows(recap)).toHaveLength(3 + 2);
+      expect(within(recap).getByText("Game 3")).toBeInTheDocument();
+      expect(within(recap).queryByText("Game 4")).not.toBeInTheDocument();
     });
   });
 
-  describe("blank and cut lines", () => {
-    it("ends every recap with a blank row and a cut line row", () => {
-      renderReport();
-      const rows = getRows(getRecap(0).blankCut);
-      expect(rows).toHaveLength(2);
-      expectCellTexts(rows[0], blanks(games + 2));
-      expectCellTexts(rows[1], blanks(games + 2));
-    });
-
-    it("draws no borders on the blank row", () => {
-      renderReport();
-      const [blankRow] = getRows(getRecap(0).blankCut);
-      getCells(blankRow).forEach((cell) => {
-        expect(cell).not.toHaveStyle({ borderTopWidth: "1px" });
-        expect(cell).not.toHaveStyle({ borderLeftWidth: "1px" });
+  describe.each([
+    ["scratch", 0],
+    ["handicap", 1],
+  ])("%s grid lines", (_, recapIndex) => {
+    it("draws a thick line around the grid", () => {
+      renderReport(scratchAndHdcpTmnt());
+      expect(getGrid(getRecaps()[recapIndex])).toHaveStyle({
+        borderWidth: "2px",
+        borderColor: "#000000",
       });
     });
 
-    it("draws a line across the top of the cut row", () => {
-      renderReport();
-      const [, cutRow] = getRows(getRecap(0).blankCut);
-      getCells(cutRow).forEach((cell) => {
-        expect(cell).toHaveStyle({ borderTopWidth: "1px" });
-        expect(cell).not.toHaveStyle({ borderLeftWidth: "1px" });
+    it("draws thick lines above game 1 and the totals, thin lines between games", () => {
+      renderReport(scratchAndHdcpTmnt());
+      getRows(getRecaps()[recapIndex]).forEach((row, i) => {
+        // the grid draws the line above the header
+        const topLine = i === 0 ? 0 : i === 1 || i === games + 1 ? 2 : 1;
+        getCells(row).forEach((cell) => {
+          expect(getLineWidth(cell, "top")).toBe(topLine);
+        });
+      });
+    });
+
+    it("draws a thin line to the left of every column but the first", () => {
+      renderReport(scratchAndHdcpTmnt());
+      getRows(getRecaps()[recapIndex]).forEach((row) => {
+        getCells(row).forEach((cell, i) => {
+          expect(getLineWidth(cell, "left")).toBe(i === 0 ? 0 : 1);
+        });
       });
     });
   });
 
-  describe("players and divisions", () => {
-    it("makes a recap for each division a player entered, in division order", () => {
-      renderReport(mixedTmnt());
-      const names = screen.getAllByText(/^Name: /);
-      expect(names).toHaveLength(10);
-      expect(names[0]).toHaveTextContent(nameText(player1));
-      expect(names[1]).toHaveTextContent(nameText(player1));
-      expect(names[2]).toHaveTextContent(nameText(player2));
-      // Scratch (sort 1) before HDCP (sort 2)
-      expect(within(getRecap(0).middle).getByText("+/-")).toBeInTheDocument();
-      expect(within(getRecap(1).middle).getByText("Hdcp")).toBeInTheDocument();
-    });
+  // the more games, the shorter the rows. The small QR code (49) is used for
+  // more than 9 games on a scratch recap and more than 8 on a handicap recap
+  describe("row heights and QR code size", () => {
+    // [games, row height, QR code size]
+    const SCRATCH_SIZES = [
+      [3, 22, 72],
+      [6, 22, 72],
+      [8, 19, 72],
+      [9, 17, 72],
+      [10, 17, 49],
+      [12, 15, 49],
+    ];
+    const HDCP_SIZES = [
+      [3, 22, 72],
+      [6, 20, 72],
+      [8, 16, 72],
+      [9, 16, 49],
+      [10, 15, 49],
+      [12, 13, 49],
+    ];
 
-    it("orders a player's recaps by division sort order, not array order", () => {
-      const data = mixedTmnt();
-      data.divs.find((d) => d.id === divId1)!.sort_order = 2;
-      data.divs.find((d) => d.id === divId2)!.sort_order = 1;
-      renderReport(data);
-      expect(within(getRecap(0).middle).getByText("Hdcp")).toBeInTheDocument();
-      expect(within(getRecap(1).middle).getByText("+/-")).toBeInTheDocument();
-    });
-
-    it("skips players with no division entries", () => {
-      const data = withDivEntries(
-        divEntries.filter((de) => de.player_id !== playerId1),
-        true,
+    const expectSizes = (
+      recap: HTMLElement,
+      headerHeight: number,
+      rowHeight: number,
+      qrCodeSize: number,
+    ) => {
+      getRows(recap).forEach((row, i) => {
+        const height = i === 0 ? headerHeight : rowHeight;
+        getCells(row).forEach((cell) => {
+          expect(cell).toHaveStyle({ height: `${height}px` });
+        });
+      });
+      expect(within(recap).getByTestId("qr-code")).toHaveAttribute(
+        "data-size",
+        String(qrCodeSize),
       );
-      renderReport(data);
-      // player 1 had a Scratch and an HDCP recap
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length - 2);
-      expect(screen.queryByText(nameText(player1))).not.toBeInTheDocument();
+    };
+
+    it.each(SCRATCH_SIZES)(
+      "scratch recap with %i games: rows %i, QR code %i",
+      (numGames, rowHeight, qrCodeSize) => {
+        renderReport(scratchAndHdcpTmnt(numGames));
+        expectSizes(getRecaps()[0], 18, rowHeight, qrCodeSize);
+      },
+    );
+
+    it.each(HDCP_SIZES)(
+      "handicap recap with %i games: rows %i, QR code %i",
+      (numGames, rowHeight, qrCodeSize) => {
+        renderReport(scratchAndHdcpTmnt(numGames));
+        expectSizes(getRecaps()[1], 28, rowHeight, qrCodeSize);
+      },
+    );
+  });
+
+  describe("QR code", () => {
+    it("puts one QR code for the standings page on every recap", () => {
+      renderReport();
+      getRecaps().forEach((recap) => {
+        // getByTestId throws if there is more than one
+        expect(within(recap).getByTestId("qr-code")).toHaveAttribute(
+          "data-value",
+          standingsUrl,
+        );
+        expect(within(recap).getByText("Scan for standings")).toBeInTheDocument();
+      });
     });
 
-    it("skips a division entry for a division that does not exist", () => {
-      const data = withDivEntries([
-        makeDivEntry(100, playerId1, "div_00000000000000000000000000000000"),
-      ]);
+    it("uses the id of the tournament in the report", () => {
+      const data = scratchAndHdcpTmnt();
+      data.tmnt.id = "tmt_other";
       renderReport(data);
-      expect(screen.getAllByText(/^Name: /)).toHaveLength(MOCK_RECAPS.length);
+      expect(within(getRecaps()[0]).getByTestId("qr-code")).toHaveAttribute(
+        "data-value",
+        getStandingsUrl("tmt_other"),
+      );
+    });
+
+    it("links to the standings page when clicked in the PDF viewer", () => {
+      renderReport();
+      const link = within(getRecaps()[0]).getByRole("link");
+      expect(link).toHaveAttribute("href", standingsUrl);
+      expect(within(link).getByTestId("qr-code")).toBeInTheDocument();
     });
   });
 
-  // maxLineCount is 32: a scratch recap uses 8 lines, a handicap recap 10
-  describe("paging", () => {
-    it("fits 4 scratch recaps on a page", () => {
-      // 9 scratch recaps: 4 + 4 + 1
-      renderReport(scratchOnlyTmnt());
-      const pages = getPages();
-      expect(pages.map(recapCount)).toEqual([4, 4, 1]);
-    });
-
-    it("fits 3 handicap recaps on a page", () => {
-      // 10 handicap recaps: 3 + 3 + 3 + 1
-      renderReport(allHdcpTmnt());
-      const pages = getPages();
-      expect(pages.map(recapCount)).toEqual([3, 3, 3, 1]);
-    });
-
-    it("starts a new page when the next recap does not fit", () => {
-      // 8 + 10 + 8 = 26 lines, the next scratch recap would make 34
-      renderReport(mixedTmnt());
-      const pages = getPages();
-      expect(pages.map(recapCount)).toEqual([3, 4, 3]);
-    });
-
-    it("pages the mock data 3 recaps a page", () => {
-      // each page holds 3 recaps (26 or 28 lines); a 4th never fits, since
-      // the smallest would make 34. 18 recaps make 6 pages of 3
+  describe("pages", () => {
+    it("puts 4 recaps on a page, the last page gets the rest", () => {
       renderReport();
-      const pages = getPages();
-      expect(pages.map(recapCount)).toEqual([3, 3, 3, 3, 3, 3]);
+      expect(getPages().map(recapCount)).toEqual([4, 4, 2]);
     });
 
-    it("wraps each recap in one View with wrap={false} so it is never split", () => {
-      renderReport(mixedTmnt());
-      const recaps = getRecaps();
-      expect(recaps).toHaveLength(10);
-      recaps.forEach((recap) => {
-        expect(recap).toHaveAttribute("data-wrap", "false");
-        expect(within(recap).getAllByTestId("pdf-block")).toHaveLength(3);
-        expect(within(recap).getAllByText(/^Name: /)).toHaveLength(1);
+    it("does not add an empty page when the last page is full", () => {
+      renderReport(
+        tmntWith(
+          players
+            .slice(0, 8)
+            .map((player) => ({ player, divIds: [divId1, divId2] })),
+        ),
+      );
+      expect(getPages().map(recapCount)).toEqual([4, 4]);
+    });
+
+    it("uses LETTER size pages without padding, the recaps have their own", () => {
+      renderReport();
+      getPages().forEach((page) => {
+        expect(page).toHaveAttribute("data-size", "LETTER");
+        expect(page).not.toHaveStyle({ padding: "36px" });
+      });
+    });
+
+    it("makes each recap a quarter of the page with 1/2 inch on every side", () => {
+      renderReport();
+      getRecaps().forEach((recap) => {
+        // LETTER is 612 x 792 points
+        expect(recap).toHaveStyle({
+          width: "306px",
+          height: "396px",
+          padding: "36px",
+        });
+      });
+    });
+  });
+
+  describe("cut lines", () => {
+    it("draws 2 thin light gray lines on every page", () => {
+      renderReport();
+      getPages().forEach((page) => {
+        const cutLines = within(page).getAllByTestId("pdf-cut-line");
+        expect(cutLines).toHaveLength(2);
+        cutLines.forEach((cutLine) => {
+          // 25% black
+          expect(cutLine).toHaveStyle({ borderColor: "#BFBFBF" });
+        });
+      });
+    });
+
+    it("puts them down the middle and across the middle of the page", () => {
+      renderReport();
+      const [vertical, horizontal] = within(getPages()[0]).getAllByTestId(
+        "pdf-cut-line",
+      );
+      expect(vertical).toHaveStyle({
+        left: "306px",
+        top: "36px",
+        bottom: "36px",
+        borderLeftWidth: "1px",
+      });
+      expect(horizontal).toHaveStyle({
+        top: "396px",
+        left: "36px",
+        right: "36px",
+        borderTopWidth: "1px",
       });
     });
   });
