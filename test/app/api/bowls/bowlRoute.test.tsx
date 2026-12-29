@@ -1,21 +1,36 @@
 /**
  * @jest-environment node
  */
-// Tests for src/app/api/bowls/bowl/route.ts using mocked prisma and auth.
+// test/app/api/bowls/bowlRoute.test.tsx
+// tests for src/app/api/bowls/route.ts using mocked prisma and auth.
 // No database or server needed.
 import { NextRequest, NextResponse } from "next/server";
 import { GET, POST } from "@/app/api/bowls/route";
 import { prismaMock } from "../../../prismaMock";
 import { mockBowls } from "../../../mocks/bowls/mockBowls";
-import { requireDirector } from "@/lib/auth/guards";
+import { getDirector } from "@/lib/auth/guards";
+
+jest.mock("server-only", () => ({}), { virtual: true });
 
 // Replace the auth check with a mock function each test can control
 jest.mock("@/lib/auth/guards", () => ({
-  requireDirector: jest.fn(),
+  getDirector: jest.fn(),
 }));
-const mockRequireDirector = requireDirector as jest.MockedFunction<
-  typeof requireDirector
->;
+const mockGetDirector = getDirector as jest.MockedFunction<typeof getDirector>;
+
+// what getDirector() returns for a logged-in director
+const director = {
+  ok: true as const,
+  userId: "usr_" + "c".repeat(32),
+  userName: "Jane Doe",
+  role: "DIRECTOR",
+};
+
+// runs the code inside prisma.$transaction() with the mocked prisma
+const mockTransaction = () =>
+  (prismaMock.$transaction as unknown as jest.Mock).mockImplementation(
+    (fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock)
+  );
 
 // The URL only needs to be valid; no server is running
 const url = "http://localhost:3000/api/bowls";
@@ -23,6 +38,14 @@ const url = "http://localhost:3000/api/bowls";
 // NextResponse.json() converts Date objects to ISO strings, so compare the
 // response body to a JSON round-tripped copy of the mock data
 const toJson = <T,>(data: T) => JSON.parse(JSON.stringify(data));
+
+// the error prisma throws for a bowl with the same name, city and state
+const duplicateError = {
+  code: "P2002",
+  message:
+    "Unique constraint failed on the constraint: `Bowl_name_city_state_key`",
+};
+const duplicateMessage = "Bowl not saved. A bowl with this name, city and state already exists.";
 
 describe("Bowls - API: /api/bowls", () => {
   describe("GET", () => {
@@ -104,7 +127,8 @@ describe("Bowls - API: /api/bowls", () => {
 
     beforeEach(() => {
       // default for every POST test: user is a logged-in director
-      mockRequireDirector.mockResolvedValue(null);
+      mockGetDirector.mockResolvedValue(director);
+      mockTransaction();
     });
 
     it("should create a new bowl", async () => {
@@ -152,9 +176,10 @@ describe("Bowls - API: /api/bowls", () => {
     });
 
     it("should return 401 when not logged in", async () => {
-      mockRequireDirector.mockResolvedValue(
-        NextResponse.json({ message: "not logged in" }, { status: 401 })
-      );
+      mockGetDirector.mockResolvedValue({
+        ok: false,
+        response: NextResponse.json({ message: "not logged in" }, { status: 401 }),
+      });
 
       const response = await POST(postRequest(newBowl));
 
@@ -163,9 +188,10 @@ describe("Bowls - API: /api/bowls", () => {
     });
 
     it("should return 403 when the user is not a director or admin", async () => {
-      mockRequireDirector.mockResolvedValue(
-        NextResponse.json({ message: "not authorized" }, { status: 403 })
-      );
+      mockGetDirector.mockResolvedValue({
+        ok: false,
+        response: NextResponse.json({ message: "not authorized" }, { status: 403 }),
+      });
 
       const response = await POST(postRequest(newBowl));
 
@@ -179,6 +205,16 @@ describe("Bowls - API: /api/bowls", () => {
       const response = await POST(postRequest(newBowl));
 
       expect(response.status).toBe(409);
+    });
+
+    it("should return 409 and a clear message for a duplicate bowl", async () => {
+      prismaMock.bowl.create.mockRejectedValue(duplicateError);
+
+      const response = await POST(postRequest(newBowl));
+      const body = await response.json();
+
+      expect(response.status).toBe(409);
+      expect(body).toEqual({ message: duplicateMessage });
     });
 
     it("should return 500 when the database throws", async () => {

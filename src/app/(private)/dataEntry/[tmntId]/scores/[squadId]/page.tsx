@@ -1,7 +1,5 @@
 "use client";
 
-// src/app/(private)/dataEntry/[tmntId]/scores/[squadId]/page.tsx
-//
 // The tournament (tmntFullData) is loaded by dataEntry/[tmntId]/layout.tsx.
 // This page only fetches the games for the squad in the URL.
 

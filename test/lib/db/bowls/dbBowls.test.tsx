@@ -1,19 +1,21 @@
+// test/lib/db/bowls/dbBowls.test.tsx
 // Tests for src/lib/db/bowls/dbBowls.ts using a mocked axios instance module.
 // No database or server needed.
 import { publicApi, privateApi } from "@/lib/api/axios";
 import { baseBowlsApi } from "@/lib/api/apiPaths";
 import { testBaseBowlsApi } from "../../../testApi";
-import { getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
+import { deleteBowl, getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
 import { blankBowl, initBowl } from "@/lib/db/initVals";
 import type { bowlType } from "@/lib/types/types";
 
 // Replace the axios instances with mock functions each test can control
 jest.mock("@/lib/api/axios", () => ({
   publicApi: { get: jest.fn() },
-  privateApi: { put: jest.fn() },
+  privateApi: { put: jest.fn(), delete: jest.fn() },
 }));
 const mockGet = publicApi.get as jest.Mock;
 const mockPut = privateApi.put as jest.Mock;
+const mockDelete = privateApi.delete as jest.Mock;
 
 // same url logic as dbBowls.ts; only used to check what was called
 const url = process.env.NODE_ENV === "test" && testBaseBowlsApi
@@ -27,12 +29,13 @@ const userId = "usr_5bcefb5d314fff1ff5da6521a2fa7bde";
 // Looks like the error axios rejects with for a non-2xx response.
 // AxiosError extends Error, and its message is
 // "Request failed with status code <status>".
-const axiosError = (status: number) =>
+// data is the response body the server sent.
+const axiosError = (status: number, data: unknown = {}) =>
   Object.assign(new Error(`Request failed with status code ${status}`), {
     name: "AxiosError",
     isAxiosError: true,
     code: status >= 500 ? "ERR_BAD_RESPONSE" : "ERR_BAD_REQUEST",
-    response: { status, data: {} },
+    response: { status, data },
   });
 
 // what the API sends back (plain JSON, only the api fields)
@@ -72,6 +75,7 @@ describe("dbBowls", () => {
     // jest config does not auto-reset mocks
     mockGet.mockReset();
     mockPut.mockReset();
+    mockDelete.mockReset();
   });
 
   describe("getBowls()", () => {
@@ -222,6 +226,14 @@ describe("dbBowls", () => {
       );
     });
 
+    it("should throw only the server's message for a duplicate bowl", async () => {
+      // shown to the user, so no "upsertBowl failed" in front
+      const message = "A bowl with this name, city and state already exists.";
+      mockPut.mockRejectedValue(axiosError(409, { message }));
+
+      await expect(upsertBowl(bowlToPost)).rejects.toThrow(new Error(message));
+    });
+
     it("should not upsert a bowl with invalid ID", async () => {
       const invalidBowl: bowlType = {
         ...bowlToPut,
@@ -251,6 +263,64 @@ describe("dbBowls", () => {
         new Error("Invalid bowl data")
       );
       expect(mockPut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("deleteBowl()", () => {
+    it.each([
+      { desc: "deleted", count: 1 },
+      { desc: "already deleted", count: 0 },
+    ])("should return count $count when the bowl is $desc", async ({ count }) => {
+      mockDelete.mockResolvedValue({ data: { count } });
+
+      await expect(deleteBowl(testBowlId)).resolves.toBe(count);
+    });
+
+    it("should call the one bowl url once with the private api", async () => {
+      mockDelete.mockResolvedValue({ data: { count: 1 } });
+
+      await deleteBowl(testBowlId);
+
+      expect(mockDelete).toHaveBeenCalledTimes(1);
+      expect(mockDelete).toHaveBeenCalledWith(oneBowlUrl + testBowlId);
+      expect(mockGet).not.toHaveBeenCalled();
+      expect(mockPut).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { desc: "a blank id", id: "" },
+      { desc: "an invalid id", id: "invalid" },
+      { desc: "a valid id, but not a bowl id", id: userId },
+    ])("should not delete a bowl with $desc", async ({ id }) => {
+      await expect(deleteBowl(id)).rejects.toThrow(
+        new Error("Invalid bowl id")
+      );
+      expect(mockDelete).not.toHaveBeenCalled();
+    });
+
+    it("should throw only the server's message when a tournament uses the bowl", async () => {
+      // shown to the user, so no "deleteBowl failed" in front
+      const message =
+        "This bowl is used by 3 tournaments, so it can't be deleted.";
+      mockDelete.mockRejectedValue(axiosError(409, { message }));
+
+      await expect(deleteBowl(testBowlId)).rejects.toThrow(new Error(message));
+    });
+
+    it("should throw when the API call fails", async () => {
+      mockDelete.mockRejectedValue(axiosError(500));
+
+      await expect(deleteBowl(testBowlId)).rejects.toThrow(
+        new Error("deleteBowl failed: Request failed with status code 500")
+      );
+    });
+
+    it("should throw when the response has no count", async () => {
+      mockDelete.mockResolvedValue({ data: {} });
+
+      await expect(deleteBowl(testBowlId)).rejects.toThrow(
+        new Error("deleteBowl failed: Error deleting bowl")
+      );
     });
   });
 });

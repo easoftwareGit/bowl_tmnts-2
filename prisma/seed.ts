@@ -18804,6 +18804,16 @@ async function elimPfUpserts() {
   }
 }
 
+async function auditLogUpserts() {
+  try {
+    const { count }  = await prisma.auditLog.deleteMany();
+    return count;
+  } catch (error) {
+    console.log(error);
+    return -1;
+  }
+}
+
 async function main() {
   let count = await userUpsert();
   if (count < 0) return;
@@ -18875,6 +18885,9 @@ async function main() {
   if (count < 0) return;
 
   count = await elimPfUpserts();
+  if (count < 0) return;
+
+  count = await auditLogUpserts();
   if (count < 0) return;
 }
 

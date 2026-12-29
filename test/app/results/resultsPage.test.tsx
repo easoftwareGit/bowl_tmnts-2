@@ -51,7 +51,13 @@ jest.mock("react-redux", () => ({
     selector(mockState),
 }));
 
+// Only the action creators are replaced; the selectors stay real, so they
+// read mockState.
 jest.mock("@/redux/features/tmnts/tmntsSlice", () => ({
+  __esModule: true,
+  ...jest.requireActual<typeof import("@/redux/features/tmnts/tmntsSlice")>(
+    "@/redux/features/tmnts/tmntsSlice",
+  ),
   clearTmnts: jest.fn(() => ({ type: "tmnts/clearTmnts" })),
   fetchTmnts: jest.fn((year: string) => ({
     type: "tmnts/fetchTmnts",
@@ -60,6 +66,10 @@ jest.mock("@/redux/features/tmnts/tmntsSlice", () => ({
 }));
 
 jest.mock("@/redux/features/tmnts/yearsSlice", () => ({
+  __esModule: true,
+  ...jest.requireActual<typeof import("@/redux/features/tmnts/yearsSlice")>(
+    "@/redux/features/tmnts/yearsSlice",
+  ),
   fetchTmntYears: jest.fn(() => ({ type: "tmntYears/fetchTmntYears" })),
 }));
 

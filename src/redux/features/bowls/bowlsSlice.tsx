@@ -1,7 +1,7 @@
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { ioStatusType } from "@/redux/statusTypes";
 import { RootState } from "@/redux/store";
-import { getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
+import { deleteBowl, getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
 import type { bowlType } from "@/lib/types/types";
 
 export interface bowlsSliceState {
@@ -38,6 +38,17 @@ export const saveBowl = createAsyncThunk(
       throw new Error("Error saving bowl");
     }
     return upserted;
+  }
+)
+
+// uses saveStatus, the same as saveBowl
+export const removeBowl = createAsyncThunk(
+  "bowls/removeBowl",
+  async (id: string) => {
+    // count is 0 if another user already deleted the bowl. Either way it is
+    // gone from the database, so remove it from the state.
+    await deleteBowl(id);
+    return id;
   }
 )
 
@@ -90,6 +101,19 @@ export const bowlsSlice = createSlice({
     builder.addCase(saveBowl.rejected, (state, action) => {
       state.saveStatus = "failed";
       state.error = action.error.message ?? "Unknown error saving bowl";
+    });
+    builder.addCase(removeBowl.pending, (state) => {
+      state.saveStatus = "saving";
+      state.error = "";
+    });
+    builder.addCase(removeBowl.fulfilled, (state, action) => {
+      state.saveStatus = "succeeded";
+      state.error = "";
+      state.bowls = state.bowls.filter((b) => b.id !== action.payload);
+    });
+    builder.addCase(removeBowl.rejected, (state, action) => {
+      state.saveStatus = "failed";
+      state.error = action.error.message ?? "Unknown error deleting bowl";
     });
   },
 });

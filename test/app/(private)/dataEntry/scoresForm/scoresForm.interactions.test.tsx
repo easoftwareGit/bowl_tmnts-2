@@ -105,13 +105,13 @@ jest.mock("@/app/(private)/dataEntry/scoresForm/scoreRows", () => ({
   extractGameScores: jest.fn(() => []),
 }));
 
+// Only the save thunk is replaced; the selectors stay real, so they
+// read mockState.
 jest.mock("@/redux/features/gamesForSquad/gamesForSquadSlice", () => ({
-  getGamesForSquadLoadStatus: (state: {
-    gamesForSquad: { loadStatus: string };
-  }) => state.gamesForSquad.loadStatus,
-  getGamesForSquadSaveStatus: (state: {
-    gamesForSquad: { saveStatus: string };
-  }) => state.gamesForSquad.saveStatus,
+  __esModule: true,
+  ...jest.requireActual<
+    typeof import("@/redux/features/gamesForSquad/gamesForSquadSlice")
+  >("@/redux/features/gamesForSquad/gamesForSquadSlice"),
   updateGamesForSquad: jest.fn((payload: unknown) => ({
     type: "gamesForSquad/updateGamesForSquad",
     payload,

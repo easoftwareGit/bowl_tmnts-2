@@ -1004,6 +1004,7 @@ export type syncfusionColumnDef = {
   edit?: Record<string, any>;
   validationRules?: Record<string, unknown>;
   customAttributes?: Record<string, string>;
+  template?: (row: any) => React.ReactNode;
 };
 
 export type syncfusionStackedColDef = {

@@ -3,6 +3,11 @@
 // ConfirmModal, ErrorModalMsg and WaitModal. Only react-bootstrap's Modal
 // shell is replaced, so the modals render without portals or animation.
 //
+// BowlModal (the Add Bowl button) is NOT included here. It has its own test
+// files:
+//   tmntForm.bowlModal.test.tsx - the form and BowlModal working together
+//   test/components/modal/bowlModal.test.tsx - BowlModal by itself
+//
 // tmntForm.interactions.test.tsx covers the save and cancel logic in detail
 // (every error type, double saves, stage failures, date blur, the max 300
 // checkbox) with mocked modals.

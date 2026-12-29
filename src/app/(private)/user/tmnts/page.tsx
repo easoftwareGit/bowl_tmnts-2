@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { AppDispatch, RootState } from "@/redux/store";
+import { AppDispatch } from "@/redux/store";
+import { selectUserTmnts } from "@/redux/features/userTmnts/userTmntsSlice";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
@@ -38,8 +39,7 @@ export default function UserTmntsPage() {
     dispatch(fetchBowls());
   }, [dispatch]);
 
-  const stateUserTmnts = useSelector((state: RootState) => state.userTmnts);
-  const userTmnts: tmntsListType[] = stateUserTmnts.userTmnts
+  const userTmnts: tmntsListType[] = useSelector(selectUserTmnts);
 
   const userTmntsStatus = useSelector(getUserTmntStatus);
   const userTmntsError = useSelector(getUserTmntError);

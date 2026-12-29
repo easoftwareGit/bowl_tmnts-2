@@ -6,6 +6,7 @@ import { validGames } from "@/lib/validation/squads/validate";
 import { eventType, validTypeStrings } from "../types/types";
 import { formatValue2Dec } from "@/lib/currency/formatValue";
 import { localConfig } from "@/lib/currency/const";
+import axios from "axios";
 
 /**
  * convert error to string
@@ -15,6 +16,21 @@ import { localConfig } from "@/lib/currency/const";
  */
 export const toErrorMessage = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
+
+/**
+ * gets the message the server sent with an API error, such as why a bowl
+ * can't be deleted. If there isn't one, same as toErrorMessage.
+ *
+ * @param {unknown} err - error thrown by an axios call
+ * @returns {string} - error message
+ */
+export const toApiErrorMessage = (err: unknown): string => {
+  if (axios.isAxiosError(err)) {
+    const message = err.response?.data?.message ?? err.response?.data?.error;
+    if (typeof message === "string" && message) return message;
+  }
+  return toErrorMessage(err);
+};
 
 /**
  * calculate handicap

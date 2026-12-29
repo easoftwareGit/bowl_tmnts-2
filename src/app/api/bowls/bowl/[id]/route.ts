@@ -1,12 +1,24 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireDirector } from "@/lib/auth/guards";
+import { getDirector } from "@/lib/auth/guards";
 import { ErrorCode } from "@/lib/enums/enums";
 import { standardCatchReturn } from "@/app/api/apiCatch";
+import {
+  duplicateBowlReturn,
+  isDuplicateBowlError,
+} from "@/app/api/bowls/duplicateBowl";
 import type { bowlType } from "@/lib/types/types";
 import { initBowl } from "@/lib/db/initVals";
 import { isValidBtDbId } from "@/lib/validation/validation";
-import { sanitizeBowl, validateBowl } from "../../../../../lib/validation/bowls/validate";
+import { sanitizeBowl, validateBowl } from "@/lib/validation/bowls/validate";
+import { isSameBowl } from "@/lib/validation/auditLog/validate";
+import {
+  getBowlForUpdate,
+  toBowlSnapshot,
+  writeBowlAudit,
+} from "@/lib/server/auditLog/bowlAudit";
+
+// routes /api/bowls/bowl/:id
 
 export async function GET(
   request: Request,
@@ -26,9 +38,9 @@ export async function GET(
     if (!bowl) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ bowl }, { status: 200 });    
+    return NextResponse.json({ bowl }, { status: 200 });
   } catch (error) {
-    return standardCatchReturn(error, "error getting bowl");    
+    return standardCatchReturn(error, "error getting bowl");
   }
 }
 
@@ -36,16 +48,16 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // only admin and super admins can put a bowl
-  const authError = await requireDirector();
-  if (authError) return authError;  
+  // any director or admin can put a bowl
+  const director = await getDirector();
+  if (!director.ok) return director.response;
 
   try {
     const { id } = await params;
     if (!isValidBtDbId(id, "bwl")) {
       return NextResponse.json({ error: "Invalid bowl id" }, { status: 404 });
     }
-    
+
     const { bowl_name, city, state, url } = await req.json();
     const toCheck: bowlType = {
       ...initBowl,
@@ -67,27 +79,47 @@ export async function PUT(
       return NextResponse.json(
         { error: errorMessages[errCode as keyof typeof errorMessages] },
         { status: 422 }
-      );      
+      );
     }
-    const bowl = await prisma.bowl.upsert({
-      where: { id },
-      update: {
-        bowl_name: toPut.bowl_name,
-        city: toPut.city,
-        state: toPut.state,
-        url: toPut.url,
-      },
-      create: {
-        id,
-        bowl_name: toPut.bowl_name,
-        city: toPut.city,
-        state: toPut.state,
-        url: toPut.url,
-      },
+
+    const data = {
+      bowl_name: toPut.bowl_name,
+      city: toPut.city,
+      state: toPut.state,
+      url: toPut.url,
+    };
+
+    // still an upsert, but split in two so the audit log knows which one it was
+    const bowl = await prisma.$transaction(async (tx) => {
+      const oldBowl = await getBowlForUpdate(tx, id);
+
+      if (!oldBowl) {
+        const created = await tx.bowl.create({ data: { id, ...data } });
+        await writeBowlAudit(tx, {
+          action: "CREATE",
+          user: director,
+          oldBowl: null,
+          newBowl: created,
+        });
+        return created;
+      }
+
+      // nothing changed: don't save, don't log
+      if (isSameBowl(toBowlSnapshot(oldBowl), { id, ...data })) return oldBowl;
+
+      const updated = await tx.bowl.update({ where: { id }, data });
+      await writeBowlAudit(tx, {
+        action: "UPDATE",
+        user: director,
+        oldBowl,
+        newBowl: updated,
+      });
+      return updated;
     });
 
     return NextResponse.json({ bowl }, { status: 200 });
   } catch (error) {
+    if (isDuplicateBowlError(error)) return duplicateBowlReturn();
     return standardCatchReturn(error, "error upserting bowl");
   }
 }
@@ -96,60 +128,38 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // only admin and super admins can patch a bowl
-  const authError = await requireDirector();
-  if (authError) return authError;  
+  // any director or admin can patch a bowl
+  const director = await getDirector();
+  if (!director.ok) return director.response;
 
   try {
-    const { id } = await params;    
+    const { id } = await params;
     if (!isValidBtDbId(id, "bwl")) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
 
-    const fakeBowl = {
-      ...initBowl,      
+    // populate toCheck with fake data
+    const toCheck: bowlType = {
+      ...initBowl,
       id: "bwl_00000000000000000000000000000000",
       bowl_name: "Fake Lanes",
       city: "Faveville",
       state: "CA",
       url: "http://fakelanes.com",
-    }
-
-    // populate toCheck with fake data 
-    const toCheck: bowlType = {
-      ...initBowl,
-      id: fakeBowl.id,
-      bowl_name: fakeBowl.bowl_name,
-      city: fakeBowl.city,
-      state: fakeBowl.state,
-      url: fakeBowl.url,
     };
 
     const json = await request.json();
     // re-populate toCheck with json data, only for fields that are in json
-    const jsonProps = Object.getOwnPropertyNames(json);   
-    let gotDataToPatch = false;
-
-    if (jsonProps.includes("bowl_name")) {
-      toCheck.bowl_name = json.bowl_name;
-      gotDataToPatch = true;
-    }
-    if (jsonProps.includes("city")) {
-      toCheck.city = json.city;
-      gotDataToPatch = true;
-    }
-    if (jsonProps.includes("state")) {
-      toCheck.state = json.state;
-      gotDataToPatch = true;
-    }
-    if (jsonProps.includes("url")) {
-      toCheck.url = json.url;
-      gotDataToPatch = true;
-    }
-
-    if (!gotDataToPatch) {
+    const patchFields = (["bowl_name", "city", "state", "url"] as const).filter(
+      (field) => Object.hasOwn(json, field)
+    );
+    if (patchFields.length === 0) {
       return NextResponse.json({ error: "no data to patch" }, { status: 400 });
     }
+    patchFields.forEach((field) => {
+      toCheck[field] = json[field];
+    });
+
     const toBePatched = sanitizeBowl(toCheck);
     const errCode = validateBowl(toBePatched);
     if (errCode !== ErrorCode.NONE) {
@@ -167,39 +177,37 @@ export async function PATCH(
       }
       return NextResponse.json({ error: errMsg }, { status: 422 });
     }
-           
-    const toPatch = {
-      bowl_name: '',
-      city: '',
-      state: '',
-      url: '',
-    }
-    if (jsonProps.includes("bowl_name")) {
-      toPatch.bowl_name = toBePatched.bowl_name
-    }
-    if (jsonProps.includes("city")) {
-      toPatch.city = toBePatched.city
-    }
-    if (jsonProps.includes("state")) {
-      toPatch.state = toBePatched.state
-    }
-    if (jsonProps.includes("url")) {
-      toPatch.url = toBePatched.url
-    }
-    const bowl = await prisma.bowl.update({
-      where: {
-        id: id,
-      },
-      // remove data if not sent
-      data: {
-        bowl_name: toPatch.bowl_name || undefined,
-        city: toPatch.city || undefined,
-        state: toPatch.state || undefined,
-        url: toPatch.url || undefined,
-      },
+
+    // only the fields that were sent
+    const data: Partial<Omit<bowlType, "id">> = {};
+    patchFields.forEach((field) => {
+      data[field] = toBePatched[field];
     });
+
+    const bowl = await prisma.$transaction(async (tx) => {
+      const oldBowl = await getBowlForUpdate(tx, id);
+      if (!oldBowl) return null;
+
+      const oldValues = toBowlSnapshot(oldBowl);
+      // nothing changed: don't save, don't log
+      if (isSameBowl(oldValues, { ...oldValues, ...data })) return oldBowl;
+
+      const updated = await tx.bowl.update({ where: { id }, data });
+      await writeBowlAudit(tx, {
+        action: "UPDATE",
+        user: director,
+        oldBowl,
+        newBowl: updated,
+      });
+      return updated;
+    });
+
+    if (!bowl) {
+      return NextResponse.json({ error: "not found" }, { status: 404 });
+    }
     return NextResponse.json({ bowl }, { status: 200 });
   } catch (error) {
+    if (isDuplicateBowlError(error)) return duplicateBowlReturn();
     return standardCatchReturn(error, "error patching bowl");
   }
 }
@@ -208,21 +216,42 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // only admin and super admins can delete a bowl
-  const authError = await requireDirector();
-  if (authError) return authError;  
+  // any director or admin can delete a bowl
+  const director = await getDirector();
+  if (!director.ok) return director.response;
 
   try {
-    const { id } = await params;    
+    const { id } = await params;
     if (!isValidBtDbId(id, "bwl")) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    const result = await prisma.bowl.deleteMany({
-      where: {
-        id: id,
-      },
+
+    const { count, tmntCount } = await prisma.$transaction(async (tx) => {
+      const oldBowl = await getBowlForUpdate(tx, id);
+      if (!oldBowl) return { count: 0, tmntCount: 0 };
+
+      // the bowl is locked, so no tournament can be linked to it after this count
+      const tmntCount = await tx.tmnt.count({ where: { bowl_id: id } });
+      if (tmntCount > 0) return { count: 0, tmntCount };
+
+      await tx.bowl.delete({ where: { id } });
+      await writeBowlAudit(tx, {
+        action: "DELETE",
+        user: director,
+        oldBowl,
+        newBowl: null,
+      });
+      return { count: 1, tmntCount: 0 };
     });
-    return NextResponse.json({ count: result.count }, { status: 200 });
+
+    if (tmntCount > 0) {
+      const tmnts = tmntCount === 1 ? "1 tournament" : `${tmntCount} tournaments`;
+      return NextResponse.json(
+        { message: `This bowl is used by ${tmnts}, so it can't be deleted.` },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ count }, { status: 200 });
   } catch (error) {
     return standardCatchReturn(error, "error deleting bowl");
   }

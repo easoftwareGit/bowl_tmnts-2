@@ -9,12 +9,13 @@ import {
   isBlankScore,
 } from "./scoreRows";
 import { useDispatch, useSelector } from "react-redux";
-import { AppDispatch, RootState } from "@/redux/store";
+import { AppDispatch } from "@/redux/store";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getGamesForSquadLoadStatus,
   getGamesForSquadSaveStatus,
+  selectGamesForSquad,
   updateGamesForSquad,
 } from "@/redux/features/gamesForSquad/gamesForSquadSlice";
 import type { ClickEventArgs, ItemModel } from "@syncfusion/ej2-navigations";
@@ -204,7 +205,7 @@ const ScoresEntryForm: React.FC<ChildProps> = ({
    ****************/
 
   const tmntFullData = useSelector(selectTmntFullData);
-  const games = useSelector((state: RootState) => state.gamesForSquad.games);
+  const games = useSelector(selectGamesForSquad);
   const saveStatus = useSelector(getGamesForSquadSaveStatus);
   const loadStatus = useSelector(getGamesForSquadLoadStatus);
 

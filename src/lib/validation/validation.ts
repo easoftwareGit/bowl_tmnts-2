@@ -73,10 +73,11 @@ const validRoles = ["ADMIN", "DIRECTOR", "USER"];
 // epf - event prize fund
 // ppf - pot prize fund
 // lpf - eliminator prize fund
+// aud - audit log
 export const idTypesArray = [
   'usr', 'bwl', 'tmt', 'evt', 'div', 'sqd', 'stg', 'lan', 'pot', 'brk', 'elm',
   'ply', 'bye', 'den', 'pen', 'ben', 'een', 'gam', 'obk', 'bsd', 'mon', 'dpf',
-  'ppf', 'epf'
+  'ppf', 'epf', 'aud'
 ] as const;
 const validTypes = new Set(idTypesArray);
 

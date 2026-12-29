@@ -46,6 +46,13 @@ enum MoneyFlow {
   OUT
 }
 
+// used to track changes to the bowl table
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
 // notes:
 // password_hash is optional because when authenticating via Google, no password is saved in the database
 model User {
@@ -71,6 +78,23 @@ model User {
   updatedAt           DateTime  @updatedAt
 }
 
+model AuditLog {
+  id         String      @id @default(dbgenerated("concat('aud_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
+  table_name String      @db.Text
+  row_id     String      @db.Text
+  action     AuditAction
+  user_id    String      @db.Text
+  user_name  String      @db.Text // copied, so it survives user changes
+  old_data   Json?
+  new_data   Json?
+  created_at DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([table_name, row_id, created_at])
+  @@index([user_id, created_at])
+}
+
+// DB unique index in migration unique_bowl:
+// Bowl_name_city_state_key: no duplicate bowl_name + city + state, ignoring case
 model Bowl {
   id        String   @id @default(dbgenerated("concat('bwl_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
   bowl_name String   @db.Text
@@ -79,7 +103,7 @@ model Bowl {
   url       String   @db.Text
   tmnts     Tmnt[]   @relation("BowlTmnts")
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @updatedAt  
 }
 
 model Tmnt {
@@ -330,7 +354,6 @@ model Elim_Entry {
   @@unique([elim_id, player_id])
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model Game {
   id        String   @id @default(dbgenerated("concat('gam_', replace(cast(gen_random_uuid() as text), '-', ''))")) @db.Text
   squad_id  String   @db.Text

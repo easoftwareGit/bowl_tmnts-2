@@ -1,9 +1,10 @@
 "use client";
 import React, { ChangeEvent, FocusEvent, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { AppDispatch, RootState } from "@/redux/store";
+import { AppDispatch } from "@/redux/store";
 import { Accordion, AccordionItem } from "react-bootstrap";
 import type {  
+  bowlType,
   tmntFormDataType,  
   tmntFullType,
 } from "@/lib/types/types";
@@ -22,6 +23,7 @@ import ZeroToNBrackets, { validateBrkts } from "./zeroToNBrkts";
 import ZeroToNElims, { validateElims } from "./zeroToNElims";
 import { compareAsc } from "date-fns";
 import ConfirmModal from "@/components/modal/confirmModal";
+import BowlModal from "@/components/modal/bowlModal";
 import { useRouter } from "next/navigation";
 import {
   saveTmntFullData,
@@ -31,6 +33,7 @@ import WaitModal from "@/components/modal/waitModal";
 import styles from "./tmntForm.module.css";
 import { postInitialStageForSquad } from "@/lib/db/stages/dbStages";
 import { SquadStage } from "@prisma/client";
+import { selectAllBowls } from "@/redux/features/bowls/bowlsSlice";
 
 interface FormProps {
   tmntProps: tmntFormDataType;
@@ -57,12 +60,13 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
   const showCantEdit = isRunForm
     ? false
     : (parentForm === tmntFormParent.EDIT && squadStage !== SquadStage.DEFINE);
-
-  const bowls = useSelector((state: RootState) => state.bowls.bowls);
+  
+  const bowls = useSelector(selectAllBowls);
 
   const [modalObj, setModalObj] = useState(initModalObj);
   const [errModalObj, setErrModalObj] = useState(initModalObj);
   const [showingModal, setShowingModal] = useState(false);
+  const [showBowlModal, setShowBowlModal] = useState(false);
 
   const [tmnt, setTmnt] = useState(tmntFullData.tmnt);
   const [events, setEvents] = useState(tmntFullData.events);
@@ -108,6 +112,20 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
       bowl_id: value,
       bowl_id_err: "",
     });
+  };
+
+  // BowlModal has already saved the new bowl to the database and to redux, so
+  // it is in the dropdown list. Select it for this tournament.
+  const handleBowlAdded = (bowl: bowlType) => {
+    setShowBowlModal(false);
+
+    markPendingChanges?.(true);
+
+    setTmnt((prev) => ({
+      ...prev,
+      bowl_id: bowl.id,
+      bowl_id_err: "",
+    }));
   };
 
   const handleMax300Change = (e: ChangeEvent<HTMLInputElement>) => {
@@ -468,6 +486,13 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
         show={tmntSaveStatus === "saving" && !errModalObj.show}
         message="Saving..."
       />
+      {/* outside of <form>, because BowlModal has its own form */}
+      <BowlModal
+        show={showBowlModal}
+        bowl={null}
+        onSaved={handleBowlAdded}
+        onCancel={() => setShowBowlModal(false)}
+      />
       <form>
         {showCantEdit && (
           <div className="row g-3 mb-3">
@@ -501,18 +526,30 @@ const TmntDataForm: React.FC<FormProps> = ({ tmntProps,  markPendingChanges }) =
             <label htmlFor="inputBowlName" className="form-label">
               Bowl Name
             </label>
-            <select
-              id="inputBowlName"
-              data-testid="inputBowlName"
-              name="bowl_id"
-              className={`form-select ${tmnt.bowl_id_err && "is-invalid"}`}
-              onChange={handleBowlSelectChange}
-              value={tmnt.bowl_id === "" ? "Choose..." : tmnt.bowl_id}
-              disabled={isDisabled}
-            >
-              <option disabled>Choose...</option>
-              {bowlOptions}
-            </select>
+            <div className="input-group">
+              <select
+                id="inputBowlName"
+                data-testid="inputBowlName"
+                name="bowl_id"
+                className={`form-select ${tmnt.bowl_id_err && "is-invalid"}`}
+                onChange={handleBowlSelectChange}
+                value={tmnt.bowl_id === "" ? "Choose..." : tmnt.bowl_id}
+                disabled={isDisabled}
+              >
+                <option disabled>Choose...</option>
+                {bowlOptions}
+              </select>
+              {!isDisabled && (
+                <button
+                  type="button"
+                  className="btn btn-outline-primary"
+                  id="addBowlButton"
+                  onClick={() => setShowBowlModal(true)}
+                >
+                  Add Bowl
+                </button>
+              )}
+            </div>
             <div className="text-danger" data-testid="dangerBowlName">
               {tmnt.bowl_id_err}
             </div>

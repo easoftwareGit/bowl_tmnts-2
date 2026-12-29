@@ -67,10 +67,10 @@ import {
 } from "@/components/modal/modalObjType";
 import { validateFinalizeRows } from "./finalizeValidation";
 import { randomizeAllBrkts } from "./buildBrktList";
-import "./playersForm.css";
 import { sfRowHeight } from "@/lib/syncfusionTools";
 import { isZeroDivFeeAllowed, parseDivEntryFee } from "@/lib/validation/divEntryFee";
 import { getRunTmntUrl } from "../[tmntId]/runTmnt/runTmntUrl";
+import "./playersForm.css";
 
 interface ChildProps {
   rows: playerEntryRow[];

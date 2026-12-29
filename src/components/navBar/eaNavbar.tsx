@@ -43,6 +43,9 @@ export default function EaNavbar() {
         <NavDropdown.Item as={Link} href="/user/tmnts" className="user-nav-item">
           Tournaments
         </NavDropdown.Item>
+        <NavDropdown.Item as={Link} href="/dataEntry/bowls" className="user-nav-item">
+          Bowls
+        </NavDropdown.Item>
         <NavDropdown.Item as={Link} href="/user/acctInfo" className="user-nav-item">
           Account
         </NavDropdown.Item>

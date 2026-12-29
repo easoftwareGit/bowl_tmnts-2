@@ -1,11 +1,13 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireDirector } from "@/lib/auth/guards";
+import { getDirector } from "@/lib/auth/guards";
 import { ErrorCode } from "@/lib/enums/enums";
 import { standardCatchReturn } from "../apiCatch";
+import { duplicateBowlReturn, isDuplicateBowlError } from "./duplicateBowl";
 import type { bowlType } from "@/lib/types/types";
 import { initBowl } from "@/lib/db/initVals";
-import { sanitizeBowl, validateBowl } from "../../../lib/validation/bowls/validate";
+import { sanitizeBowl, validateBowl } from "@/lib/validation/bowls/validate";
+import { writeBowlAudit } from "@/lib/server/auditLog/bowlAudit";
 
 // routes /api/bowls
 
@@ -16,24 +18,24 @@ export async function GET(request: NextRequest) {
         bowl_name: 'asc',
       }
     })
-    return NextResponse.json({ bowls }, { status: 200 });     
+    return NextResponse.json({ bowls }, { status: 200 });
   } catch (error) {
     return standardCatchReturn(error, "error getting bowls");
   }
 }
 
 export async function POST(request: NextRequest) {
-  // only admin and super admins can create new bowls
-  const authError = await requireDirector();
-  if (authError) return authError;  
-  
+  // any director or admin can create a bowl
+  const director = await getDirector();
+  if (!director.ok) return director.response;
+
   try {
-    const { id, bowl_name, city, state, url } = await request.json();  
+    const { id, bowl_name, city, state, url } = await request.json();
 
     const toCheck: bowlType = {
       ...initBowl,
       id,
-      bowl_name,      
+      bowl_name,
       city,
       state,
       url
@@ -61,27 +63,28 @@ export async function POST(request: NextRequest) {
         { status: 422 }
       )
     }
-    
-    type bowlDataType = {
-      id: string
-      bowl_name: string
-      city: string
-      state: string
-      url: string,      
-    }
-    let bowlData: bowlDataType = {
-      id: toPost.id,
-      bowl_name: toPost.bowl_name,
-      city: toPost.city,
-      state: toPost.state,
-      url: toPost.url
-    }
 
-    const bowl = await prisma.bowl.create({
-      data: bowlData
-    })
-    return NextResponse.json({ bowl }, { status: 201 });    
+    const bowl = await prisma.$transaction(async (tx) => {
+      const newBowl = await tx.bowl.create({
+        data: {
+          id: toPost.id,
+          bowl_name: toPost.bowl_name,
+          city: toPost.city,
+          state: toPost.state,
+          url: toPost.url
+        }
+      });
+      await writeBowlAudit(tx, {
+        action: "CREATE",
+        user: director,
+        oldBowl: null,
+        newBowl,
+      });
+      return newBowl;
+    });
+    return NextResponse.json({ bowl }, { status: 201 });
   } catch (error) {
+    if (isDuplicateBowlError(error)) return duplicateBowlReturn();
     return standardCatchReturn(error, "error creating bowl");
   }
 }

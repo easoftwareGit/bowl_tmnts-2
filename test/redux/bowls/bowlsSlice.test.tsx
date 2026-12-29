@@ -1,7 +1,10 @@
+// tests/redux/bowls/bowlsSlice.test.tsx
+// tests for src/redux/features/bowls/bowlsSlice.tsx
 import reducer, {
   bowlsSliceState,
   fetchBowls,
   saveBowl,
+  removeBowl,
   resetSaveStatus,
   selectAllBowls,
   getBowlsLoadStatus,
@@ -10,7 +13,7 @@ import reducer, {
 } from "@/redux/features/bowls/bowlsSlice";
 import { RootState } from "@/redux/store";
 import { ioStatusType } from "@/redux/statusTypes";
-import { getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
+import { deleteBowl, getBowls, upsertBowl } from "@/lib/db/bowls/dbBowls";
 import { mockBowl } from "../../mocks/tmnts/tmntFullData/mockTmntFullData";
 import { configureStore } from "@reduxjs/toolkit";
 import type { bowlType } from "@/lib/types/types";
@@ -19,6 +22,7 @@ jest.mock("@/lib/db/bowls/dbBowls");
 
 const mockedGetBowls = jest.mocked(getBowls);
 const mockedUpsertBowl = jest.mocked(upsertBowl);
+const mockedDeleteBowl = jest.mocked(deleteBowl);
 
 // db functions are mocked, so ids and names only need to be distinct
 const makeBowl = (id: string, bowl_name: string): bowlType => ({
@@ -242,6 +246,64 @@ describe("bowlsSlice reducer + thunk", () => {
       });
     });
 
+    describe("removeBowl", () => {
+      it("should handle removeBowl.pending", () => {
+        const state = reducer(
+          { ...loadedState, error: "old error" },
+          { type: removeBowl.pending.type },
+        );
+
+        // the bowl stays in state until the delete succeeds
+        expect(state).toEqual({ ...loadedState, saveStatus: "saving" });
+      });
+
+      it("removeBowl.fulfilled removes only the deleted bowl", () => {
+        const state = reducer(loadedState, {
+          type: removeBowl.fulfilled.type,
+          payload: bowlM.id,
+        });
+
+        expect(state).toEqual({
+          ...loadedState,
+          bowls: [bowlA, bowlZ],
+          saveStatus: "succeeded",
+        });
+      });
+
+      it("removeBowl.fulfilled changes no bowls when the id is not in state", () => {
+        const state = reducer(loadedState, {
+          type: removeBowl.fulfilled.type,
+          payload: "bwl_00000000000000000000000000000009",
+        });
+
+        expect(state.saveStatus).toBe("succeeded");
+        expect(state.bowls).toEqual(mockBowls);
+      });
+
+      it("removeBowl.rejected saves the error and keeps the loaded bowls", () => {
+        const errorMessage = "Delete failed";
+        const state = reducer(loadedState, {
+          type: removeBowl.rejected.type,
+          error: { message: errorMessage },
+        });
+
+        expect(state).toEqual({
+          ...loadedState,
+          saveStatus: "failed",
+          error: errorMessage,
+        });
+      });
+
+      it("removeBowl.rejected uses a default message when error has none", () => {
+        const state = reducer(loadedState, {
+          type: removeBowl.rejected.type,
+          error: {},
+        });
+
+        expect(state.error).toBe("Unknown error deleting bowl");
+      });
+    });
+
     describe("resetSaveStatus", () => {
       it("sets saveStatus back to idle", () => {
         const state = reducer(
@@ -418,6 +480,61 @@ describe("bowlsSlice reducer + thunk", () => {
       expect(state.saveStatus).toBe("failed");
       expect(state.error).toBe("DB error");
       expect(state.bowls).toEqual([]);
+    });
+  });
+
+  describe("Thunk tests removeBowl", () => {
+    it.each([
+      { desc: "1 (deleted)", count: 1 },
+      { desc: "0 (already deleted by another user)", count: 0 },
+    ])("dispatches fulfilled when deleteBowl resolves $desc", async ({ count }) => {
+      mockedDeleteBowl.mockResolvedValueOnce(count);
+      const store = makeStore(loadedState);
+
+      const action = await store.dispatch(removeBowl(bowlA.id) as any);
+
+      expect(removeBowl.fulfilled.match(action)).toBe(true);
+
+      const state = store.getState().bowls;
+
+      expect(mockedDeleteBowl).toHaveBeenCalledTimes(1);
+      expect(mockedDeleteBowl).toHaveBeenCalledWith(bowlA.id);
+      expect(state.loadStatus).toBe("succeeded");
+      expect(state.saveStatus).toBe("succeeded");
+      expect(state.error).toBe("");
+      expect(state.bowls).toEqual([bowlM, bowlZ]);
+    });
+
+    it("sets saveStatus to saving while deleting", async () => {
+      mockedDeleteBowl.mockResolvedValueOnce(1);
+      const store = makeStore(loadedState);
+
+      const pending = store.dispatch(removeBowl(bowlA.id) as any);
+
+      expect(store.getState().bowls.saveStatus).toBe("saving");
+      expect(store.getState().bowls.bowls).toEqual(mockBowls);
+
+      await pending;
+
+      expect(store.getState().bowls.saveStatus).toBe("succeeded");
+    });
+
+    it("dispatches rejected when deleteBowl rejects", async () => {
+      // the message the user sees when a tournament uses the bowl
+      const errorMessage =
+        "This bowl is used by 3 tournaments, so it can't be deleted.";
+      mockedDeleteBowl.mockRejectedValueOnce(new Error(errorMessage));
+      const store = makeStore(loadedState);
+
+      const action = await store.dispatch(removeBowl(bowlA.id) as any);
+
+      expect(removeBowl.rejected.match(action)).toBe(true);
+
+      const state = store.getState().bowls;
+
+      expect(state.saveStatus).toBe("failed");
+      expect(state.error).toBe(errorMessage);
+      expect(state.bowls).toEqual(mockBowls);
     });
   });
 });

@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { AppDispatch, RootState } from "@/redux/store";
-import { clearTmnts, fetchTmnts } from "@/redux/features/tmnts/tmntsSlice";
-import { fetchTmntYears } from "@/redux/features/tmnts/yearsSlice";
+import { AppDispatch } from "@/redux/store";
+import { clearTmnts, fetchTmnts, selectTmnts, getTmntsStatus } from "@/redux/features/tmnts/tmntsSlice";
+import { fetchTmntYears, getTmntYearsStatus, selectTmntYears } from "@/redux/features/tmnts/yearsSlice";
 import type { YearObj, tmntsListType } from "@/lib/types/types";
 import TmntsList from "@/components/tmnts/tmntsList";
 import WaitModal from "@/components/modal/waitModal";
@@ -37,27 +37,27 @@ export default function TmntResultsPage() {
   // todayYearStr() is not called again on every render.
   const [tmntYear, setTmntYear] = useState(() => todayYearStr());
 
-  const stateTmnts = useSelector((state: RootState) => state.tmnts);
-  const tmnts: tmntsListType[] = stateTmnts.tmnts;
+  const tmnts: tmntsListType[] = useSelector(selectTmnts);
+  const tmntStatus = useSelector(getTmntsStatus);
 
-  const stateYears = useSelector((state: RootState) => state.tmntYears);
-  const years: YearObj[] = stateYears.data;
+  const years: YearObj[] = useSelector(selectTmntYears);
+  const yearsStatus = useSelector(getTmntYearsStatus);
 
   const loadFailed =
-    stateTmnts.status === "failed" || stateYears.status === "failed";
+    tmntStatus === "failed" || yearsStatus === "failed";
 
   const isLoading =
     !loadFailed &&
-    (stateTmnts.status === "idle" ||
-      stateTmnts.status === "loading" ||
-      stateYears.status === "idle" ||
-      stateYears.status === "loading");
+    (tmntStatus === "idle" ||
+      tmntStatus === "loading" ||
+      yearsStatus === "idle" ||
+      yearsStatus === "loading");
 
-  const yearsLoaded = stateYears.status === "succeeded";
+  const yearsLoaded = yearsStatus === "succeeded";
   const shownYear = getShownYear(years, tmntYear);
 
   const pageReady =
-    stateTmnts.status === "succeeded" && stateYears.status === "succeeded";
+    tmntStatus === "succeeded" && yearsStatus === "succeeded";
 
   useEffect(() => {
     dispatch(clearTmnts());

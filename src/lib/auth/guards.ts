@@ -44,7 +44,7 @@ export async function requireDirector(): Promise<NextResponse | null> {
 
 /** Result of getDirector(): the director's id and role, or the error to return. */
 export type DirectorAuth =
-  | { ok: true; userId: string; role: string }
+  | { ok: true; userId: string; userName: string; role: string }
   | { ok: false; response: NextResponse };
 
 /**
@@ -62,8 +62,13 @@ export async function getDirector(): Promise<DirectorAuth> {
   if (!session?.user?.id) return { ok: false, response: notLoggedIn() };
   if (!hasPrivateRole(session.user.role)) {
     return { ok: false, response: notAuthorized() };
-  }
-  return { ok: true, userId: session.user.id, role: session.user.role as string };
+  }  
+  return {
+    ok: true,
+    userId: session.user.id,
+    userName: session.user.name || session.user.email || "unknown",
+    role: session.user.role as string,
+  };
 }
 
 /**

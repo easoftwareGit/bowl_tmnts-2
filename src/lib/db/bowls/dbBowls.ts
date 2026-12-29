@@ -4,7 +4,8 @@ import { testBaseBowlsApi } from "../../../../test/testApi";
 import type { bowlType } from "@/lib/types/types";
 import { isValidBtDbId } from "@/lib/validation/validation";
 import { blankBowl } from "../initVals";
-import { toErrorMessage } from "../helpers";
+import axios from "axios";
+import { toApiErrorMessage, toErrorMessage } from "../helpers";
 
 // If running tests AND a test URL is defined, use it; otherwise use the app API path
 const url = process.env.NODE_ENV === "test" && testBaseBowlsApi
@@ -67,7 +68,7 @@ export const getBowls = async (): Promise<bowlType[]> => {
  *
  * @param {bowlType} bowl - bowl to upsert
  * @returns {bowlType} - upserted bowl
- * @throws {Error} - if id is invalid or if API call fails
+ * @throws {Error} - if id is invalid, if the bowl is a duplicate, or if API call fails
  */
 export const upsertBowl = async (bowl: bowlType): Promise<bowlType> => {
   if (!bowl || !isValidBtDbId(bowl.id, "bwl")) {
@@ -87,6 +88,43 @@ export const upsertBowl = async (bowl: bowlType): Promise<bowlType> => {
 
     return mapApiBowlToBowl(response.data.bowl);
   } catch (err) {
+    // 409: another bowl has the same name, city and state. The message is
+    // shown to the user, so don't add "upsertBowl failed" to it.
+    if (axios.isAxiosError(err) && err.response?.status === 409) {
+      throw new Error(toApiErrorMessage(err));
+    }
     throw new Error(`upsertBowl failed: ${toErrorMessage(err)}`);
+  }
+};
+
+/**
+ * deletes a bowl
+ *
+ * @param {string} id - id of bowl to delete
+ * @returns {number} - count of deleted bowls: 1, or 0 if already deleted
+ * @throws {Error} - if id is invalid, if a tournament uses the bowl, or if API call fails
+ */
+export const deleteBowl = async (id: string): Promise<number> => {
+  if (!isValidBtDbId(id, "bwl")) {
+    throw new Error("Invalid bowl id");
+  }
+
+  try {
+    const response = await privateApi.delete<DeleteBowlResponse>(
+      oneBowlUrl + id
+    );
+
+    if (typeof response.data?.count !== "number") {
+      throw new Error("Error deleting bowl");
+    }
+
+    return response.data.count;
+  } catch (err) {
+    // 409: a tournament uses this bowl. The message is shown to the user, so
+    // don't add "deleteBowl failed" to it.
+    if (axios.isAxiosError(err) && err.response?.status === 409) {
+      throw new Error(toApiErrorMessage(err));
+    }
+    throw new Error(`deleteBowl failed: ${toErrorMessage(err)}`);
   }
 };

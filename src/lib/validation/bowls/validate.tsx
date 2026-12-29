@@ -6,7 +6,7 @@ import {
   maxUrlLength
 } from "../constants";
 import { ErrorCode } from "@/lib/enums/enums";
-import { sanitizeBtDbId, sanitizeCity, sanitizeName, sanitizeTournamentName, sanitizeUrl } from "@/lib/validation/sanitize";
+import { sanitizeBtDbId, sanitizeCity, sanitizeTournamentName, sanitizeUrl } from "@/lib/validation/sanitize";
 import type { bowlType } from "@/lib/types/types";
 import { blankBowl } from "@/lib/db/initVals";
 import { cloneDeep } from "lodash";

@@ -44,6 +44,7 @@ const otherUserId = "usr_0123456789abcdef0123456789abcdef";
 const loggedInAs = (userId: string, role = "DIRECTOR"): DirectorAuth => ({
   ok: true,
   userId,
+  userName: "Jane Doe",
   role,
 });
 const notLoggedIn = (): DirectorAuth => ({

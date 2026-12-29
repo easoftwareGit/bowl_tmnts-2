@@ -183,21 +183,40 @@ describe("guards", () => {
     });
 
     it.each(["DIRECTOR", "ADMIN"])(
-      "returns the user id and role for a %s",
+      "returns the user id, name and role for a %s",
       async (role) => {
         loggedInAs(role, selfId);
         await expect(getDirector()).resolves.toEqual({
           ok: true,
           userId: selfId,
+          userName: "Test User",
           role,
         });
       },
     );
 
-    it("returns only ok, userId and role, not the session", async () => {
+    // the audit log saves userName, so it must never be blank
+    it.each([
+      ["the email when the name is blank", { name: "", email: "test@email.com" }, "test@email.com"],
+      ["the email when there is no name", { email: "test@email.com" }, "test@email.com"],
+      ["'unknown' when there is no name or email", {}, "unknown"],
+    ])("uses %s for userName", async (_label, user, userName) => {
+      mockAuth.mockResolvedValue({
+        user: { id: selfId, role: "DIRECTOR", ...user },
+        expires: "2099-01-01T00:00:00.000Z",
+      });
+      await expect(getDirector()).resolves.toMatchObject({ ok: true, userName });
+    });
+
+    it("returns only ok, userId, userName and role, not the session", async () => {
       loggedInAs("DIRECTOR", selfId);
       const result = await getDirector();
-      expect(Object.keys(result).sort()).toEqual(["ok", "role", "userId"]);
+      expect(Object.keys(result).sort()).toEqual([
+        "ok",
+        "role",
+        "userId",
+        "userName",
+      ]);
     });
 
     it("calls auth() once", async () => {

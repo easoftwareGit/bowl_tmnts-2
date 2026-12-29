@@ -39,7 +39,21 @@ export const additionalErrorMsg = (code?: string): string => {
 }
 
 /**
+ * Checks if an error came from prisma
+ *
+ * @param {object} err - error to check
+ * @returns {boolean} - true if err is a prisma error
+ */
+const isPrismaError = (err: object): boolean =>
+  "name" in err &&
+  typeof err.name === "string" &&
+  err.name.startsWith("PrismaClient");
+
+/**
  * Returns error message and status
+ * 
+ * Prisma messages include server file paths and source code, so they are
+ * written to the server log and NOT sent to the browser.
  * 
  * @param {unknown} err - error returned by prisma
  * @param {string} errMsg - error message to return 
@@ -52,7 +66,10 @@ export const standardCatchReturn = (err: unknown, errMsg: string): NextResponse 
     if ("code" in err && typeof err.code === "string") {
       code = err.code; // no cast needed, already narrowed
     }
-    if ("message" in err && typeof err.message === "string") {
+    if (isPrismaError(err)) {
+      console.error(errMsg, err);
+      message = additionalErrorMsg(code);
+    } else if ("message" in err && typeof err.message === "string") {
       message = err.message;
     }
   }

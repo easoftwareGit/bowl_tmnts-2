@@ -2,7 +2,6 @@
 
 import Button from "react-bootstrap/Button";
 import Modal from "react-bootstrap/Modal";
-// import styles from "./modal.module.css";
 import "./modal.css";
 
 export const delConfTitle = "Confirm Delete";
