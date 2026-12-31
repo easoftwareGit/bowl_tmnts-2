@@ -876,7 +876,7 @@ const ZeroToNBrackets: React.FC<ChildProps> = ({
               <div className="col-sm-2 d-flex justify-content-center align-items-start">
                 <button
                   type="button"
-                  className={`btn ${delBtnStyle} mx-3`}
+                  className="btn btn-danger mx-3"
                   onClick={() => handleDelete(brkt.id)}
                   disabled={isDisabled}
                 >

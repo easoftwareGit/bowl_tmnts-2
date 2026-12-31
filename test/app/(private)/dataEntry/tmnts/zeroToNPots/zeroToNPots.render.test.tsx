@@ -322,8 +322,7 @@ describe("ZeroToNPots - render", () => {
       Object.values(inputsIn(panel)).forEach((input) => expect(input).toBeDisabled());
       const delBtn = within(panel).getByRole("button", { name: /delete pot/i });
       expect(delBtn).toBeDisabled();
-      expect(delBtn).toHaveClass("btn-dark");
-      expect(delBtn).not.toHaveClass("btn-danger");
+      expect(delBtn).toHaveClass("btn btn-danger mx-3");      
     });
 
     it("still renders the values", () => {

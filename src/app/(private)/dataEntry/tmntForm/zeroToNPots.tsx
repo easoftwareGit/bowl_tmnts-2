@@ -541,7 +541,7 @@ const ZeroToNPots: React.FC<ChildProps> = ({
               <div className="col-sm-3 d-flex justify-content-center align-items-start">
                 <button
                   type="button"
-                  className={`btn ${delBtnStyle} mx-3`}
+                  className="btn btn-danger mx-3"
                   onClick={() => handleDelete(pot.id)}
                   disabled={isDisabled}
                 >

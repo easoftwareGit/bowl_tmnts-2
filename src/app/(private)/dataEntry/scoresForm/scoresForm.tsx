@@ -303,11 +303,12 @@ const ScoresEntryForm: React.FC<ChildProps> = ({
   }, [rows]);
 
   /**
-   * Commits the current edit and moves to the next row
+   * Commits the current edit and moves up or down in the same column
    *
+   * @param {1 | -1} rowOffset - 1 for the next row, -1 for the previous row
    * @returns {void}
    */
-  const autoCommitAndMove = useCallback((): void => {
+  const commitAndMove = useCallback((rowOffset: 1 | -1): void => {
     const grid = gridRef.current;
     if (!grid) return;
 
@@ -317,12 +318,73 @@ const ScoresEntryForm: React.FC<ChildProps> = ({
     if (!Number.isInteger(editInfo.rowIndex)) return;
 
     pendingMoveRef.current = {
-      rowIndex: editInfo.rowIndex + 1,
+      rowIndex: editInfo.rowIndex + rowOffset,
       field: editInfo.field,
     };
 
     grid.saveCell();
   }, []);
+
+  /**
+   * Commits the current edit and moves to the next row
+   *
+   * @returns {void}
+   */
+  const autoCommitAndMove = useCallback((): void => {
+    commitAndMove(1);
+  }, [commitAndMove]);
+
+  /**
+   * Makes the up and down arrow keys move between rows while editing a score
+   *
+   * Syncfusion's numeric editor changes the value on these keys. This runs in
+   * the capture phase, before the editor sees the key, so the score is never
+   * incremented or decremented. When no score is being edited, the key is left
+   * alone and the grid moves the selected cell itself.
+   *
+   * @param {React.KeyboardEvent<HTMLDivElement>} e - the key down event
+   * @returns {void}
+   */
+  const handleArrowKeys = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>): void => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+
+      const input = e.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      const cell = input.closest("td.e-rowcell");
+      if (!cell) return; // not a score editor
+
+      // always block the key, even when there is no row to move to
+      e.preventDefault();
+      e.stopPropagation();
+
+      const editInfo = currentEditRef.current;
+      if (!editInfo) return;
+
+      const rowOffset = e.key === "ArrowUp" ? -1 : 1;
+      const nextRowIndex = editInfo.rowIndex + rowOffset;
+      if (nextRowIndex < 0 || nextRowIndex >= gridData.length) return;
+
+      // check what is on screen, so a bad score is never saved by moving off it
+      const text = input.value;
+      if (!isBlankScore(text) && !isValidScore(Number(text.trim()))) {
+        // turn on the score range rule (see createScoreColumns) and show it
+        // Syncfusion validates its own hidden input, so set it on every input
+        cell.querySelectorAll("input").forEach((el) => {
+          el.dataset.validateNow = "true";
+        });
+        gridRef.current?.editModule.formObj?.validate();
+        return;
+      }
+
+      commitAndMove(rowOffset);
+
+      // saveCell runs handleCellSaved, which clears the pending move, before it
+      // returns. If the grid refused the save, forget the move.
+      pendingMoveRef.current = null;
+    },
+    [commitAndMove, gridData.length],
+  );
 
   /**
    * Starts editing the last clicked game cell, or the first game in the
@@ -486,7 +548,11 @@ const ScoresEntryForm: React.FC<ChildProps> = ({
       pendingMoveRef.current = null;
       currentEditRef.current = null;
 
-      if (pendingMove && pendingMove.rowIndex < gridData.length) {
+      if (
+        pendingMove &&
+        pendingMove.rowIndex >= 0 &&
+        pendingMove.rowIndex < gridData.length
+      ) {
         // small timeout lets Syncfusion finish the current save first
         setTimeout(() => {
           gridRef.current?.editCell(pendingMove.rowIndex, pendingMove.field);
@@ -593,47 +659,49 @@ const ScoresEntryForm: React.FC<ChildProps> = ({
         <h5>Tournament: {tmntFullData?.tmnt.tmnt_name}</h5>
         <h6>Players: {gridData.length}</h6>
       </div>
-      <GridComponent
-        id="gameScoresGrid"
-        ref={gridRef}
-        dataSource={gridData}
-        allowSelection={true}
-        allowSorting={false}
-        editSettings={editSettings}
-        enableStickyHeader={true}
-        gridLines="Both"
-        height="450"
-        rowHeight={sfRowHeight}
-        selectionSettings={{ mode: "Cell" }}
-        toolbar={toolbarOptions}
-        actionComplete={handleActionComplete}
-        cellEdit={handleCellEdit}
-        cellSaved={handleCellSaved}
-        recordClick={handleRecordClick}
-        recordDoubleClick={handleRecordDoubleClick}
-        toolbarClick={toolbarClick}
-      >
-        <ColumnsDirective>
-          {gameScoreColumns.map((col) => (
-            <ColumnDirective
-              allowEditing={col.allowEditing}
-              customAttributes={col.customAttributes}
-              edit={col.edit}
-              editType={col.editType}
-              field={col.field}
-              headerText={col.headerText}
-              isPrimaryKey={col.isPrimaryKey}
-              key={col.field}
-              textAlign={col.textAlign}
-              type={col.type}
-              validationRules={col.validationRules}
-              visible={col.visible}
-              width={col.width}
-            />
-          ))}
-        </ColumnsDirective>
-        <Inject services={[Edit, Toolbar]} />
-      </GridComponent>
+      <div onKeyDownCapture={handleArrowKeys}>
+        <GridComponent
+          id="gameScoresGrid"
+          ref={gridRef}
+          dataSource={gridData}
+          allowSelection={true}
+          allowSorting={false}
+          editSettings={editSettings}
+          enableStickyHeader={true}
+          gridLines="Both"
+          height="450"
+          rowHeight={sfRowHeight}
+          selectionSettings={{ mode: "Cell" }}
+          toolbar={toolbarOptions}
+          actionComplete={handleActionComplete}
+          cellEdit={handleCellEdit}
+          cellSaved={handleCellSaved}
+          recordClick={handleRecordClick}
+          recordDoubleClick={handleRecordDoubleClick}
+          toolbarClick={toolbarClick}
+        >
+          <ColumnsDirective>
+            {gameScoreColumns.map((col) => (
+              <ColumnDirective
+                allowEditing={col.allowEditing}
+                customAttributes={col.customAttributes}
+                edit={col.edit}
+                editType={col.editType}
+                field={col.field}
+                headerText={col.headerText}
+                isPrimaryKey={col.isPrimaryKey}
+                key={col.field}
+                textAlign={col.textAlign}
+                type={col.type}
+                validationRules={col.validationRules}
+                visible={col.visible}
+                width={col.width}
+              />
+            ))}
+          </ColumnsDirective>
+          <Inject services={[Edit, Toolbar]} />
+        </GridComponent>
+      </div>
     </>
   );
 };

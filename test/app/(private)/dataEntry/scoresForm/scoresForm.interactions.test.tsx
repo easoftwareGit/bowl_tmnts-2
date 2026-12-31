@@ -2,7 +2,14 @@
 // interaction tests for src/app/(private)/dataEntry/scoresForm/scoresForm.tsx
 
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // these are needed for the form and before the form is imported
@@ -35,6 +42,7 @@ const mockGrid = {
   editModule: {
     batchSave: jest.fn(),
     batchCancel: jest.fn(),
+    formObj: { validate: jest.fn() },
   },
   clearSelection: jest.fn(),
   toolbarModule: {
@@ -74,6 +82,19 @@ jest.mock("@syncfusion/ej2-react-grids", () => {
               {text}
             </button>
           ))}
+          <input aria-label="not in a cell" />
+          <table>
+            <tbody>
+              <tr>
+                {/* a score cell in edit mode: Syncfusion's numeric editor has
+                    the input the user types in and a hidden input */}
+                <td className="e-rowcell" data-testid="score-cell">
+                  <input aria-label="score editor" />
+                  <input type="hidden" data-testid="hidden-score" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       );
     },
@@ -314,6 +335,13 @@ const fireCellSaved = (
 ) => {
   act(() => {
     mockGridProps.cellSaved({ rowData, columnName, value });
+  });
+};
+
+// fire the grid's cellEdit event, which it sends when a cell opens for editing
+const startEdit = (rowIndex: number | undefined, columnName: string) => {
+  act(() => {
+    mockGridProps.cellEdit({ rowIndex, columnName });
   });
 };
 
@@ -822,12 +850,6 @@ describe("ScoresEntryForm interactions", () => {
       jest.useRealTimers();
     });
 
-    const startEdit = (rowIndex: number | undefined, columnName: string) => {
-      act(() => {
-        mockGridProps.cellEdit({ rowIndex, columnName });
-      });
-    };
-
     it("saves the cell being edited", () => {
       renderComponent();
 
@@ -929,6 +951,278 @@ describe("ScoresEntryForm interactions", () => {
       });
 
       expect(mockGrid.editCell).toHaveBeenCalledWith(2, "game_2");
+    });
+  });
+
+  describe("up and down arrow keys while editing a score", () => {
+    let rows: scoreEntryRow[];
+
+    // stands in for Syncfusion's own keydown listener, which changes the score
+    // on the up and down arrow keys
+    const editorKeydown = jest.fn();
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      rows = makeRows();
+    });
+
+    afterEach(() => {
+      mockGrid.saveCell.mockReset();
+      jest.useRealTimers();
+    });
+
+    const runTimers = () =>
+      act(() => {
+        jest.runAllTimers();
+      });
+
+    const getEditor = () =>
+      screen.getByRole<HTMLInputElement>("textbox", { name: "score editor" });
+
+    // render the form and open a score cell, with text typed in its editor
+    const openCell = (rowIndex: number, columnName: string, text = "200") => {
+      const { props, rerender } = renderComponent({ rows });
+      startEdit(rowIndex, columnName);
+
+      // like the real grid, saveCell fires cellSaved before it returns
+      mockGrid.saveCell.mockImplementation(() => {
+        mockGridProps.cellSaved({
+          rowData: rows[rowIndex],
+          columnName,
+          value: text.trim() === "" ? null : Number(text),
+        });
+      });
+
+      const editor = getEditor();
+      editor.value = text;
+      editor.addEventListener("keydown", editorKeydown);
+
+      return { editor, props, rerender };
+    };
+
+    // press a key, returns the event so a test can check defaultPrevented
+    const press = (
+      el: HTMLElement,
+      key: string,
+      options: KeyboardEventInit = {},
+    ) => {
+      const event = createEvent.keyDown(el, { key, ...options });
+      fireEvent(el, event);
+      return event;
+    };
+
+    describe("moving", () => {
+      it.each([
+        ["ArrowUp", 1, 0],
+        ["ArrowDown", 1, 2],
+        ["ArrowUp", 3, 2], // from the last row
+        ["ArrowDown", 0, 1], // from the first row
+      ])("%s saves row %p and edits the same game in row %p", (key, from, to) => {
+        const { editor } = openCell(from, "game_2");
+
+        press(editor, key);
+        runTimers();
+
+        expect(mockGrid.saveCell).toHaveBeenCalledTimes(1);
+        expect(mockGrid.editCell).toHaveBeenCalledTimes(1);
+        expect(mockGrid.editCell).toHaveBeenCalledWith(to, "game_2");
+      });
+
+      it("saves the typed score and updates the totals", () => {
+        const { editor, props } = openCell(0, "game_2", "250");
+
+        press(editor, "ArrowDown");
+
+        expect(rows[0].game_2).toBe(250);
+        expect(rows[0].total).toBe(470);
+        expect(rows[0].plus_minus).toBe("+70");
+        expect(props.onDataChanged).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ["the lowest score", "0"],
+        ["the highest score", "300"],
+        ["a blank score", ""],
+        ["only spaces", "  "],
+        ["a score with spaces around it", " 210 "],
+      ])("moves off %s", (_label, text) => {
+        const { editor } = openCell(1, "game_1", text);
+
+        press(editor, "ArrowDown");
+        runTimers();
+
+        expect(mockGrid.editModule.formObj.validate).not.toHaveBeenCalled();
+        expect(mockGrid.editCell).toHaveBeenCalledWith(2, "game_1");
+      });
+
+      it.each([
+        ["ArrowUp", "first", 0],
+        ["ArrowDown", "last", 3],
+      ])("%s in the %s row does not save or move", (key, _label, rowIndex) => {
+        const { editor } = openCell(rowIndex, "game_1");
+
+        press(editor, key);
+        runTimers();
+
+        expect(mockGrid.saveCell).not.toHaveBeenCalled();
+        expect(mockGrid.editCell).not.toHaveBeenCalled();
+      });
+
+      it("uses the new last row after a row is added", () => {
+        const { editor, props, rerender } = openCell(3, "game_1");
+        rerender(
+          <ScoresEntryForm {...props} rows={[...rows, makeExtraRow()]} />,
+        );
+
+        press(editor, "ArrowDown");
+        runTimers();
+
+        expect(mockGrid.editCell).toHaveBeenCalledWith(4, "game_1");
+      });
+    });
+
+    describe("never changing the score", () => {
+      it.each([
+        ["ArrowUp", "a middle", 1],
+        ["ArrowDown", "a middle", 1],
+        ["ArrowUp", "the first", 0], // no row to move to
+        ["ArrowDown", "the last", 3], // no row to move to
+      ])("%s in %s row does not reach the editor", (key, _label, rowIndex) => {
+        const { editor } = openCell(rowIndex, "game_1", "210");
+
+        const event = press(editor, key);
+
+        expect(editorKeydown).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(true);
+        expect(editor.value).toBe("210");
+      });
+
+      it.each(["ArrowUp", "ArrowDown"])(
+        "%s does not reach the editor with Shift held down",
+        (key) => {
+          const { editor } = openCell(1, "game_1");
+
+          press(editor, key, { shiftKey: true });
+
+          expect(editorKeydown).not.toHaveBeenCalled();
+        },
+      );
+
+      it("blocks the key but saves nothing when the form has no open cell", () => {
+        renderComponent({ rows });
+        const editor = getEditor();
+        editor.addEventListener("keydown", editorKeydown);
+
+        const event = press(editor, "ArrowDown");
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(editorKeydown).not.toHaveBeenCalled();
+        expect(mockGrid.saveCell).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("a score that is not valid", () => {
+      it.each([
+        ["above 300", "301"],
+        ["below 0", "-1"],
+        ["not a whole number", "199.5"],
+        ["not a number", "abc"],
+      ])("stays in the cell when the score is %s", (_label, text) => {
+        const { editor, props } = openCell(1, "game_1", text);
+
+        press(editor, "ArrowDown");
+        runTimers();
+
+        expect(mockGrid.saveCell).not.toHaveBeenCalled();
+        expect(mockGrid.editCell).not.toHaveBeenCalled();
+        expect(props.onDataChanged).not.toHaveBeenCalled();
+        expect(editorKeydown).not.toHaveBeenCalled();
+      });
+
+      it("shows the error: turns on validateNow for both inputs, then validates", () => {
+        const { editor } = openCell(1, "game_1", "999");
+        const hidden = screen.getByTestId("hidden-score");
+        const atValidate: (string | undefined)[] = [];
+        mockGrid.editModule.formObj.validate.mockImplementationOnce(() => {
+          atValidate.push(
+            editor.dataset.validateNow,
+            hidden.dataset.validateNow,
+          );
+        });
+
+        press(editor, "ArrowUp");
+
+        expect(mockGrid.editModule.formObj.validate).toHaveBeenCalledTimes(1);
+        expect(atValidate).toEqual(["true", "true"]);
+      });
+
+      it("moves after the score is fixed", () => {
+        const { editor } = openCell(1, "game_1", "999");
+        press(editor, "ArrowDown");
+
+        editor.value = "199";
+        press(editor, "ArrowDown");
+        runTimers();
+
+        expect(mockGrid.saveCell).toHaveBeenCalledTimes(1);
+        expect(mockGrid.editCell).toHaveBeenCalledWith(2, "game_1");
+      });
+    });
+
+    it("forgets the move when the grid refuses the save", () => {
+      const { editor } = openCell(1, "game_1");
+      mockGrid.saveCell.mockImplementation(() => {}); // cellSaved never fires
+
+      press(editor, "ArrowDown");
+      // a later plain cell save must not pick up the old move
+      fireCellSaved(rows[1], "game_1", 200);
+      runTimers();
+
+      expect(mockGrid.saveCell).toHaveBeenCalledTimes(1);
+      expect(mockGrid.editCell).not.toHaveBeenCalled();
+    });
+
+    describe("keys it leaves alone", () => {
+      it.each(["ArrowLeft", "ArrowRight", "Enter", "Tab", "Escape", "5"])(
+        "lets the editor handle %s",
+        (key) => {
+          const { editor } = openCell(1, "game_1");
+
+          const event = press(editor, key);
+
+          expect(editorKeydown).toHaveBeenCalledTimes(1);
+          expect(event.defaultPrevented).toBe(false);
+          expect(mockGrid.saveCell).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(["ArrowUp", "ArrowDown"])(
+        "lets the grid handle %s when a cell is selected but not being edited",
+        (key) => {
+          renderComponent({ rows });
+          const cell = screen.getByTestId("score-cell");
+          const cellKeydown = jest.fn();
+          cell.addEventListener("keydown", cellKeydown);
+
+          const event = press(cell, key);
+
+          expect(cellKeydown).toHaveBeenCalledTimes(1);
+          expect(event.defaultPrevented).toBe(false);
+          expect(mockGrid.saveCell).not.toHaveBeenCalled();
+        },
+      );
+
+      it("ignores an input that is not in a grid cell", () => {
+        openCell(1, "game_1");
+
+        const event = press(
+          screen.getByRole("textbox", { name: "not in a cell" }),
+          "ArrowDown",
+        );
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(mockGrid.saveCell).not.toHaveBeenCalled();
+      });
     });
   });
 

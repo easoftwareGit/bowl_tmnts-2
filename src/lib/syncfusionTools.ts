@@ -206,6 +206,7 @@ export const createOptionalIntegerEdit = ({
         max,
         strictMode: false,
         showSpinButton: false,
+        allowMouseWheel: false, // scrolling must never change a value
         validateDecimalOnType: true,
         placeholder,
       });
@@ -412,6 +413,7 @@ export const createMoneyEdit = ({
         max,
         strictMode: false,
         showSpinButton: false,
+        allowMouseWheel: false, // scrolling must never change a value
         validateDecimalOnType: true,
         placeholder: feeLabel,
       });
@@ -424,6 +426,14 @@ export const createMoneyEdit = ({
       setValidateNow(false);
 
       keydownHandler = (e: KeyboardEvent): void => {
+        // Syncfusion increments/decrements the value on these keys. Stop the
+        // key before Syncfusion's own keydown listener on this input sees it.
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+
         if (e.key === "Enter") {
           setValidateNow(true);
           normalizeAndNotify();
@@ -453,7 +463,8 @@ export const createMoneyEdit = ({
         }, 0);
       };
 
-      actualInput.addEventListener("keydown", keydownHandler);
+      // capture (true) so this runs before Syncfusion's keydown listener
+      actualInput.addEventListener("keydown", keydownHandler, true);
       actualInput.addEventListener("blur", blurHandler);
     },
 
@@ -464,7 +475,7 @@ export const createMoneyEdit = ({
 
     destroy: (): void => {
       if (actualInput && keydownHandler) {
-        actualInput.removeEventListener("keydown", keydownHandler);
+        actualInput.removeEventListener("keydown", keydownHandler, true);
       }
 
       if (actualInput && blurHandler) {

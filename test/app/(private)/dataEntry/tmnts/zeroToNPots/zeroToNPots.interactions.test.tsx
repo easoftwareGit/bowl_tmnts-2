@@ -720,7 +720,7 @@ describe("ZeroToNPots - interactions", () => {
         const del = within(panel).getByRole("button", { name: /delete pot/i });
         expect(fee).toBeDisabled();
         expect(del).toBeDisabled();
-        expect(del).toHaveClass("btn-dark");
+        expect(del).toHaveClass("btn btn-danger mx-3");
         await user.type(fee, "9");
         await user.click(del);
       }

@@ -15,17 +15,26 @@ import { maxBrackets, maxMoney } from "@/lib/validation/constants";
 const mockAppendTo = jest.fn();
 const mockSetProperties = jest.fn();
 const mockDestroy = jest.fn();
+// stands in for Syncfusion's own keydown listener, which changes the value on
+// the up and down arrow keys
+const mockSyncfusionKeydown = jest.fn();
 
 jest.mock("@syncfusion/ej2-inputs", () => ({
-  NumericTextBox: jest.fn().mockImplementation((options: Record<string, unknown>) => ({
-    options,
-    element: document.createElement("input"),
-    hiddenInput: document.createElement("input"),
-    appendTo: mockAppendTo,
-    setProperties: mockSetProperties,
-    dataBind: jest.fn(),
-    destroy: mockDestroy,
-  })),
+  NumericTextBox: jest.fn().mockImplementation((options: Record<string, unknown>) => {
+    const element = document.createElement("input");
+    // like the real control, added before the editor adds its own listeners
+    element.addEventListener("keydown", (e) => mockSyncfusionKeydown(e.key));
+
+    return {
+      options,
+      element,
+      hiddenInput: document.createElement("input"),
+      appendTo: mockAppendTo,
+      setProperties: mockSetProperties,
+      dataBind: jest.fn(),
+      destroy: mockDestroy,
+    };
+  }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -57,8 +66,21 @@ const openEditor = (editor: Editor, value: unknown = "") => {
   return { editor, input, numeric: lastNumeric() };
 };
 
-const keydown = (el: HTMLElement, key: string) =>
-  el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+// returns the event, so a test can check defaultPrevented
+const keydown = (
+  el: HTMLElement,
+  key: string,
+  options: KeyboardEventInit = {},
+): KeyboardEvent => {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  el.dispatchEvent(event);
+  return event;
+};
 
 const typeValue = (el: HTMLInputElement, value: string) => {
   el.value = value;
@@ -207,6 +229,7 @@ describe("syncfusionTools", () => {
             max: 300,
             strictMode: false,
             showSpinButton: false,
+            allowMouseWheel: false,
             validateDecimalOnType: true,
             placeholder: "Average",
           }),
@@ -325,7 +348,7 @@ describe("syncfusionTools", () => {
         expect(numeric.element.dataset.validateNow).toBe("false");
       });
 
-      it("does not change validateNow or commit on arrow keys", () => {
+      it("does not change validateNow or commit on the left arrow key", () => {
         const onCommit = jest.fn();
         const { numeric } = openEditor(createOptionalIntegerEdit({ onCommit }));
         numeric.element.dataset.validateNow = "true";
@@ -546,6 +569,7 @@ describe("syncfusionTools", () => {
             max: 500,
             strictMode: false,
             showSpinButton: false,
+            allowMouseWheel: false,
             validateDecimalOnType: true,
             placeholder: "Fee",
           }),
@@ -663,7 +687,7 @@ describe("syncfusionTools", () => {
         expect(numeric.element.dataset.validateNow).toBe("false");
       });
 
-      it("does not change validateNow or commit on arrow keys", () => {
+      it("does not change validateNow or commit on the right arrow key", () => {
         const onCommit = jest.fn();
         const { numeric } = openEditor(createMoneyEdit({ feeLabel: "Fee", onCommit }));
         numeric.element.dataset.validateNow = "true";
@@ -673,6 +697,52 @@ describe("syncfusionTools", () => {
         expect(numeric.element.dataset.validateNow).toBe("true");
         expect(onCommit).not.toHaveBeenCalled();
       });
+
+      describe.each(["ArrowUp", "ArrowDown"])("%s", (key) => {
+
+        it("never reaches Syncfusion, so the value cannot change", () => {
+          const { numeric } = openEditor(createMoneyEdit({ feeLabel: "Fee" }), 25);
+
+          const event = keydown(numeric.element, key);
+
+          expect(mockSyncfusionKeydown).not.toHaveBeenCalled();
+          expect(event.defaultPrevented).toBe(true);
+        });
+
+        it("is also blocked with the Shift key held down", () => {
+          const { numeric } = openEditor(createMoneyEdit({ feeLabel: "Fee" }), 25);
+
+          keydown(numeric.element, key, { shiftKey: true });
+
+          expect(mockSyncfusionKeydown).not.toHaveBeenCalled();
+        });
+
+        it("does not change the typed text, validateNow or commit", () => {
+          const onCommit = jest.fn();
+          const { numeric } = openEditor(createMoneyEdit({ feeLabel: "Fee", onCommit }));
+          numeric.element.value = "25.50";
+          numeric.element.dataset.validateNow = "true";
+
+          keydown(numeric.element, key);
+
+          expect(numeric.element.value).toBe("25.50");
+          expect(numeric.element.dataset.validateNow).toBe("true");
+          expect(mockSetProperties).not.toHaveBeenCalled();
+          expect(onCommit).not.toHaveBeenCalled();
+        });
+      });
+
+      it.each(["5", "Backspace", "ArrowLeft", "ArrowRight", "Enter", "Tab"])(
+        "still lets Syncfusion handle %s",
+        (key) => {
+          const { numeric } = openEditor(createMoneyEdit({ feeLabel: "Fee" }), 25);
+
+          const event = keydown(numeric.element, key);
+
+          expect(mockSyncfusionKeydown).toHaveBeenCalledWith(key);
+          expect(event.defaultPrevented).toBe(false);
+        },
+      );
 
       it("sets validateNow on blur and commits after formatting finishes", () => {
         jest.useFakeTimers();

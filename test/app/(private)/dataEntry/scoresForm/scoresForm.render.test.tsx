@@ -203,23 +203,23 @@ type renderOptions = {
   dataWasChanged?: boolean;
 };
 
-const renderComponent = ({
+const makeProps = ({
   rows = mockRows,
   enableEditing,
   dataWasChanged = false,
-}: renderOptions = {}) =>
-  render(
-    <ScoresEntryForm
-      rows={rows}
-      setRows={jest.fn()}
-      enableEditing={enableEditing}
-      dataWasChanged={dataWasChanged}
-      onDataChanged={jest.fn()}
-      onDataReset={jest.fn()}
-      onNavigateAfterSave={jest.fn()}
-      onSaveComplete={jest.fn()}
-    />,
-  );
+}: renderOptions = {}) => ({
+  rows,
+  setRows: jest.fn(),
+  enableEditing,
+  dataWasChanged,
+  onDataChanged: jest.fn(),
+  onDataReset: jest.fn(),
+  onNavigateAfterSave: jest.fn(),
+  onSaveComplete: jest.fn(),
+});
+
+const renderComponent = (options: renderOptions = {}) =>
+  render(<ScoresEntryForm {...makeProps(options)} />);
 
 /*********
  * Tests *
@@ -443,6 +443,21 @@ describe("ScoresEntryForm render", () => {
         mockTmntFullData,
         expect.any(Function),
       );
+    });
+
+    // rebuilding the columns would replace the editor of a cell that is open
+    it("does not rebuild the columns when the form renders again", () => {
+      const { rerender } = render(<ScoresEntryForm {...makeProps()} />);
+
+      // the first edit sets dataWasChanged, new rows arrive after a save
+      rerender(
+        <ScoresEntryForm
+          {...makeProps({ dataWasChanged: true, rows: mockRows.slice(0, 2) })}
+        />,
+      );
+
+      expect(screen.getByText("Players: 2")).toBeInTheDocument();
+      expect(mockCreateScoreColumns).toHaveBeenCalledTimes(1);
     });
 
     it("renders one column for each column definition", () => {

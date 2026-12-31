@@ -254,8 +254,7 @@ const DeleteButton: React.FC<DeleteButtonProps> = ({
 }) => (
   <div className="col-sm-3 d-flex justify-content-center align-items-start">
     <button
-      type="button"
-      // className={`btn ${isDisabled ? "btn-dark" : "btn-danger"} mx-3`}
+      type="button"      
       className="btn btn-danger mx-3"
       id={`divDel${id}`}
       data-testid={`divDel${id}`}
