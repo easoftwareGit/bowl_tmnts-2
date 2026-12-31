@@ -5,6 +5,7 @@ import type {
   fullStageType,
   tmntFullType,
   tmntsListType,
+  userTmntsListType,
   YearObj,
   publicTmntDirectorType,
 } from "@/lib/types/types";
@@ -51,12 +52,12 @@ const resultsUrl = url + "/results/";
  * answers 403 for another user's id).
  *
  * @param {string} userId - id of user to get tmnts
- * @returns {tmntsListType[]} - tmnts of user
+ * @returns {userTmntsListType[]} - tmnts of user
  * @throws {Error} - if id is invalid or API call fails
  */
 export const getUserTmnts = async (
   userId: string,
-): Promise<tmntsListType[]> => {
+): Promise<userTmntsListType[]> => {
   if (!isValidBtDbId(userId, "usr")) {
     throw new Error("Invalid user id");
   }
@@ -82,6 +83,7 @@ export const getUserTmnts = async (
         state: tmnt.bowl.state,
         url: tmnt.bowl.url,
       },
+      stage: tmnt.events?.[0]?.squads?.[0]?.stage?.stage ?? SquadStage.DEFINE,
     }));
   } catch (err) {
     throw new Error(

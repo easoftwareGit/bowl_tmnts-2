@@ -1,33 +1,37 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useSelector, useDispatch } from "react-redux";
-import { AppDispatch } from "@/redux/store";
-import { selectUserTmnts } from "@/redux/features/userTmnts/userTmntsSlice";
+
+import React, { useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import Link from "next/link";
+import type { AppDispatch } from "@/redux/store";
+import WaitModal from "@/components/modal/waitModal";
+import ErrorModalMsg from "@/components/modal/errorModal";
 import {
   fetchUserTmnts,
   getUserTmntError,
   getUserTmntStatus,
-  deleteUserTmnt
+  selectUserTmnts,
 } from "@/redux/features/userTmnts/userTmntsSlice";
-import type { tmntsListType } from "@/lib/types/types";
-import { yyyyMMdd_To_MMddyyyy } from "@/lib/dateTools";
-import ModalConfirm from "@/components/modal/confirmModal";
-import WaitModal from "@/components/modal/waitModal";
-import { initModalObj } from "@/components/modal/modalObjType";
 import {
   fetchBowls,
   getBowlsError,
-  getBowlsLoadStatus
+  getBowlsLoadStatus,
 } from "@/redux/features/bowls/bowlsSlice";
-import styles from "./userTmnts.module.css";
+import UserTmntsForm from "./userTmntsForm";
 
 export default function UserTmntsPage() {
   const dispatch = useDispatch<AppDispatch>();
+  const router = useRouter();
 
   const { data } = useSession();
   const userId = data?.user?.id || "";
+
+  const userTmnts = useSelector(selectUserTmnts);
+  const userTmntsStatus = useSelector(getUserTmntStatus);
+  const userTmntsError = useSelector(getUserTmntError);
+  const bowlsStatus = useSelector(getBowlsLoadStatus);
+  const bowlsError = useSelector(getBowlsError);
 
   useEffect(() => {
     if (userId !== "") {
@@ -37,124 +41,42 @@ export default function UserTmntsPage() {
 
   useEffect(() => {
     dispatch(fetchBowls());
-  }, [dispatch]);
+  }, [dispatch]);   
 
-  const userTmnts: tmntsListType[] = useSelector(selectUserTmnts);
-
-  const userTmntsStatus = useSelector(getUserTmntStatus);
-  const userTmntsError = useSelector(getUserTmntError);
-  const bowlsStatus = useSelector(getBowlsLoadStatus);
-  const bowlsError = useSelector(getBowlsError);
-
-  const [confModalObj, setConfModalObj] = useState(initModalObj);
-
-  const confirmedDelete = () => {
-    const idToDel = confModalObj.id
-    setConfModalObj(initModalObj); // reset modal object (hides modal)
-    dispatch(deleteUserTmnt(idToDel));
-  };
-
-  const canceledDelete = () => {
-    setConfModalObj(initModalObj); // reset modal object (hides modal)
-  };
-
-  const handleDeleteClick = (tmntId: string) => {
-
-    const toDel = userTmnts.find((tmnt) => tmnt.id === tmntId);
-    if (!toDel) return;
-    setConfModalObj({
-      show: true,
-      title: "Delete Tournament",
-      message: "Are you sure you want to delete the tournament?\n" +
-               "Name: " + toDel.tmnt_name + "\n" +
-               "Start Date: " + yyyyMMdd_To_MMddyyyy(toDel.start_date_str) + "\n" +
-               "Center: " + toDel.bowl.bowl_name + "\n" +
-               "Location: " + toDel.bowl.city + ", " + toDel.bowl.state,
-      id: tmntId,
-    });
+  if (userTmntsStatus === "failed") {
+    return (
+      <ErrorModalMsg
+        show={true}
+        title="Error Loading Tournaments"
+        message={`Error: ${userTmntsError}`}
+        onCancel={() => router.push("/")}
+      />
+    );
+  }
+  if (bowlsStatus === "failed") {
+    return (
+      <ErrorModalMsg
+        show={true}
+        title="Error Loading Bowls"
+        message={`Error: ${bowlsError}`}
+        onCancel={() => router.push("/")}
+      />
+    );
+  }
+  if (
+    userTmntsStatus === "idle" ||
+    userTmntsStatus === "loading" ||
+    bowlsStatus === "idle" ||
+    bowlsStatus === "loading"
+  ) {
+    return <WaitModal show={true} message="Loading tournaments..." />;
   }
 
+  // deleting a tournament updates redux, which updates the grid
   return (
-    <>
-      <ModalConfirm
-        show={confModalObj.show}
-        title={confModalObj.title}
-        message={confModalObj.message}
-        onConfirm={confirmedDelete}
-        onCancel={canceledDelete}
-      />
-      <WaitModal show={userTmntsStatus === 'loading' || bowlsStatus === 'loading'} message="Loading..." />
-      {(userTmntsStatus !== 'loading' && userTmntsStatus !== 'succeeded' && userTmntsError) &&
-        (<>Error: {userTmntsError}</>
-      )}
-      {(bowlsStatus !== 'loading' && bowlsStatus !== 'succeeded' && bowlsError) &&
-        (<>Error: {bowlsError}</>
-      )}
-      {(userTmntsStatus === 'succeeded' && bowlsStatus === 'succeeded') && (
-        <div className="page-content-768">
-          <div className="row g-3 mb-3 justify-content-md-center align-items-center">
-            <div className="col-md-auto">
-              <Link className="btn btn-success ms-3" href="/dataEntry/newTmnt">
-                New Tournament
-              </Link>
-            </div>
-          </div>
-          <div className="row g-1 mb-1 justify-content-md-center align-items-center">
-            {/* only this box scrolls; the header row sticks to its top */}
-            <div className={styles.tmnts_scroll} data-testid="tmntsScroll">
-              <table className="table table-striped table-hover w-100 mb-0">
-                <thead>
-                  <tr>
-                    <th className="align-middle" style={{ width: 210 }}>
-                      Tournament
-                    </th>
-                    <th className="align-middle" style={{ width: 105 }}>
-                      Start Date
-                    </th>
-                    <th className="align-middle" style={{ width: 250 }}>
-                      Center
-                    </th>
-                    <th className="align-middle" style={{ width: 250, textAlign: "center" }}>
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {userTmnts.map((tmnt) => (
-                    <tr key={tmnt.id}>
-                      <td className="align-middle">{tmnt.tmnt_name}</td>
-                      <td className="align-middle">{yyyyMMdd_To_MMddyyyy(tmnt.start_date_str)}</td>
-                      <td className="align-middle">{tmnt.bowl.bowl_name}</td>
-                      <td className="align-middle" style={{ textAlign: "center" }}>
-                        <Link
-                          className="btn btn-info me-2"
-                          href={`/dataEntry/${tmnt.id}/editTmnt`}
-                        >
-                          Edit
-                        </Link>
-                        <Link
-                          className="btn btn-primary me-2"
-                          href={`/dataEntry/${tmnt.id}/runTmnt`}
-                        >
-                          Run
-                        </Link>
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          onClick={() => handleDeleteClick(tmnt.id)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+    <div className="page-width-768">
+      <h2>Tournaments</h2>
+      <UserTmntsForm rows={userTmnts} />
+    </div>
   );
-
 }

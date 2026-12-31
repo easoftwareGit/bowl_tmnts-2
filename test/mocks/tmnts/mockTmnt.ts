@@ -1,7 +1,8 @@
 import { initPrismaTmnt } from "@/lib/db/initVals";
 import { startOfDayFromString, todayStr } from "@/lib/dateTools";
-import type { tmntsListType, tmntType, userDataType } from "@/lib/types/types";
+import type { tmntType, userDataType, userTmntsListType } from "@/lib/types/types";
 import { Tmnt } from "@prisma/client";
+import { SquadStage } from "@prisma/client";
 
 export const mockUser: userDataType = {
   id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
@@ -62,7 +63,7 @@ export const mockPrismaTmnts: Tmnt[] = [
   },
 ];
 
-export const mockPrismaTmntsList: tmntsListType[] = [
+export const mockPrismaTmntsList: userTmntsListType[] = [
   {
     id: "tmt_fe8ac53dad0f400abe6354210a8f4cd1",
     user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
@@ -74,6 +75,7 @@ export const mockPrismaTmntsList: tmntsListType[] = [
       state: "CA",
       url: "https://www.earlanthonysdublinbowl.com/",
     },
+    stage: SquadStage.DEFINE,
   },
   {
     id: "tmt_56d916ece6b50e6293300248c6792316",
@@ -86,6 +88,7 @@ export const mockPrismaTmntsList: tmntsListType[] = [
       state: "CA",
       url: "http://yosemitelanes.com/",
     },
+    stage: SquadStage.DEFINE,
   },
   {
     id: "tmt_e134ac14c5234d708d26037ae812ac33",
@@ -98,5 +101,6 @@ export const mockPrismaTmntsList: tmntsListType[] = [
       state: "CA",
       url: "https://www.earlanthonysdublinbowl.com/",
     },
+    stage: SquadStage.DEFINE,
   },
 ];

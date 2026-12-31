@@ -1,3 +1,5 @@
+// test/redux/userTmnts/userTmntsSlice.test.tsx
+// tests for src/redux/features/userTmnts/userTmntsSlice.tsx
 import reducer, {
   userTmntSliceState,
   fetchUserTmnts,
@@ -12,8 +14,8 @@ import reducer, {
 import { RootState } from "@/redux/store";
 import { ioStatusType } from "@/redux/statusTypes";
 import { deleteTmnt, getUserTmnts } from "@/lib/db/tmnts/dbTmnts";
-import { ioDataError } from "@/lib/enums/enums";
-import type { tmntsListType } from "@/lib/types/types";
+import type { userTmntsListType } from "@/lib/types/types";
+import { SquadStage } from "@prisma/client";
 import { configureStore } from "@reduxjs/toolkit";
 
 jest.mock("@/lib/db/tmnts/dbTmnts");
@@ -25,7 +27,7 @@ const userId = "usr_5bcefb5d314fff1ff5da6521a2fa7bde";
 // db functions are mocked, so this id only needs to differ from userId
 const otherUserId = "usr_00000000000000000000000000000099";
 
-const tmntData: tmntsListType[] = [
+const tmntData: userTmntsListType[] = [
   {
     id: "tmt_fd99387c33d9c78aba290286576ddce5",
     user_id: userId,
@@ -37,6 +39,7 @@ const tmntData: tmntsListType[] = [
       state: "CA",
       url: "https://www.earlanthonysdublinbowl.com",
     },
+    stage: SquadStage.SCORES,
   },
   {
     id: "tmt_56d916ece6b50e6293300248c6792316",
@@ -49,10 +52,11 @@ const tmntData: tmntsListType[] = [
       state: "CA",
       url: "http://yosemitelanes.com",
     },
+    stage: SquadStage.DEFINE,
   },
 ];
 
-const otherUserTmnts: tmntsListType[] = [
+const otherUserTmnts: userTmntsListType[] = [
   {
     ...tmntData[0],
     id: "tmt_00000000000000000000000000000003",
@@ -152,6 +156,16 @@ describe("userTmntsSlice reducer + thunk", () => {
         expect(state.userTmnts).toEqual([]);
       });
 
+      it("fetchUserTmnts.rejected uses a default error when there is no message", () => {
+        const state = reducer(
+          { ...initialState, requestedUserId: userId, status: "loading" },
+          fetchUserTmnts.rejected({} as Error, "requestId", userId),
+        );
+
+        expect(state.status).toBe("failed");
+        expect(state.error).toBe("Unknown error fetching user tmnts");
+      });
+
       it("fetchUserTmnts.rejected keeps the previously loaded tmnts", () => {
         const state = reducer(
           { ...loadedState, requestedUserId: otherUserId, status: "loading" },
@@ -229,6 +243,16 @@ describe("userTmntsSlice reducer + thunk", () => {
         expect(state.deleteStatus).toBe("failed");
         expect(state.error).toBe("Something went wrong");
         expect(state.userTmnts).toEqual(tmntData);
+      });
+
+      it("deleteUserTmnt.rejected uses a default error when there is no message", () => {
+        const state = reducer(
+          loadedState,
+          deleteUserTmnt.rejected({} as Error, "requestId", tmntToDelete),
+        );
+
+        expect(state.deleteStatus).toBe("failed");
+        expect(state.error).toBe("Unknown error deleting tmnt");
       });
 
       it("a failed delete does not change the load status", () => {
@@ -344,8 +368,8 @@ describe("userTmntsSlice reducer + thunk", () => {
     });
 
     it("ignores an out-of-order response from an older request", async () => {
-      let resolveFirst!: (value: tmntsListType[]) => void;
-      const firstResponse = new Promise<tmntsListType[]>((resolve) => {
+      let resolveFirst!: (value: userTmntsListType[]) => void;
+      const firstResponse = new Promise<userTmntsListType[]>((resolve) => {
         resolveFirst = resolve;
       });
 
@@ -373,7 +397,7 @@ describe("userTmntsSlice reducer + thunk", () => {
 
   describe("Thunk tests deleteUserTmnt", () => {
     it("dispatches fulfilled and removes the tmnt when deleteTmnt succeeds", async () => {
-      mockedDeleteTmnt.mockResolvedValueOnce(ioDataError.NONE);
+      mockedDeleteTmnt.mockResolvedValueOnce(1); // number of tmnts deleted
       const store = makeStore(loadedState);
 
       const action = await store.dispatch(deleteUserTmnt(tmntToDelete) as any);
@@ -390,24 +414,10 @@ describe("userTmntsSlice reducer + thunk", () => {
       expect(state.userTmnts).toEqual([tmntData[1]]);
     });
 
-    it("dispatches rejected and keeps the tmnt when deleteTmnt returns an error code", async () => {
-      mockedDeleteTmnt.mockResolvedValueOnce(ioDataError.TMNT);
-      const store = makeStore(loadedState);
-
-      const action = await store.dispatch(deleteUserTmnt(tmntToDelete) as any);
-
-      expect(deleteUserTmnt.rejected.match(action)).toBe(true);
-
-      const state = store.getState().userTmnts;
-
-      expect(state.deleteStatus).toBe("failed");
-      expect(state.status).toBe("succeeded");
-      expect(state.error).toBe("Error deleting tournament");
-      expect(state.userTmnts).toEqual(tmntData);
-    });
-
     it("dispatches rejected and keeps the tmnt when deleteTmnt rejects", async () => {
-      mockedDeleteTmnt.mockRejectedValueOnce(new Error("DB failed"));
+      // what deleteTmnt throws for another user's tmnt
+      const errMsg = "deleteTmnt failed: Request failed with status code 403";
+      mockedDeleteTmnt.mockRejectedValueOnce(new Error(errMsg));
       const store = makeStore(loadedState);
 
       const action = await store.dispatch(deleteUserTmnt(tmntToDelete) as any);
@@ -418,7 +428,7 @@ describe("userTmntsSlice reducer + thunk", () => {
 
       expect(state.deleteStatus).toBe("failed");
       expect(state.status).toBe("succeeded");
-      expect(state.error).toBe("DB failed");
+      expect(state.error).toBe(errMsg);
       expect(state.userTmnts).toEqual(tmntData);
     });
   });

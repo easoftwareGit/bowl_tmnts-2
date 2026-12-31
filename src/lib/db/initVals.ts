@@ -111,7 +111,7 @@ export const initTmnt: tmntType = {
   start_date_err: "",
   end_date_str: todayStr(),
   end_date_err: "",
-  max_score_300: false,
+  max_score_300: true,
   bowl: {
     bowl_name: "",
     city: "",

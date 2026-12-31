@@ -31,6 +31,8 @@ import {
 import { EaPercentInput } from "@/components/currency/eaCurrencyInput";
 import { formatValuePercent2Dec } from "@/lib/currency/formatValue";
 import { btDbUuid } from "@/lib/uuid";
+import clsx from "clsx";
+import styles from "./tmntForm.module.css";
 
 interface ChildProps {
   divs: divType[];
@@ -42,12 +44,30 @@ interface ChildProps {
   isDisabled: boolean;
   markPendingChanges?: (pending: boolean) => void;
 }
-interface AddOrDelButtonProps {
+interface AddButtonProps {
+  onAdd: () => void;
+}
+interface DeleteButtonProps {
   id: string;
-  sortOrder: number;
+  onDelete: (id: string) => void;
+  isDisabled: boolean;
 }
 
-// const defaultTabKey = 'div1'
+const createDivKey = "createDiv";
+const createDivTitle = "Create Division";
+
+/**
+ * Gets the starting values for the "Create Division" tab.
+ * The real id is set when the division is added.
+ */
+const getBlankDiv = (tmntId: string, sortOrder: number): divType => ({
+  ...initDiv,
+  id: createDivKey,
+  tmnt_id: tmntId,
+  div_name: "Division " + sortOrder,
+  tab_title: "Division " + sortOrder,
+  sort_order: sortOrder,
+});
 
 const getDivErrMsg = (div: divType): string => {
   if (div.div_name_err) return div.div_name_err;
@@ -79,76 +99,173 @@ const getNextAcdnErrMsg = (
   return acdnErrMsg;
 };
 
+/**
+ * Validates one division
+ *
+ * @param {divType} div - division to validate
+ * @param {divType[]} divs - all divisions, must include div
+ * @returns {divType} - copy of div with error messages and errClassName set
+ */
+const validateDiv = (div: divType, divs: divType[]): divType => {
+  const vDiv: divType = {
+    ...div,
+    div_name_err: "",
+    hdcp_per_err: "",
+    hdcp_from_err: "",
+    errClassName: "",
+  };
+
+  if (!div.div_name.trim()) {
+    vDiv.div_name_err = "Div Name is required";
+  } else if (isDuplicateDivName(divs, div)) {
+    vDiv.div_name_err = `"${div.div_name}" has already been used.`;
+  }
+
+  const hdcpPer = Number(div.hdcp_per);
+  if (hdcpPer < minHdcpPer) {
+    vDiv.hdcp_per_err =
+      "Hdcp % cannot be less than " + formatValuePercent2Dec(minHdcpPer);
+  } else if (hdcpPer > maxHdcpPer) {
+    vDiv.hdcp_per_err =
+      "Hdcp % cannot be more than " + formatValuePercent2Dec(maxHdcpPer);
+  }
+
+  const hdcpFrom = Number(div.hdcp_from);
+  if (hdcpFrom < minHdcpFrom) {
+    vDiv.hdcp_from_err = "Hdcp From cannot be less than " + minHdcpFrom;
+  } else if (hdcpFrom > maxHdcpFrom) {
+    vDiv.hdcp_from_err = "Hdcp From cannot be more than " + maxHdcpFrom;
+  }
+
+  if (getDivErrMsg(vDiv)) {
+    vDiv.errClassName = objErrClassName;
+  }
+  return vDiv;
+};
+
 export const validateDivs = (
   divs: divType[],
   setDivs: (divs: divType[]) => void,
   setAcdnErr: (objAcdnErr: AcdnErrType) => void,
 ): boolean => {
-  let areDivsValid = true;
-  let nameErr = "";
-  let hdcpErr = "";
-  let hdcpFromErr = "";
-  let divErrClassName = "";
+  const validatedDivs = divs.map((div) => validateDiv(div, divs));
+  setDivs(validatedDivs);
 
-  const setError = (divName: string, errMsg: string) => {
-    if (areDivsValid) {
-      setAcdnErr({
-        errClassName: acdnErrClassName,
-        message: getAcdnErrMsg(divName, errMsg),
-      });
-    }
-    areDivsValid = false;
-    divErrClassName = objErrClassName;
-  };
-
-  setDivs(
-    divs.map((div) => {
-      divErrClassName = "";
-      if (!div.div_name.trim()) {
-        nameErr = "Div Name is required";
-        setError("Divisions", nameErr);
-      } else if (isDuplicateDivName(divs, div)) {
-        nameErr = `"${div.div_name}" has already been used.`;
-        setError(div.div_name, nameErr);
-      } else {
-        nameErr = "";
-      }
-      const hdcpPer = Number(div.hdcp_per);
-      if (hdcpPer < minHdcpPer) {
-        hdcpErr =
-          "Hdcp % cannot be less than " + formatValuePercent2Dec(minHdcpPer);
-        setError(div.div_name, hdcpErr);
-      } else if (hdcpPer > maxHdcpPer) {
-        hdcpErr =
-          "Hdcp % cannot be more than " + formatValuePercent2Dec(maxHdcpPer);
-        setError(div.div_name, hdcpErr);
-      } else {
-        hdcpErr = "";
-      }
-      const hdcpFrom = Number(div.hdcp_from);
-      if (hdcpFrom < minHdcpFrom) {
-        hdcpFromErr = "Hdcp From cannot be less than " + minHdcpFrom;
-        setError(div.div_name, hdcpFromErr);
-      } else if (hdcpFrom > maxHdcpFrom) {
-        hdcpFromErr = "Hdcp From cannot be more than " + maxHdcpFrom;
-        setError(div.div_name, hdcpFromErr);
-      } else {
-        hdcpFromErr = "";
-      }
-      return {
-        ...div,
-        div_name_err: nameErr,
-        hdcp_per_err: hdcpErr,
-        hdcp_from_err: hdcpFromErr,
-        errClassName: divErrClassName,
-      };
-    }),
-  );
-  if (areDivsValid) {
+  // the accordion shows the first error found
+  const firstErrDiv = validatedDivs.find((div) => getDivErrMsg(div) !== "");
+  if (!firstErrDiv) {
     setAcdnErr(noAcdnErr);
+    return true;
   }
-  return areDivsValid;
+  const errName = firstErrDiv.div_name.trim()
+    ? firstErrDiv.div_name
+    : "Divisions";
+  setAcdnErr({
+    errClassName: acdnErrClassName,
+    message: getAcdnErrMsg(errName, getDivErrMsg(firstErrDiv)),
+  });
+  return false;
 };
+
+/**
+ * Updates the hdcp % values in a division (used for new and existing divs)
+ */
+const updateHdcpPer = (div: divType, value: string | undefined): divType => {
+  let rawValue = value === undefined ? "undefined" : value;
+  rawValue = rawValue || " ";
+  // if user types fast, % might not be at end of string
+  rawValue = rawValue.replace("%", "");
+  if (rawValue && Number.isNaN(Number(rawValue))) {
+    rawValue = "";
+  }
+  const hdcpPerNum = Number(rawValue) / 100;
+  const updatedDiv: divType = {
+    ...div,
+    hdcp_per_str: rawValue,
+    hdcp_per: hdcpPerNum,
+    hdcp_per_err: "",
+  };
+  // need to clear hdcp_from_err because if hdcp is 0,
+  // hdcp_from input is disabled, so user can't clear error
+  if (
+    hdcpPerNum === 0 &&
+    (div.hdcp_from < minHdcpFrom || div.hdcp_from > maxHdcpFrom)
+  ) {
+    updatedDiv.hdcp_from = defaultHdcpFrom;
+    updatedDiv.hdcp_from_err = "";
+  }
+  return updatedDiv;
+};
+
+/**
+ * Replaces a value the user left blank with its default
+ * (used for new and existing divs)
+ */
+const fillBlankValue = (div: divType, name: string): divType => {
+  if (name === "div_name") {
+    return {
+      ...div,
+      div_name: "Division " + div.sort_order,
+      tab_title: "Division " + div.sort_order,
+      div_name_err: "",
+    };
+  } else if (name === "hdcp_per_str") {
+    return {
+      ...div,
+      hdcp_per: 0,
+      hdcp_per_str: "0.00",
+      hdcp_per_err: "",
+    };
+  } else if (name === "hdcp_from") {
+    return {
+      ...div,
+      hdcp_from: 0,
+      hdcp_from_err: "",
+    };
+  } else if (name.startsWith("divHdcpRadio")) {
+    return {
+      ...div,
+      hdcp_for: "Game",
+    };
+  }
+  return div;
+};
+
+// AddButton and DeleteButton are outside of OneToNDivs so they are
+// not re-created each time OneToNDivs renders
+const AddButton: React.FC<AddButtonProps> = ({ onAdd }) => (
+  <div className="col-sm-3 d-flex justify-content-center align-items-start">
+    <button
+      type="button"
+      className="btn btn-success mx-3"
+      id="divAdd"
+      data-testid="divAdd"
+      onClick={onAdd}
+    >
+      Add Division
+    </button>
+  </div>
+);
+
+const DeleteButton: React.FC<DeleteButtonProps> = ({
+  id,
+  onDelete,
+  isDisabled,
+}) => (
+  <div className="col-sm-3 d-flex justify-content-center align-items-start">
+    <button
+      type="button"
+      // className={`btn ${isDisabled ? "btn-dark" : "btn-danger"} mx-3`}
+      className="btn btn-danger mx-3"
+      id={`divDel${id}`}
+      data-testid={`divDel${id}`}
+      onClick={() => onDelete(id)}
+      disabled={isDisabled}
+    >
+      Delete Division
+    </button>
+  </div>
+);
 
 const OneToNDivs: React.FC<ChildProps> = ({
   divs,
@@ -160,30 +277,28 @@ const OneToNDivs: React.FC<ChildProps> = ({
   isDisabled,
   markPendingChanges,
 }) => {
+  // focus the first division, NOT the "Create Division" tab
   const defaultTabKey = divs[0].id;
+  const tmntId = divs[0].tmnt_id; // index 0 always has tmnt_id
 
   const [confModalObj, setConfModalObj] = useState(initModalObj);
   const [errModalObj, setErrModalObj] = useState(initModalObj);
   const [tabKey, setTabKey] = useState(defaultTabKey);
-  const [sortOrder, setSortOrder] = useState(divs[divs.length - 1].sort_order);
-
-  const tmntId = divs[0].tmnt_id; // index 0 always has tmnt_id
-  const addBtnStyle = isDisabled ? "btn-dark" : "btn-success";
-  const delBtnStyle = isDisabled ? "btn-dark" : "btn-danger";
+  const [createDiv, setCreateDiv] = useState<divType>(() =>
+    getBlankDiv(tmntId, divs[divs.length - 1].sort_order + 1),
+  );
 
   const handleAdd = () => {
     markPendingChanges?.(true);
 
-    const newDiv: divType = {
-      ...initDiv,
-      id: btDbUuid("div"),
-      tmnt_id: tmntId,
-      div_name: "Division " + (sortOrder + 1),
-      tab_title: "Division " + (sortOrder + 1),
-      sort_order: sortOrder + 1,
-    };
-    setSortOrder(sortOrder + 1);
-    setDivs([...divs, newDiv]);
+    const vDiv = validateDiv(createDiv, [...divs, createDiv]);
+    if (getDivErrMsg(vDiv)) {
+      setCreateDiv(vDiv); // show the errors in the create tab
+      return;
+    }
+    setDivs([...divs, { ...vDiv, id: btDbUuid("div") }]);
+    // reset the create tab for the next new division
+    setCreateDiv(getBlankDiv(tmntId, createDiv.sort_order + 1));
   };
 
   /**
@@ -209,7 +324,8 @@ const OneToNDivs: React.FC<ChildProps> = ({
     } else {
       setAcdnErr(noAcdnErr);
     }
-    setTabKey(defaultTabKey); // refocus 1st div
+    // refocus 1st remaining div (the deleted div might have been the 1st)
+    setTabKey(updatedData[0].id);
   };
 
   const canceledDelete = () => {
@@ -232,8 +348,8 @@ const OneToNDivs: React.FC<ChildProps> = ({
 
   const handleDelete = (id: string) => {
     const divToDel = divs.find((div) => div.id === id);
-    // if did not find div OR first div (must have at least 1 division)
-    if (!divToDel || divToDel.sort_order === 1) return;
+    // if did not find div OR only 1 div (must have at least 1 division)
+    if (!divToDel || divs.length <= 1) return;
 
     const toDelName = divToDel.div_name;
     if (divHasPots(divToDel)) {
@@ -267,40 +383,51 @@ const OneToNDivs: React.FC<ChildProps> = ({
     }
   };
 
+  // handlers for the "Create Division" tab
+  const handleCreateDivPercentValueChange = (
+    value: string | undefined,
+  ): void => {
+    markPendingChanges?.(true);
+    setCreateDiv(updateHdcpPer(createDiv, value));
+  };
+
+  const handleCreateDivInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    markPendingChanges?.(true);
+    const { name, value } = e.target;
+    if (name === "div_name") {
+      setCreateDiv({
+        ...createDiv,
+        div_name: value,
+        tab_title: value,
+        div_name_err: "",
+      });
+    } else {
+      // hdcp_from
+      setCreateDiv({
+        ...createDiv,
+        hdcp_from: Number(value),
+        hdcp_from_err: "",
+      });
+    }
+  };
+
+  const handleCreateDivBlur = (e: ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    if (value === "") {
+      markPendingChanges?.(true);
+      setCreateDiv(fillBlankValue(createDiv, name));
+    }
+  };
+
+  // handlers for the existing division tabs
   const handlePercentValueChange =
     (id: string) =>
     (value: string | undefined): void => {
       markPendingChanges?.(true);
-      let rawValue = value === undefined ? "undefined" : value;
-      rawValue = rawValue || " ";
-      // if user types fast, % might not be at end of string
-      rawValue = rawValue.replace("%", "");
-      if (rawValue && Number.isNaN(Number(rawValue))) {
-        rawValue = "";
-      }
-      const hdcpPerNum = Number(rawValue) / 100;
       setDivs(
         divs.map((div) => {
           if (div.id === id) {
-            let updatedDiv: divType = {
-              ...div,
-              hdcp_per_str: rawValue,
-              hdcp_per: hdcpPerNum,
-              hdcp_per_err: "",
-            };
-            // do check AFTER setting updatedDiv above
-            // need to clear hdcp_from_err because if hdcp is 0,
-            // hdcp_from spineditis disabled, so user can't clear error
-            if (
-              hdcpPerNum === 0 &&
-              (div.hdcp_from < minHdcpFrom || div.hdcp_from > maxHdcpFrom)
-            ) {
-              updatedDiv = {
-                ...updatedDiv,
-                hdcp_from: defaultHdcpFrom,
-                hdcp_from_err: "",
-              };
-            }
+            const updatedDiv = updateHdcpPer(div, value);
             const acdnErrMsg = getNextAcdnErrMsg(updatedDiv, divs);
             if (acdnErrMsg) {
               setAcdnErr({
@@ -400,40 +527,7 @@ const OneToNDivs: React.FC<ChildProps> = ({
     if (value === "") {
       markPendingChanges?.(true);
       setDivs(
-        divs.map((div) => {
-          if (div.id === id) {
-            if (name === "div_name") {
-              return {
-                ...div,
-                div_name: "Division " + div.sort_order,
-                tab_title: "Division " + div.sort_order,
-                div_name_err: "",
-              };
-            } else if (name === "hdcp_per_str") {
-              return {
-                ...div,
-                hdcp_per: 0,
-                hdcp_per_str: "0.00",
-                hdcp_per_err: "",
-              };
-            } else if (name === "hdcp_from") {
-              return {
-                ...div,
-                hdcp_from: 0,
-                hdcp_from_err: "",
-              };
-            } else if (name.startsWith("divHdcpRadio")) {
-              return {
-                ...div,
-                hdcp_for: "Game",
-              };
-            } else {
-              return div;
-            }
-          } else {
-            return div;
-          }
-        }),
+        divs.map((div) => (div.id === id ? fillBlankValue(div, name) : div)),
       );
     }
   };
@@ -441,62 +535,6 @@ const OneToNDivs: React.FC<ChildProps> = ({
   const handleTabSelect = (key: string | null) => {
     if (key) {
       setTabKey(key);
-    }
-  };
-
-  /**
-   * Add or delete button component
-   *
-   * @param {*} { id, sortOrder }
-   * @return {*} add or delete button
-   */
-  const AddOrDelButton: React.FC<AddOrDelButtonProps> = ({ id, sortOrder }) => {
-    if (sortOrder === 1) {
-      return (
-        <div className="col-sm-3">
-          <label htmlFor="inputNumDivs" className="form-label">
-            # Divisions
-          </label>
-          <div className="row g-0">
-            <div className="col-sm-8">
-              <input
-                disabled
-                type="text"
-                className="form-control"
-                id="inputNumDivs"
-                name="num_Divs"
-                value={divs.length}
-              />
-            </div>
-            <div className="d-grid col-sm-4">
-              <button
-                className={`btn ${addBtnStyle}`}
-                id="divAdd"
-                data-testid="divAdd"
-                onClick={handleAdd}
-                disabled={isDisabled}
-              >
-                Add
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    } else {
-      return (
-        <div className="col-sm-3 d-flex justify-content-center align-items-end">
-          <button
-            className={`btn ${delBtnStyle}`}
-            // id="divDel"
-            id={`divDel${id}`}
-            data-testid={`divDel${id}`}
-            onClick={() => handleDelete(id)}
-            disabled={isDisabled}
-          >
-            Delete Div
-          </button>
-        </div>
-      );
     }
   };
 
@@ -530,6 +568,88 @@ const OneToNDivs: React.FC<ChildProps> = ({
         activeKey={tabKey}
         onSelect={handleTabSelect}
       >
+        {!isDisabled ? (
+          <Tab key={createDivKey} eventKey={createDivKey} title={createDivTitle}>
+            <div
+              data-testid="createDivContainer"
+              className={clsx("px-3", "rounded-3", "pb-3", styles.createBackground)}
+              style={{ marginLeft: "-1rem", marginRight: "-1rem" }}
+            >
+              <div className="row g-3 mb-3">
+                <div className="col-sm-3">
+                  <label htmlFor="inputCreateDivName" className="form-label">
+                    Div Name
+                  </label>
+                  <input
+                    type="text"
+                    className={`form-control ${createDiv.div_name_err && "is-invalid"}`}
+                    id="inputCreateDivName"
+                    name="div_name"
+                    maxLength={maxEventLength}
+                    value={createDiv.div_name}
+                    onChange={handleCreateDivInputChange}
+                    onBlur={handleCreateDivBlur}
+                  />
+                  <div
+                    className="text-danger"
+                    data-testid="dangerCreateDivName"
+                  >
+                    {createDiv.div_name_err}
+                  </div>
+                </div>
+                <div className="col-sm-3">
+                  <label htmlFor="inputCreateDivHdcpPer" className="form-label">
+                    Hdcp %&nbsp;
+                    <OverlayTrigger
+                      placement="right"
+                      delay={{ show: 250, hide: 1000 }}
+                      overlay={renderHdcpToolTip}
+                    >
+                      <span className="popup-help">&nbsp;?&nbsp;</span>
+                    </OverlayTrigger>
+                  </label>
+                  <EaPercentInput
+                    id="inputCreateDivHdcpPer"
+                    name="hdcp_per_str"
+                    className={`form-control ${createDiv.hdcp_per_err && "is-invalid"}`}
+                    value={createDiv.hdcp_per_str}
+                    onValueChange={handleCreateDivPercentValueChange}
+                    onBlur={handleCreateDivBlur}
+                  />
+                  <div className="text-danger" data-testid="dangerCreateDivHdcp">
+                    {createDiv.hdcp_per_err}
+                  </div>
+                </div>
+                <div className="col-sm-3">
+                  <label
+                    htmlFor="inputCreateDivHdcpFrom"
+                    className="form-label"
+                  >
+                    Hdcp From
+                  </label>
+                  <input
+                    type="number"
+                    step={10}
+                    className={`form-control ${createDiv.hdcp_from_err && "is-invalid"}`}
+                    id="inputCreateDivHdcpFrom"
+                    name="hdcp_from"
+                    value={createDiv.hdcp_from}
+                    onChange={handleCreateDivInputChange}
+                    onBlur={handleCreateDivBlur}
+                    disabled={createDiv.hdcp_per === 0}
+                  />
+                  <div
+                    className="text-danger"
+                    data-testid="dangerCreateDivHdcpFrom"
+                  >
+                    {createDiv.hdcp_from_err}
+                  </div>
+                </div>
+                <AddButton onAdd={handleAdd} />
+              </div>
+            </div>
+          </Tab>
+        ) : null}
         {divs.map((div) => (
           <Tab
             key={div.id}
@@ -538,8 +658,6 @@ const OneToNDivs: React.FC<ChildProps> = ({
             tabClassName={`${div.errClassName}`}
           >
             <div className="row g-3 mb-3">
-              {/* AddOrDelButton includes a <div className="col-sm-3">...</div> */}
-              <AddOrDelButton id={div.id} sortOrder={div.sort_order} />
               <div className="col-sm-3">
                 <label htmlFor={`inputDivName${div.id}`} className="form-label">
                   Div Name
@@ -607,55 +725,15 @@ const OneToNDivs: React.FC<ChildProps> = ({
                   {div.hdcp_from_err}
                 </div>
               </div>
+              {/* must have at least 1 division, so can't delete the only one */}
+              {divs.length > 1 ? (
+                <DeleteButton
+                  id={div.id}
+                  onDelete={handleDelete}
+                  isDisabled={isDisabled}
+                />
+              ) : null}
             </div>
-            {/* <div className="row g-3">
-              <div className="col-sm-3"></div>
-              <div className="col-sm-3">
-                <input
-                  type="checkbox"
-                  className="form-check-input"
-                  id={`chkBoxIntHdcp${div.id}`}  
-                  name='item.int_hdcp'
-                  checked={div.int_hdcp}
-                  onChange={handleInputChange(div.id)}
-                  disabled={div.hdcp_per === 0 || isDisabled}
-                />
-                <label htmlFor={`chkBoxIntHdcp${div.id}`} className="form-label">
-                  &nbsp;Integer Hdcp
-                </label>
-              </div>
-              <div className="col-sm-6">
-                <label className="form-label">
-                  Hdcp for &nbsp;
-                </label>
-                <input
-                  type="radio"
-                  className="form-check-input"
-                  id={`radioHdcpForGame${div.id}`}
-                  name={`divHdcpRadio${div.sort_order}`}
-                  value="Game"
-                  checked={div.hdcp_for === 'Game'}
-                  onChange={handleInputChange(div.id)}
-                  disabled={div.hdcp_per === 0 || isDisabled}
-                />
-                <label htmlFor={`radioHdcpForGame${div.id}`} className="form-check-label">
-                  &nbsp;Game &nbsp; 
-                </label>
-                <input
-                  type="radio"
-                  className="form-check-input"
-                  id={`radioHdcpForSeries${div.id}`}
-                  name={`divHdcpRadio${div.sort_order}`}
-                  value="Series"
-                  checked={div.hdcp_for !== 'Game'}
-                  onChange={handleInputChange(div.id)}
-                  disabled={div.hdcp_per === 0 || isDisabled}
-                />
-                <label htmlFor={`radioHdcpForSeries${div.id}`} className="form-check-label">
-                  &nbsp;Series
-                </label>
-              </div>
-            </div> */}
           </Tab>
         ))}
       </Tabs>

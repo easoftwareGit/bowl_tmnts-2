@@ -141,7 +141,7 @@ describe("ZeroToNPots - render", () => {
       renderPots({ pots: [] });
 
       const wrapper = screen.getByTestId("createPotContainer");
-      expect(wrapper).toHaveClass("container");
+      expect(wrapper).toHaveClass("px-3 rounded-3 pb-3 createBackground");
       expect(wrapper).toHaveClass("rounded-3");
       expect(wrapper).toHaveClass("createBackground");
     });

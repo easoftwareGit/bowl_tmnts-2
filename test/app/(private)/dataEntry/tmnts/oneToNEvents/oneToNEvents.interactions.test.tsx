@@ -14,7 +14,12 @@ import {
 } from "@/lib/currency/formatValue";
 import { initEvent } from "@/lib/db/initVals";
 import { calcLpox, calcLpoxValid } from "@/lib/db/helpers";
-import { maxGames } from "@/lib/validation/constants";
+import {
+  maxGames,
+  maxTeamSize,
+  minGames,
+  minTeamSize,
+} from "@/lib/validation/constants";
 import {
   acdnErrClassName,
   getAcdnErrMsg,
@@ -52,6 +57,14 @@ jest.mock("@/components/modal/errorModal", () => ({
 }));
 
 type Props = React.ComponentProps<typeof OneToNEvents>;
+
+// Must match multipleEventsAllowed in oneToNEvents.tsx.
+// false: the Add and Delete buttons are disabled, so the tests that add and
+//        delete events are skipped
+// true:  those tests run, and the "only 1 event allowed" tests are skipped
+const multipleEventsAllowed = false as boolean;
+const describeIfMultiple = multipleEventsAllowed ? describe : describe.skip;
+const describeIfSingle = multipleEventsAllowed ? describe.skip : describe;
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -144,10 +157,20 @@ const acdnErr = (objName: string, errMsg: string) => ({
   message: getAcdnErrMsg(objName, errMsg),
 });
 
+/** the "Create Event" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createEventContainer");
+
+/** leaves out the "Create Event" inputs, so index 0 is the first event */
+const eventTabsOnly = (inputs: HTMLElement[]) =>
+  inputs.filter(
+    (input) => !createContainer()?.contains(input),
+  ) as HTMLInputElement[];
+
+// inputs in the existing event tabs
 const textboxes = (name: RegExp) =>
-  screen.getAllByRole("textbox", { name }) as HTMLInputElement[];
+  eventTabsOnly(screen.getAllByRole("textbox", { name }));
 const spinbuttons = (name: RegExp) =>
-  screen.getAllByRole("spinbutton", { name }) as HTMLInputElement[];
+  eventTabsOnly(screen.getAllByRole("spinbutton", { name }));
 
 const nameInputs = () => textboxes(/event name/i);
 const teamSizeInputs = () => spinbuttons(/team size/i);
@@ -162,6 +185,27 @@ const lpoxInputs = () => textboxes(/L\+P\+O\+X/i);
 
 const deleteBtn = (id: string) => screen.getByTestId(`eventDel${id}`);
 
+// inputs and button in the "Create Event" tab
+const inCreate = () => within(screen.getByTestId("createEventContainer"));
+const createText = (name: RegExp) =>
+  inCreate().getByRole("textbox", { name }) as HTMLInputElement;
+const createNumber = (name: RegExp) =>
+  inCreate().getByRole("spinbutton", { name }) as HTMLInputElement;
+const addButton = () => inCreate().getByRole("button", { name: "Add Event" });
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
+
+/** clears an input, types a value, then leaves the input */
+const enter = async (
+  user: ReturnType<typeof userEvent.setup>,
+  input: HTMLInputElement,
+  value: string,
+) => {
+  await user.clear(input);
+  await user.type(input, value);
+  await user.tab(); // blur formats the amounts and recalculates L+P+O+X
+};
+
 // ---------------------------------------------------------------------------
 
 describe("OneToNEvents - interactions", () => {
@@ -169,7 +213,113 @@ describe("OneToNEvents - interactions", () => {
     jest.clearAllMocks();
   });
 
-  describe("add event", () => {
+  describeIfSingle("only 1 event allowed", () => {
+    it("disables Add, and clicking it does nothing", async () => {
+      const user = userEvent.setup();
+      const { setEvents, setAcdnErr, markPendingChanges } = renderEvents();
+
+      expect(addButton()).toBeDisabled();
+      await user.click(addButton());
+
+      expect(setEvents).not.toHaveBeenCalled();
+      expect(setAcdnErr).not.toHaveBeenCalled();
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+
+    it("disables Delete on every event, and clicking it opens no modal", async () => {
+      const user = userEvent.setup();
+      const events = cleanEventsPlusThird(); // the 3rd event has no squads
+      const { setEvents, markPendingChanges } = renderEvents({ events });
+
+      for (const event of events) {
+        expect(deleteBtn(event.id)).toBeDisabled();
+        await user.click(deleteBtn(event.id));
+      }
+
+      expect(screen.queryByTestId("confirm-modal")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("error-modal")).not.toBeInTheDocument();
+      expect(setEvents).not.toHaveBeenCalled();
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+
+    it("typing in the Create Event tab does not mark pending changes", async () => {
+      const user = userEvent.setup();
+      const { markPendingChanges } = renderEvents();
+
+      await enter(user, createText(/event name/i), "Trios");
+      await enter(user, createText(/entry fee/i), "90");
+
+      // the event can't be added, so there is nothing to save
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Create Event tab - editing", () => {
+    it("clicking the Create Event tab makes it active", async () => {
+      const user = userEvent.setup();
+      renderEvents();
+      expect(getTab("Create Event")).toHaveAttribute("aria-selected", "false");
+
+      await user.click(getTab("Create Event"));
+
+      expect(getTab("Create Event")).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("typing only changes the create tab, not the events, squads or accordion", async () => {
+      const user = userEvent.setup();
+      const events = cleanEvents();
+      const { setEvents, setSquads, setAcdnErr } = renderEvents({
+        events,
+        squads: cloneDeep(mockSquads),
+      });
+
+      await enter(user, createText(/event name/i), "Trios");
+      await enter(user, createNumber(/team size/i), "3");
+      await enter(user, createNumber(/event games/i), "5");
+      await enter(user, createText(/added \$/i), "500");
+
+      expect(createText(/event name/i)).toHaveValue("Trios");
+      expect(createNumber(/team size/i)).toHaveValue(3);
+      expect(createNumber(/event games/i)).toHaveValue(5);
+      expect(getTab("Create Event")).toBeInTheDocument(); // title is fixed
+      expect(nameInputs().map((input) => input.value)).toEqual(
+        events.map((event) => event.event_name),
+      );
+      expect(setEvents).not.toHaveBeenCalled();
+      expect(setSquads).not.toHaveBeenCalled();
+      expect(setAcdnErr).not.toHaveBeenCalled();
+    });
+
+    it("updates L+P+O+X as the parts of the entry fee are entered", async () => {
+      const user = userEvent.setup();
+      renderEvents();
+
+      await enter(user, createText(/lineage/i), "45");
+      await enter(user, createText(/prize fund/i), "95");
+      await enter(user, createText(/other/i), "4");
+      await enter(user, createText(/expenses/i), "6");
+
+      expect(createText(/L\+P\+O\+X/i)).toHaveValue(
+        formatValueSymbSep2Dec("150", localConfig),
+      );
+      expect(createText(/L\+P\+O\+X/i)).toBeDisabled();
+    });
+
+    it("an empty name resets to 'Event <next number>'", async () => {
+      const user = userEvent.setup();
+      const events = cleanEvents();
+      const nextSort = events[events.length - 1].sort_order + 1;
+      renderEvents({ events });
+
+      await user.clear(createText(/event name/i));
+      expect(createText(/event name/i)).toHaveValue("");
+      await user.tab();
+
+      expect(createText(/event name/i)).toHaveValue(`Event ${nextSort}`);
+    });
+  });
+
+  describeIfMultiple("add event", () => {
     it("passes the events plus one new event with correct defaults to setEvents", async () => {
       const user = userEvent.setup();
       const startingEvents = cleanEvents();
@@ -177,7 +327,7 @@ describe("OneToNEvents - interactions", () => {
         events: startingEvents,
       });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      await user.click(addButton());
 
       expect(markPendingChanges).toHaveBeenCalledWith(true);
       expect(setEvents).toHaveBeenCalledTimes(1);
@@ -201,17 +351,20 @@ describe("OneToNEvents - interactions", () => {
       expect(setAcdnErr).not.toHaveBeenCalled();
     });
 
-    it("appends a new tab and keeps the first tab active", async () => {
+    it("appends a new tab and keeps the Create Event tab active", async () => {
       const user = userEvent.setup();
       render(<StatefulEvents initialEvents={cleanEvents()} />);
+      // Create Event + 2 events
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
 
-      expect(screen.getAllByRole("tab")).toHaveLength(2);
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      await user.click(getTab("Create Event"));
+      await user.click(addButton());
 
       const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(3);
+      expect(tabs).toHaveLength(4);
+      expect(tabs[0]).toHaveTextContent("Create Event");
       expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(tabs[2]).toHaveAttribute("aria-selected", "false");
+      expect(tabs[3]).toHaveAttribute("aria-selected", "false");
     });
 
     it("numbers each new event one higher than the last", async () => {
@@ -220,9 +373,8 @@ describe("OneToNEvents - interactions", () => {
       const lastSort = startingEvents[startingEvents.length - 1].sort_order;
       render(<StatefulEvents initialEvents={startingEvents} />);
 
-      const addBtn = () => screen.getByRole("button", { name: /add/i });
-      await user.click(addBtn());
-      await user.click(addBtn());
+      await user.click(addButton());
+      await user.click(addButton());
 
       expect(
         screen.getByRole("tab", { name: `Event ${lastSort + 1}` }),
@@ -231,25 +383,177 @@ describe("OneToNEvents - interactions", () => {
         screen.getByRole("tab", { name: `Event ${lastSort + 2}` }),
       ).toBeInTheDocument();
     });
-  });
 
-  describe("delete event", () => {
-    it("does not show a Delete button for the first event", () => {
+    it("adds an event with the values the user entered, then resets the tab", async () => {
+      const user = userEvent.setup();
       const events = cleanEvents();
-      renderEvents({ events });
+      const nextSort = events[events.length - 1].sort_order + 1;
+      const { setEvents, markPendingChanges } = renderEvents({ events });
 
-      expect(screen.queryByTestId(`eventDel${events[0].id}`)).not.toBeInTheDocument();
-      expect(deleteBtn(events[1].id)).toBeInTheDocument();
+      await enter(user, createText(/event name/i), "Trios");
+      expect(markPendingChanges).toHaveBeenCalledWith(true);
+      await enter(user, createNumber(/team size/i), "3");
+      await enter(user, createNumber(/event games/i), "5");
+      await enter(user, createText(/entry fee/i), "150");
+      await enter(user, createText(/lineage/i), "50");
+      await enter(user, createText(/prize fund/i), "100");
+      await user.click(addButton());
+
+      const updated = lastArg<eventType[]>(setEvents);
+      expect(updated).toHaveLength(events.length + 1);
+      const newEvent = updated[updated.length - 1];
+      expect(newEvent).toMatchObject({
+        tmnt_id: events[0].tmnt_id,
+        event_name: "Trios",
+        tab_title: "Trios",
+        team_size: 3,
+        games: 5,
+        entry_fee: formatValue2Dec("150", localConfig),
+        lineage: formatValue2Dec("50", localConfig),
+        prize_fund: formatValue2Dec("100", localConfig),
+        lpox_err: "",
+        errClassName: "",
+      });
+      expect(newEvent.lpox).toBe(calcLpox(newEvent));
+
+      expect(createText(/event name/i)).toHaveValue(`Event ${nextSort + 1}`);
+      expect(createNumber(/team size/i)).toHaveValue(initEvent.team_size);
+      expect(createNumber(/event games/i)).toHaveValue(initEvent.games);
+      expect(createText(/entry fee/i)).toHaveValue(initEvent.entry_fee);
     });
 
-    it("gives each Delete button its own id", () => {
+    /** the input, an invalid value, and the error expected after clicking Add */
+    const invalidValues: [
+      string,
+      () => HTMLInputElement,
+      string,
+      string,
+      string,
+    ][] = [
+      [
+        "a name with only spaces",
+        () => createText(/event name/i),
+        "   ",
+        "dangerCreateEventName",
+        "Event Name is required",
+      ],
+      [
+        "a name that is already used",
+        () => createText(/event name/i),
+        mockEvents[0].event_name,
+        "dangerCreateEventName",
+        `"${mockEvents[0].event_name}" has already been used.`,
+      ],
+      [
+        "a Team Size that is too low",
+        () => createNumber(/team size/i),
+        String(minTeamSize - 1),
+        "dangerCreateTeamSize",
+        "Team Size cannot be less than " + minTeamSize,
+      ],
+      [
+        "a Team Size that is too high",
+        () => createNumber(/team size/i),
+        String(maxTeamSize + 1),
+        "dangerCreateTeamSize",
+        "Team Size cannot be more than " + maxTeamSize,
+      ],
+      [
+        "Event Games that is too low",
+        () => createNumber(/event games/i),
+        String(minGames - 1),
+        "dangerCreateEventGames",
+        "Event Games cannot be less than " + minGames,
+      ],
+      [
+        "Event Games that is too high",
+        () => createNumber(/event games/i),
+        String(maxGames + 1),
+        "dangerCreateEventGames",
+        "Event Games cannot be more than " + maxGames,
+      ],
+      [
+        "an Entry Fee that does not match L+P+O+X",
+        () => createText(/entry fee/i),
+        "150",
+        "dangerCreateEventLpox",
+        "Entry Fee ≠ LPOX",
+      ],
+    ];
+
+    it.each(invalidValues)(
+      "%s shows an error in the create tab and does not add the event",
+      async (_label, getInput, value, dangerId, errMsg) => {
+        const user = userEvent.setup();
+        const { setEvents, setAcdnErr } = renderEvents();
+
+        fireEvent.change(getInput(), { target: { value } });
+        await user.click(addButton());
+
+        expect(screen.getByTestId(dangerId)).toHaveTextContent(errMsg);
+        expect(setEvents).not.toHaveBeenCalled();
+        expect(setAcdnErr).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fixing the value clears the error, and the event can be added", async () => {
+      const user = userEvent.setup();
+      const { setEvents } = renderEvents();
+
+      fireEvent.change(createText(/event name/i), {
+        target: { value: mockEvents[0].event_name },
+      });
+      await user.click(addButton());
+      expect(createText(/event name/i)).toHaveClass("is-invalid");
+
+      fireEvent.change(createText(/event name/i), {
+        target: { value: "Trios" },
+      });
+      expect(createText(/event name/i)).not.toHaveClass("is-invalid");
+      expect(screen.getByTestId("dangerCreateEventName")).toBeEmptyDOMElement();
+
+      await user.click(addButton());
+      expect(setEvents).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Delete buttons", () => {
+    it("gives every event its own Delete button", () => {
       const events = cleanEventsPlusThird();
       renderEvents({ events });
 
       const ids = screen
-        .getAllByRole("button", { name: /delete event/i })
+        .getAllByRole("button", { name: "Delete Event" })
         .map((btn) => btn.id);
-      expect(ids).toEqual([`eventDel${events[1].id}`, `eventDel${thirdEventId}`]);
+      expect(ids).toEqual(events.map((event) => `eventDel${event.id}`));
+    });
+
+    it("disables Delete when there is only one event", () => {
+      const events = cleanEvents().slice(0, 1);
+      renderEvents({ events });
+
+      expect(deleteBtn(events[0].id)).toBeDisabled();
+    });
+  });
+
+  describeIfMultiple("delete event", () => {
+    it("can delete the first event, then focuses the next one and disables its Delete button", async () => {
+      const user = userEvent.setup();
+      const events = cleanEvents();
+      render(<StatefulEvents initialEvents={events} />);
+
+      await user.click(deleteBtn(events[0].id));
+      await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+      expect(
+        screen.queryByRole("tab", { name: events[0].tab_title }),
+      ).not.toBeInTheDocument();
+      expect(getTab(events[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      // only 1 event left, so it can't be deleted
+      expect(deleteBtn(events[1].id)).toBeDisabled();
     });
 
     it("asks to confirm, then removes the event and clears the accordion error", async () => {
@@ -292,17 +596,21 @@ describe("OneToNEvents - interactions", () => {
       );
     });
 
-    it("after a delete, makes the first tab active", async () => {
+    it("after a delete, makes the first event's tab active", async () => {
       const user = userEvent.setup();
-      render(<StatefulEvents initialEvents={cleanEventsPlusThird()} />);
+      const events = cleanEventsPlusThird();
+      render(<StatefulEvents initialEvents={events} />);
 
-      await user.click(screen.getByRole("tab", { name: "Trios" }));
+      await user.click(getTab("Trios"));
       await user.click(deleteBtn(thirdEventId));
       await user.click(screen.getByRole("button", { name: "Confirm" }));
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+      // Create Event + 2 events
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
+      expect(getTab(events[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
 
     it("does not delete when the user cancels", async () => {
@@ -320,19 +628,23 @@ describe("OneToNEvents - interactions", () => {
       expect(screen.queryByTestId("confirm-modal")).not.toBeInTheDocument();
     });
 
-    it("shows an error and does not delete when the event has a squad", async () => {
+    it.each([
+      ["first", 0],
+      ["second", 1],
+    ])("shows an error and does not delete when the %s event has a squad", async (_label, index) => {
       const user = userEvent.setup();
       const events = cleanEvents();
-      const squads = [{ ...cloneDeep(mockSquads[0]), event_id: events[1].id }];
+      const target = events[index];
+      const squads = [{ ...cloneDeep(mockSquads[0]), event_id: target.id }];
       const { setEvents, markPendingChanges } = renderEvents({ events, squads });
 
-      await user.click(deleteBtn(events[1].id));
+      await user.click(deleteBtn(target.id));
 
       const modal = screen.getByTestId("error-modal");
       expect(within(modal).getByText("Cannot Delete")).toBeInTheDocument();
       expect(
         within(modal).getByText(
-          `Cannot delete Event: ${events[1].event_name}. It has a Squad.`,
+          `Cannot delete Event: ${target.event_name}. It has a Squad.`,
         ),
       ).toBeInTheDocument();
       expect(screen.queryByTestId("confirm-modal")).not.toBeInTheDocument();
@@ -651,15 +963,10 @@ describe("OneToNEvents - interactions", () => {
       };
       render(<StatefulEvents initialEvents={events} />);
 
-      const enter = async (input: HTMLInputElement, value: string) => {
-        await user.clear(input);
-        await user.type(input, value);
-        await user.tab(); // blur recalculates L+P+O+X
-      };
-      await enter(lineageInputs()[0], "45");
-      await enter(prizeInputs()[0], "95");
-      await enter(otherInputs()[0], "4");
-      await enter(expensesInputs()[0], "6");
+      await enter(user, lineageInputs()[0], "45");
+      await enter(user, prizeInputs()[0], "95");
+      await enter(user, otherInputs()[0], "4");
+      await enter(user, expensesInputs()[0], "6");
 
       expect(lpoxInputs()[0]).toHaveValue(
         formatValueSymbSep2Dec("150", localConfig),
@@ -668,21 +975,30 @@ describe("OneToNEvents - interactions", () => {
   });
 
   describe("isDisabled = true", () => {
-    it("disables Add and Delete, and clicking them does nothing", async () => {
-      const user = userEvent.setup();
+    it("hides the Create Event tab and keeps the first event active", () => {
       const events = cleanEvents();
+      renderEvents({ events, isDisabled: true });
+
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(screen.queryByTestId("eventAdd")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Create Event" }),
+      ).not.toBeInTheDocument();
+      expect(getTab(events[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+
+    it("disables Delete, and clicking it opens no modal", async () => {
+      const user = userEvent.setup();
       const { setEvents, setAcdnErr, markPendingChanges } = renderEvents({
-        events,
+        events: cleanEventsPlusThird(),
         isDisabled: true,
       });
 
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      const delBtn = deleteBtn(events[1].id);
-      expect(addBtn).toBeDisabled();
-      expect(delBtn).toBeDisabled();
-
-      await user.click(addBtn);
-      await user.click(delBtn);
+      expect(deleteBtn(thirdEventId)).toBeDisabled();
+      await user.click(deleteBtn(thirdEventId));
 
       expect(setEvents).not.toHaveBeenCalled();
       expect(setAcdnErr).not.toHaveBeenCalled();
@@ -720,25 +1036,37 @@ describe("OneToNEvents - interactions", () => {
     );
 
     it("always disables the L+P+O+X field", () => {
-      renderEvents();
+      renderEvents(); // isDisabled is false
       lpoxInputs().forEach((input) => expect(input).toBeDisabled());
     });
   });
 
   describe("without the optional markPendingChanges prop", () => {
-    it("adds an event without crashing", async () => {
-      const user = userEvent.setup();
-      const { setEvents } = renderEvents({ markPendingChanges: undefined });
+    it("types in the Create Event tab without crashing", () => {
+      renderEvents({ markPendingChanges: undefined });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      fireEvent.change(createText(/event name/i), {
+        target: { value: "Trios" },
+      });
 
-      expect(setEvents).toHaveBeenCalled();
+      expect(createText(/event name/i)).toHaveValue("Trios");
     });
 
     it("updates event_name without crashing", () => {
       const { setEvents } = renderEvents({ markPendingChanges: undefined });
 
       fireEvent.change(nameInputs()[0], { target: { value: "Updated" } });
+
+      expect(setEvents).toHaveBeenCalled();
+    });
+  });
+
+  describeIfMultiple("without markPendingChanges, multiple events", () => {
+    it("adds an event without crashing", async () => {
+      const user = userEvent.setup();
+      const { setEvents } = renderEvents({ markPendingChanges: undefined });
+
+      await user.click(addButton());
 
       expect(setEvents).toHaveBeenCalled();
     });
@@ -757,4 +1085,3 @@ describe("OneToNEvents - interactions", () => {
     });
   });
 });
-

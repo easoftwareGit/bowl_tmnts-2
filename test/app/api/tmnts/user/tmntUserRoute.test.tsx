@@ -43,9 +43,13 @@ const dublinBowl = {
   url: "https://www.earlanthonysdublinbowl.com",
 };
 
+// events for a tmnt with one event and one squad, which is at the given stage
+const withStage = (stage: string) => [{ squads: [{ stage: { stage } }] }];
+
 // rows shaped like the route's select: tmnt columns (including max_score_300,
-// which getUserTmnts uses) plus bowl { name, city, state, url },
-// already sorted newest to oldest, the way the database would return them
+// which getUserTmnts uses) plus bowl { name, city, state, url } and
+// events { squads { stage } }, already sorted newest to oldest, the way the
+// database would return them
 const mockUserTmnts = [
   {
     id: "tmt_ce35f0c119aa49fd9b89aa86cb980a6a",
@@ -56,6 +60,7 @@ const mockUserTmnts = [
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
+    events: withStage("DEFINE"),
   },
   {
     id: "tmt_718fe20f53dd4e539692c6c64f991bbe",
@@ -66,6 +71,7 @@ const mockUserTmnts = [
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
+    events: withStage("FINISHED"),
   },
   {
     id: "tmt_fd99387c33d9c78aba290286576ddce5",
@@ -76,10 +82,11 @@ const mockUserTmnts = [
     bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
     user_id: userId,
     bowl: dublinBowl,
+    events: [], // not fully defined: no events, so no squads or stage
   },
 ];
-// the select adds a nested bowl and drops createdAt/updatedAt, so the rows
-// don't match the full Tmnt type that findMany's mock expects
+// the select adds nested bowl and events, and drops createdAt/updatedAt, so
+// the rows don't match the full Tmnt type that findMany's mock expects
 const asTmnts = (rows: unknown) => rows as Tmnt[];
 
 // what the route should send to prisma.tmnt.findMany()
@@ -99,6 +106,18 @@ const expectedFindMany = (id: string) => ({
         city: true,
         state: true,
         url: true,
+      },
+    },
+    events: {
+      select: {
+        squads: {
+          select: {
+            stage: {
+              select: { stage: true },
+            },
+          },
+          orderBy: { sort_order: "asc" },
+        },
       },
     },
   },
@@ -145,7 +164,7 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
       expect(body.tmnts[0].bowl).toEqual(dublinBowl);
     });
 
-    it("should query by user_id, select tmnt and bowl columns, newest first", async () => {
+    it("should query by user_id, select tmnt, bowl and stage columns, newest first", async () => {
       prismaMock.tmnt.findMany.mockResolvedValue(asTmnts(mockUserTmnts));
 
       await GET(getRequest(userId), ctx(userId));
@@ -166,6 +185,25 @@ describe("Tmnts - API: /api/tmnts/user/:userId", () => {
       expect(body.tmnts.map((t: { id: string }) => t.id)).toEqual(
         mockUserTmnts.map((t) => t.id)
       );
+    });
+
+    it.each([
+      { desc: "no events", events: [] },
+      { desc: "an event with no squads", events: [{ squads: [] }] },
+      { desc: "a squad with no stage", events: [{ squads: [{ stage: null }] }] },
+    ])("should still return a tmnt that has $desc", async ({ events }) => {
+      // the route returns the data as is. getUserTmnts sets the default stage
+      prismaMock.tmnt.findMany.mockResolvedValue(
+        asTmnts([{ ...mockUserTmnts[0], events }])
+      );
+
+      const response = await GET(getRequest(userId), ctx(userId));
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.tmnts).toHaveLength(1);
+      expect(body.tmnts[0].id).toBe(mockUserTmnts[0].id);
+      expect(body.tmnts[0].events).toEqual(events);
     });
 
     it("should return 200 and an empty array when the user has no tmnts", async () => {

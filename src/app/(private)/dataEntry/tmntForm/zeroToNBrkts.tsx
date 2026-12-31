@@ -239,7 +239,10 @@ const ZeroToNBrackets: React.FC<ChildProps> = ({
 
   const validNewBrkt = () => {
 
-    const vBrkt = validateBrkt(createBrkt, brkts, maxStartGame); 
+    // the selected division might have been deleted, if so clear it
+    const divExists = divs.some((div) => div.id === createBrkt.div_id);
+    const brktToCheck = divExists ? createBrkt : { ...createBrkt, div_id: "" };
+    const vBrkt = validateBrkt(brktToCheck, brkts, maxStartGame);
     setCreateBrkt({
       ...vBrkt,
     })
@@ -615,7 +618,8 @@ const ZeroToNBrackets: React.FC<ChildProps> = ({
           >
             <div
               data-testid="createBrktContainer"
-              className={clsx("container", "rounded-3", styles.createBackground)}
+              className={clsx("px-3", "rounded-3", "pb-3", styles.createBackground)}
+              style={{ marginLeft: "-1rem", marginRight: "-1rem" }}
             >
               <div className="row g-3 mb-1">
                 <div className="col-sm-2">

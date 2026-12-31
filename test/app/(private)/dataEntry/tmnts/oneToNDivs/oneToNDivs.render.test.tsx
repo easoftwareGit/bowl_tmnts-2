@@ -70,70 +70,153 @@ const threeDivs = (): divType[] => {
   ];
 };
 
+/** the "Create Division" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createDivContainer");
+
+/** leaves out the "Create Division" tab, so index 0 is the first division */
+const divTabsOnly = <T extends HTMLElement>(elements: HTMLElement[]) =>
+  elements.filter((el) => !createContainer()?.contains(el)) as T[];
+
+// inputs and labels in the existing division tabs
 const nameInputs = () =>
-  screen.getAllByRole("textbox", { name: /div name/i }) as HTMLInputElement[];
+  divTabsOnly<HTMLInputElement>(
+    screen.getAllByRole("textbox", { name: /div name/i }),
+  );
 const hdcpPerInputs = () =>
-  screen.getAllByRole("textbox", { name: /hdcp %/i }) as HTMLInputElement[];
+  divTabsOnly<HTMLInputElement>(
+    screen.getAllByRole("textbox", { name: /hdcp %/i }),
+  );
 const hdcpFromInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /hdcp from/i }) as HTMLInputElement[];
+  divTabsOnly<HTMLInputElement>(
+    screen.getAllByRole("spinbutton", { name: /hdcp from/i }),
+  );
 const hdcpLabels = () =>
-  screen.getAllByText(/hdcp %/i, { selector: "label" }) as HTMLLabelElement[];
+  divTabsOnly<HTMLLabelElement>(
+    screen.getAllByText(/hdcp %/i, { selector: "label" }),
+  );
+
+// inputs and label in the "Create Division" tab
+const inCreate = () => within(screen.getByTestId("createDivContainer"));
+const createName = () => inCreate().getByRole("textbox", { name: /div name/i });
+const createHdcpPer = () =>
+  inCreate().getByRole("textbox", { name: /hdcp %/i }) as HTMLInputElement;
+const createHdcpFrom = () =>
+  inCreate().getByRole("spinbutton", { name: /hdcp from/i });
+const createHdcpLabel = () =>
+  inCreate().getByText(/hdcp %/i, { selector: "label" });
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
 
 // ---------------------------------------------------------------------------
 
 describe("OneToNDivs - render", () => {
   describe("tabs", () => {
-    it("renders one tab per division, titled with tab_title, with the first tab active", () => {
+    it("renders the Create Division tab, then one tab per division titled with tab_title", () => {
       renderDivs();
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(mockDivs.length);
-      tabs.forEach((tab, i) =>
-        expect(tab).toHaveTextContent(mockDivs[i].tab_title),
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual([
+        "Create Division",
+        ...mockDivs.map((div) => div.tab_title),
+      ]);
+    });
+
+    it("makes the first division's tab active, not the Create Division tab", () => {
+      renderDivs();
+
+      expect(getTab(mockDivs[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+      expect(getTab("Create Division")).toHaveAttribute(
+        "aria-selected",
+        "false",
+      );
+      expect(getTab(mockDivs[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "false",
+      );
     });
 
-    it("selecting the 2nd tab makes it active", async () => {
-      const user = userEvent.setup();
-      renderDivs();
+    it.each(["Create Division", mockDivs[1].tab_title])(
+      "selecting the %s tab makes it active",
+      async (title) => {
+        const user = userEvent.setup();
+        renderDivs();
 
-      const tabs = screen.getAllByRole("tab");
-      await user.click(tabs[1]);
+        await user.click(getTab(title));
 
-      expect(tabs[0]).toHaveAttribute("aria-selected", "false");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "true");
-    });
+        expect(getTab(title)).toHaveAttribute("aria-selected", "true");
+        expect(getTab(mockDivs[0].tab_title)).toHaveAttribute(
+          "aria-selected",
+          "false",
+        );
+      },
+    );
 
     it("adds the division's errClassName to its tab", () => {
       renderDivs({ divs: divsWithErrors() });
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs[1]).toHaveClass("test-err-class");
-      expect(tabs[0]).not.toHaveClass("test-err-class");
+      expect(getTab(mockDivs[1].tab_title)).toHaveClass("test-err-class");
+      expect(getTab(mockDivs[0].tab_title)).not.toHaveClass("test-err-class");
+      expect(getTab("Create Division")).not.toHaveClass("test-err-class");
+    });
+  });
+
+  describe("Create Division tab", () => {
+    it("renders the next division number as the div name", () => {
+      renderDivs();
+
+      const nextSort = mockDivs[mockDivs.length - 1].sort_order + 1;
+      expect(createName()).toHaveValue(`Division ${nextSort}`);
+      expect(createName()).toBeEnabled();
+      expect(createName()).toHaveAttribute("maxLength", String(maxEventLength));
+    });
+
+    it("renders the hdcp values from initDiv", () => {
+      // the 3rd division also uses the hdcp values from initDiv
+      renderDivs({ divs: threeDivs() });
+
+      expect(createHdcpPer()).toHaveValue(hdcpPerInputs()[2].value);
+      expect(createHdcpPer()).toBeEnabled();
+      expect(createHdcpFrom()).toHaveValue(initDiv.hdcp_from);
+    });
+
+    it("renders an enabled, green Add Division button and no Delete button", () => {
+      renderDivs();
+
+      const addBtn = inCreate().getByRole("button", { name: "Add Division" });
+      expect(addBtn).toBeEnabled();
+      expect(addBtn).toHaveClass("btn-success");
+      expect(
+        inCreate().queryByRole("button", { name: /delete/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders no errors, even when an existing division has errors", () => {
+      renderDivs({ divs: divsWithErrors() });
+
+      for (const testId of [
+        "dangerCreateDivName",
+        "dangerCreateDivHdcp",
+        "dangerCreateDivHdcpFrom",
+      ]) {
+        expect(screen.getByTestId(testId)).toBeEmptyDOMElement();
+      }
+      for (const input of [createName(), createHdcpPer(), createHdcpFrom()]) {
+        expect(input).not.toHaveClass("is-invalid");
+      }
     });
   });
 
   describe("first division", () => {
-    it("renders the # Divisions label and a disabled count of the divisions", () => {
+    it("renders an enabled, red Delete button", () => {
       renderDivs();
 
-      expect(screen.getByText("# Divisions")).toBeInTheDocument();
-      const numDivs = screen.getByRole("textbox", { name: /# divisions/i });
-      expect(numDivs).toHaveValue(String(mockDivs.length));
-      expect(numDivs).toBeDisabled();
-    });
-
-    it("renders an enabled, green Add button and no Delete button", () => {
-      renderDivs();
-
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      expect(addBtn).toBeEnabled();
-      expect(addBtn).toHaveClass("btn-success");
-      expect(
-        screen.queryByTestId(`divDel${mockDivs[0].id}`),
-      ).not.toBeInTheDocument();
+      const delBtn = screen.getByTestId(`divDel${mockDivs[0].id}`);
+      expect(delBtn).toHaveTextContent("Delete Division");
+      expect(delBtn).toBeEnabled();
+      expect(delBtn).toHaveClass("btn-danger");
     });
 
     it("renders the div name", () => {
@@ -165,15 +248,13 @@ describe("OneToNDivs - render", () => {
   });
 
   describe("second division", () => {
-    it("renders an enabled, red Delete button and no Add button of its own", () => {
+    it("renders an enabled, red Delete button", () => {
       renderDivs();
 
       const delBtn = screen.getByTestId(`divDel${mockDivs[1].id}`);
-      expect(delBtn).toHaveTextContent("Delete Div");
+      expect(delBtn).toHaveTextContent("Delete Division");
       expect(delBtn).toBeEnabled();
       expect(delBtn).toHaveClass("btn-danger");
-      // only the 1st division has an Add button
-      expect(screen.getAllByRole("button", { name: /add/i })).toHaveLength(1);
     });
 
     it("renders the div name, hdcp % and hdcp from values", () => {
@@ -190,22 +271,24 @@ describe("OneToNDivs - render", () => {
     });
   });
 
-  describe("labels and inputs on every division", () => {
-    it("renders a Div Name, Hdcp % and Hdcp From label for each division", () => {
+  describe("labels and inputs", () => {
+    it("renders a Div Name, Hdcp % and Hdcp From label for the create tab and each division", () => {
       renderDivs();
 
-      expect(screen.getAllByText("Div Name")).toHaveLength(mockDivs.length);
-      expect(hdcpLabels()).toHaveLength(mockDivs.length);
-      expect(screen.getAllByText("Hdcp From")).toHaveLength(mockDivs.length);
+      const numTabs = mockDivs.length + 1; // + 1 for the Create Division tab
+      expect(screen.getAllByText("Div Name")).toHaveLength(numTabs);
+      expect([createHdcpLabel(), ...hdcpLabels()]).toHaveLength(numTabs);
+      expect(screen.getAllByText("Hdcp From")).toHaveLength(numTabs);
     });
 
     it("renders the Hdcp % label text, then a space, then the ? help icon", () => {
       renderDivs();
 
-      const label = hdcpLabels()[0];
-      expect(label.textContent ?? "").toMatch(/^Hdcp %\s+\?/);
-      const helpSpan = within(label).getByText("?", { selector: "span" });
-      expect(helpSpan).toHaveClass("popup-help");
+      for (const label of [createHdcpLabel(), ...hdcpLabels()]) {
+        expect(label.textContent ?? "").toMatch(/^Hdcp %\s+\?/);
+        const helpSpan = within(label).getByText("?", { selector: "span" });
+        expect(helpSpan).toHaveClass("popup-help");
+      }
     });
 
     it("limits the div name length to maxEventLength", () => {
@@ -264,42 +347,55 @@ describe("OneToNDivs - render", () => {
     });
   });
 
-  describe("three divisions", () => {
-    it("renders 3 tabs, a count of 3, one Add button and 2 Delete buttons", () => {
+  describe("number of divisions", () => {
+    it("one division: renders 2 tabs, one Add button and no Delete button", () => {
+      renderDivs({ divs: cloneDeep(mockDivs).slice(0, 1) });
+
+      expect(screen.getAllByRole("tab")).toHaveLength(2);
+      expect(
+        screen.getAllByRole("button", { name: /add division/i }),
+      ).toHaveLength(1);
+      expect(
+        screen.queryByRole("button", { name: /delete division/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("three divisions: renders 4 tabs, one Add button and 3 Delete buttons", () => {
       const divs = threeDivs();
       renderDivs({ divs });
 
-      expect(screen.getAllByRole("tab")).toHaveLength(3);
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
       expect(
-        screen.getByRole("textbox", { name: /# divisions/i }),
-      ).toHaveValue("3");
-      expect(screen.getAllByRole("button", { name: /add/i })).toHaveLength(1);
+        screen.getAllByRole("button", { name: /add division/i }),
+      ).toHaveLength(1);
       expect(
-        screen.getAllByRole("button", { name: /delete div/i }),
-      ).toHaveLength(2);
-      expect(screen.getByTestId(`divDel${divs[1].id}`)).toBeInTheDocument();
-      expect(screen.getByTestId(`divDel${divs[2].id}`)).toBeInTheDocument();
+        screen.getAllByRole("button", { name: /delete division/i }),
+      ).toHaveLength(3);
+      for (const div of divs) {
+        expect(screen.getByTestId(`divDel${div.id}`)).toBeInTheDocument();
+      }
     });
   });
 
   describe("isDisabled = true", () => {
-    it("disables every input and button, and uses dark button styles", () => {
+    it("does not render the Create Division tab", () => {
+      renderDivs({ isDisabled: true });
+
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual(mockDivs.map((div) => div.tab_title));
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(screen.queryByTestId("divAdd")).not.toBeInTheDocument();
+    });
+
+    it("disables every input and Delete button, and uses dark button styles", () => {
       const divs = cloneDeep(mockDivs);
       renderDivs({ divs, isDisabled: true });
 
-      expect(
-        screen.getByRole("textbox", { name: /# divisions/i }),
-      ).toBeDisabled();
-
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      expect(addBtn).toBeDisabled();
-      expect(addBtn).toHaveClass("btn-dark");
-      expect(addBtn).not.toHaveClass("btn-success");
-
-      const delBtn = screen.getByTestId(`divDel${divs[1].id}`);
-      expect(delBtn).toBeDisabled();
-      expect(delBtn).toHaveClass("btn-dark");
-      expect(delBtn).not.toHaveClass("btn-danger");
+      for (const div of divs) {
+        const delBtn = screen.getByTestId(`divDel${div.id}`);
+        expect(delBtn).toBeDisabled();
+        expect(delBtn).toHaveClass("btn-danger");        
+      }
 
       [...nameInputs(), ...hdcpPerInputs(), ...hdcpFromInputs()].forEach(
         (input) => expect(input).toBeDisabled(),
@@ -326,7 +422,10 @@ describe("OneToNDivs - render", () => {
       jest.useRealTimers();
     });
 
-    it("only shows the tooltip while the help icon is hovered", async () => {
+    it.each([
+      ["Create Division", createHdcpLabel],
+      ["first division", () => hdcpLabels()[0]],
+    ])("%s tab: only shows the tooltip while the help icon is hovered", async (_tab, getLabel) => {
       const hdcpLineRegex = /Enter Hdcp %/i;
       const zeroLineRegex = /Enter 0 for scratch/;
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
@@ -336,7 +435,7 @@ describe("OneToNDivs - render", () => {
       expect(screen.queryByText(hdcpLineRegex)).not.toBeInTheDocument();
       expect(screen.queryByText(zeroLineRegex)).not.toBeInTheDocument();
 
-      const helpSpan = within(hdcpLabels()[0]).getByText("?", {
+      const helpSpan = within(getLabel()).getByText("?", {
         selector: "span",
       });
 

@@ -82,10 +82,18 @@ const threeEvents = (lpoxValid: validTypeStrings = ""): eventType[] => {
 
 const money = (value: string) => formatValueSymbSep2Dec(value, localConfig);
 
+/** the "Create Event" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createEventContainer");
+
+/** leaves out the "Create Event" tab, so index 0 is the first event */
+const eventTabsOnly = <T extends HTMLElement>(elements: HTMLElement[]) =>
+  elements.filter((el) => !createContainer()?.contains(el)) as T[];
+
+// inputs in the existing event tabs
 const textboxes = (name: RegExp) =>
-  screen.getAllByRole("textbox", { name }) as HTMLInputElement[];
+  eventTabsOnly<HTMLInputElement>(screen.getAllByRole("textbox", { name }));
 const spinbuttons = (name: RegExp) =>
-  screen.getAllByRole("spinbutton", { name }) as HTMLInputElement[];
+  eventTabsOnly<HTMLInputElement>(screen.getAllByRole("spinbutton", { name }));
 
 const nameInputs = () => textboxes(/event name/i);
 const teamSizeInputs = () => spinbuttons(/team size/i);
@@ -137,88 +145,161 @@ const helpLabels = [
   ],
 ] as const;
 
-const labelFor = (text: string) =>
+/** every label starting with text, including the one in the create tab */
+const allLabelsFor = (text: string) =>
   screen.getAllByText((_c, el) =>
     el?.tagName === "LABEL" && (el.textContent ?? "").startsWith(text),
   ) as HTMLLabelElement[];
+
+// the "Create Event" tab
+const inCreate = () => within(screen.getByTestId("createEventContainer"));
+const createInput = (label: string) =>
+  inCreate().getByLabelText(label, { exact: false }) as HTMLInputElement;
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
 
 // ---------------------------------------------------------------------------
 
 describe("OneToNEvents - render", () => {
   describe("tabs", () => {
-    it("renders one tab per event, titled with tab_title, with the first tab active", () => {
+    it("renders the Create Event tab, then one tab per event titled with tab_title", () => {
       renderEvents();
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(mockEvents.length);
-      tabs.forEach((tab, i) =>
-        expect(tab).toHaveTextContent(mockEvents[i].tab_title),
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual([
+        "Create Event",
+        ...mockEvents.map((event) => event.tab_title),
+      ]);
+    });
+
+    it("makes the first event's tab active, not the Create Event tab", () => {
+      renderEvents();
+
+      expect(getTab(mockEvents[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+      expect(getTab("Create Event")).toHaveAttribute("aria-selected", "false");
+      expect(getTab(mockEvents[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "false",
+      );
     });
 
-    it("selecting the 2nd tab makes it active", async () => {
-      const user = userEvent.setup();
-      renderEvents();
+    it.each(["Create Event", mockEvents[1].tab_title])(
+      "selecting the %s tab makes it active",
+      async (title) => {
+        const user = userEvent.setup();
+        renderEvents();
 
-      const tabs = screen.getAllByRole("tab");
-      await user.click(tabs[1]);
+        await user.click(getTab(title));
 
-      expect(tabs[0]).toHaveAttribute("aria-selected", "false");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "true");
-    });
+        expect(getTab(title)).toHaveAttribute("aria-selected", "true");
+        expect(getTab(mockEvents[0].tab_title)).toHaveAttribute(
+          "aria-selected",
+          "false",
+        );
+      },
+    );
 
     it("adds the event's errClassName to its tab", () => {
       renderEvents({ events: eventsWithErrors() });
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs[1]).toHaveClass("test-err-class");
-      expect(tabs[0]).not.toHaveClass("test-err-class");
+      expect(getTab(mockEvents[1].tab_title)).toHaveClass("test-err-class");
+      expect(getTab(mockEvents[0].tab_title)).not.toHaveClass("test-err-class");
+      expect(getTab("Create Event")).not.toHaveClass("test-err-class");
+    });
+  });
+
+  describe("Create Event tab", () => {
+    it("renders the next event number as the event name", () => {
+      renderEvents();
+
+      const nextSort = mockEvents[mockEvents.length - 1].sort_order + 1;
+      expect(createInput("Event Name")).toHaveValue(`Event ${nextSort}`);
+      expect(createInput("Event Name")).toHaveAttribute(
+        "maxLength",
+        String(maxEventLength),
+      );
+    });
+
+    it("renders the team size and games from initEvent", () => {
+      renderEvents();
+
+      expect(createInput("Team Size")).toHaveValue(initEvent.team_size);
+      expect(createInput("Event Games")).toHaveValue(initEvent.games);
+    });
+
+    it.each(moneyFields)("renders %s from initEvent", (label, getInputs) => {
+      // the 3rd event also uses the money values from initEvent
+      renderEvents({ events: threeEvents() });
+
+      expect(createInput(label)).toHaveValue(getInputs()[2].value);
+    });
+
+    it.each(editableFields)(
+      "renders %s enabled and without an error, even when an existing event has errors",
+      (label, _getInputs, testId) => {
+        renderEvents({ events: eventsWithErrors() });
+
+        expect(createInput(label)).toBeEnabled();
+        expect(createInput(label)).not.toHaveClass("is-invalid");
+        // "dangerEventName" is "dangerCreateEventName" in the create tab
+        const createTestId = testId.replace("danger", "dangerCreate");
+        expect(screen.getByTestId(createTestId)).toBeEmptyDOMElement();
+      },
+    );
+
+    it("renders L+P+O+X disabled and without an error", () => {
+      renderEvents({ events: eventsWithErrors() });
+
+      expect(createInput("L+P+O+X")).toBeDisabled();
+      expect(screen.getByTestId("dangerCreateEventLpox")).toBeEmptyDOMElement();
     });
   });
 
   describe("Add and Delete", () => {
-    it("renders the # Events label and a disabled count of the events", () => {
+    // Right now only 1 event is allowed, so both buttons are disabled. When
+    // multipleEventsAllowed is set to true in oneToNEvents.tsx, change
+    // toBeDisabled to toBeEnabled in the next 2 tests.
+    it("renders one green Add button, in the Create Event tab, disabled", () => {
       renderEvents();
 
-      expect(screen.getByText("# Events")).toBeInTheDocument();
-      const numEvents = screen.getByRole("textbox", { name: /# events/i });
-      expect(numEvents).toHaveValue(String(mockEvents.length));
-      expect(numEvents).toBeDisabled();
-    });
-
-    it("renders one enabled, green Add button, on the first event", () => {
-      renderEvents();
-
-      const addBtns = screen.getAllByRole("button", { name: /add/i });
+      const addBtns = screen.getAllByRole("button", { name: "Add Event" });
       expect(addBtns).toHaveLength(1);
-      expect(addBtns[0]).toBeEnabled();
+      expect(createContainer()).toContainElement(addBtns[0]);
       expect(addBtns[0]).toHaveClass("btn-success");
+      expect(addBtns[0]).toBeDisabled();
     });
 
-    it("renders an enabled, red Delete button on every event but the first", () => {
+    it("renders a red Delete button on every event, disabled", () => {
+      renderEvents();
+
+      for (const event of mockEvents) {
+        const delBtn = screen.getByTestId(`eventDel${event.id}`);
+        expect(delBtn).toHaveTextContent("Delete Event");
+        expect(delBtn).toHaveClass("btn-danger");
+        expect(delBtn).toBeDisabled();
+      }
+    });
+
+    it("does not render a Delete button in the Create Event tab", () => {
       renderEvents();
 
       expect(
-        screen.queryByTestId(`eventDel${mockEvents[0].id}`),
+        inCreate().queryByRole("button", { name: /delete/i }),
       ).not.toBeInTheDocument();
-      const delBtn = screen.getByTestId(`eventDel${mockEvents[1].id}`);
-      expect(delBtn).toHaveTextContent("Delete Event");
-      expect(delBtn).toBeEnabled();
-      expect(delBtn).toHaveClass("btn-danger");
     });
 
-    it("with 3 events, renders 3 tabs, a count of 3 and 2 Delete buttons with their own ids", () => {
+    it("with 3 events, renders 4 tabs and 3 Delete buttons with their own ids", () => {
       const events = threeEvents();
       renderEvents({ events });
 
-      expect(screen.getAllByRole("tab")).toHaveLength(3);
-      expect(screen.getByRole("textbox", { name: /# events/i })).toHaveValue("3");
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
       const ids = screen
-        .getAllByRole("button", { name: /delete event/i })
+        .getAllByRole("button", { name: "Delete Event" })
         .map((btn) => btn.id);
-      expect(ids).toEqual([`eventDel${events[1].id}`, `eventDel${thirdEventId}`]);
+      expect(ids).toEqual(events.map((event) => `eventDel${event.id}`));
     });
 
     it("renders no modal", () => {
@@ -229,16 +310,16 @@ describe("OneToNEvents - render", () => {
 
   describe("labels", () => {
     it.each(editableFields.map(([label]) => label))(
-      "renders a %s label for each event",
+      "renders a %s label for the create tab and each event",
       (label) => {
         renderEvents();
-        expect(labelFor(label)).toHaveLength(mockEvents.length);
+        expect(allLabelsFor(label)).toHaveLength(mockEvents.length + 1);
       },
     );
 
-    it("renders an L+P+O+X label for each event", () => {
+    it("renders an L+P+O+X label for the create tab and each event", () => {
       renderEvents();
-      expect(labelFor("L+P+O+X")).toHaveLength(mockEvents.length);
+      expect(allLabelsFor("L+P+O+X")).toHaveLength(mockEvents.length + 1);
     });
 
     it.each(helpLabels)(
@@ -246,12 +327,13 @@ describe("OneToNEvents - render", () => {
       (label, labelRegex) => {
         renderEvents();
 
-        const labelEl = labelFor(label)[0];
-        expect(labelEl.textContent ?? "").toMatch(labelRegex);
-        const helpSpan = within(labelEl).getByText("?", { selector: "span" });
-        expect(helpSpan).toHaveClass("popup-help");
-        // one or more spaces, then '?', then one or more spaces
-        expect(helpSpan.textContent ?? "").toMatch(/^\s+\?\s+$/);
+        for (const labelEl of allLabelsFor(label)) {
+          expect(labelEl.textContent ?? "").toMatch(labelRegex);
+          const helpSpan = within(labelEl).getByText("?", { selector: "span" });
+          expect(helpSpan).toHaveClass("popup-help");
+          // one or more spaces, then '?', then one or more spaces
+          expect(helpSpan.textContent ?? "").toMatch(/^\s+\?\s+$/);
+        }
       },
     );
   });
@@ -356,18 +438,23 @@ describe("OneToNEvents - render", () => {
   });
 
   describe("isDisabled = true", () => {
-    it("disables Add and Delete, and uses dark button styles", () => {
+    it("does not render the Create Event tab", () => {
       renderEvents({ isDisabled: true });
 
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      expect(addBtn).toBeDisabled();
-      expect(addBtn).toHaveClass("btn-dark");
-      expect(addBtn).not.toHaveClass("btn-success");
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual(mockEvents.map((event) => event.tab_title));
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(screen.queryByTestId("eventAdd")).not.toBeInTheDocument();
+    });
 
-      const delBtn = screen.getByTestId(`eventDel${mockEvents[1].id}`);
-      expect(delBtn).toBeDisabled();
-      expect(delBtn).toHaveClass("btn-dark");
-      expect(delBtn).not.toHaveClass("btn-danger");
+    it("disables Delete on every event, and keeps it red", () => {
+      renderEvents({ isDisabled: true });
+
+      for (const event of mockEvents) {
+        const delBtn = screen.getByTestId(`eventDel${event.id}`);
+        expect(delBtn).toBeDisabled();
+        expect(delBtn).toHaveClass("btn-danger");
+      }
     });
 
     it.each(editableFields)("disables every %s input", (_label, getInputs) => {
@@ -394,16 +481,22 @@ describe("OneToNEvents - render", () => {
       jest.useRealTimers();
     });
 
-    it.each(helpLabels)(
-      "only shows the %s tooltip while its help icon is hovered",
-      async (label, _labelRegex, tooltipRegex) => {
+    /** each tooltip, in the create tab and in the first event's tab */
+    const tooltipCases = helpLabels.flatMap(([label, , tooltipRegex]) => [
+      { tab: "Create Event", index: 0, label, tooltipRegex },
+      { tab: "first event", index: 1, label, tooltipRegex },
+    ]);
+
+    it.each(tooltipCases)(
+      "$tab tab: only shows the $label tooltip while its help icon is hovered",
+      async ({ index, label, tooltipRegex }) => {
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
         renderEvents();
 
         // before hover - no tooltip
         expect(screen.queryByText(tooltipRegex)).not.toBeInTheDocument();
 
-        const helpSpan = within(labelFor(label)[0]).getByText("?", {
+        const helpSpan = within(allLabelsFor(label)[index]).getByText("?", {
           selector: "span",
         });
 

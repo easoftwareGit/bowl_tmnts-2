@@ -179,7 +179,9 @@ const ZeroToNPots: React.FC<ChildProps> = ({
       potErr = "Pot Type is required";
       isPotValid = false;
     }
-    if (createPot.div_id === "") {
+    // the selected division might have been deleted
+    const divExists = divs.some((div) => div.id === createPot.div_id);
+    if (!divExists) {
       divErr = "Division is required";
       isPotValid = false;
     }
@@ -210,6 +212,7 @@ const ZeroToNPots: React.FC<ChildProps> = ({
 
     setCreatePot({
       ...createPot,
+      div_id: divExists ? createPot.div_id : "",
       pot_type_err: potErr,
       div_err: divErr,
       fee_err: feeErr,
@@ -225,6 +228,9 @@ const ZeroToNPots: React.FC<ChildProps> = ({
       const newPot: potType = {
         ...createPot,
         id: btDbUuid("pot"),
+        pot_type_err: "",
+        div_err: "",
+        fee_err: "",
       };
       // add new pot
       const mappedPots = pots.map((pot) => ({ ...pot }));
@@ -234,6 +240,9 @@ const ZeroToNPots: React.FC<ChildProps> = ({
       setCreatePot({
         ...createPot,
         sort_order: sortOrder + 1,
+        pot_type_err: "",
+        div_err: "",
+        fee_err: "",
       });
       setSortOrder(sortOrder + 1);
     }
@@ -392,7 +401,8 @@ const ZeroToNPots: React.FC<ChildProps> = ({
           <Tab key="createPot" eventKey="createPot" title={createPotTitle}>
             <div
               data-testid="createPotContainer"
-              className={clsx("container", "rounded-3", styles.createBackground)}
+              className={clsx("px-3", "rounded-3", "pb-3", styles.createBackground)}
+              style={{ marginLeft: "-1rem", marginRight: "-1rem" }}
             >
               <div className="row g-3 mb-1">
                 <div className="col-sm-3">

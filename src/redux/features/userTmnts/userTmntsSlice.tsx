@@ -2,11 +2,10 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { ioStatusType } from "@/redux/statusTypes";
 import { RootState } from "@/redux/store";
 import { deleteTmnt, getUserTmnts } from "@/lib/db/tmnts/dbTmnts";
-import type { tmntsListType } from "@/lib/types/types";
-import { ioDataError } from "@/lib/enums/enums";
+import type { userTmntsListType } from "@/lib/types/types";
 
 export interface userTmntSliceState {
-  userTmnts: tmntsListType[];
+  userTmnts: userTmntsListType[];
   requestedUserId: string;
   userId: string;
   status: ioStatusType;
@@ -28,7 +27,7 @@ const initialState: userTmntSliceState = {
  * gets all tmnts for a user
  *
  * @param {string} userId - id of user to get tmnts for
- * @return {tmntsListType[]} - array of tmnts from database
+ * @return {userTmntsListType[]} - array of tmnts from database
  */
 export const fetchUserTmnts = createAsyncThunk(
   "userTmnts/fetchUserTmnts",
@@ -50,10 +49,8 @@ export const deleteUserTmnt = createAsyncThunk(
   async (tmntId: string) => {
     // Do not use try / catch blocks here. Need the promise to be fulfilled or
     // rejected which will have the appropriate response in the extraReducers.
-    const errCode = await deleteTmnt(tmntId);
-    if (errCode !== ioDataError.NONE) {
-      throw new Error("Error deleting tournament");
-    }
+    // deleteTmnt returns the number of tmnts deleted, and throws if it fails.
+    await deleteTmnt(tmntId);
     return tmntId;
   },
 );

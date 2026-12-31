@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { cloneDeep } from "lodash";
 import ZeroToNPots from "@/app/(private)/dataEntry/tmntForm/zeroToNPots";
-import type { potType } from "@/lib/types/types";
+import type { divType, potType } from "@/lib/types/types";
 import {
   maxMoney,
   minFee,
@@ -106,8 +106,22 @@ const renderPots = (overrides: Partial<Props> = {}) => {
     markPendingChanges,
     ...overrides,
   };
-  render(<ZeroToNPots {...props} />);
-  return { props, setPots, setAcdnErr, setShowingModal, markPendingChanges };
+  const { rerender } = render(<ZeroToNPots {...props} />);
+  /** re-renders with new divs, like adding or deleting one in the divisions accordion */
+  const changeDivs = (newDivs: divType[]) =>
+    rerender(<ZeroToNPots {...props} divs={newDivs} />);
+  /** re-renders with new pots, like after a pot is deleted */
+  const changePots = (newPots: potType[]) =>
+    rerender(<ZeroToNPots {...props} pots={newPots} />);
+  return {
+    props,
+    setPots,
+    setAcdnErr,
+    setShowingModal,
+    markPendingChanges,
+    changeDivs,
+    changePots,
+  };
 };
 
 /** wraps ZeroToNPots in real state, so setPots re-renders it */
@@ -400,6 +414,27 @@ describe("ZeroToNPots - interactions", () => {
       expect(setPots).toHaveBeenCalledTimes(1);
       expect(lastArg<potType[]>(setPots)[1].pot_type).toBe(ptSeries);
     });
+
+    it("deleting the other pot fixes a duplicate error, so Add works and leaves no error behind", async () => {
+      const user = userEvent.setup();
+      const pots = [makePot({ pot_type: ptGame, div_id: divId1 })];
+      const { setPots, changePots } = renderPots({ pots });
+
+      await fillCreate(user, valid);
+      await user.click(addBtn());
+      expect(potTypeErr()).toHaveTextContent(duplicateMsg(ptGame, divId1));
+
+      changePots([]); // the pot it duplicated is deleted
+      await user.click(addBtn());
+
+      expect(setPots).toHaveBeenCalledTimes(1);
+      const [newPot] = lastArg<potType[]>(setPots);
+      // before the fix, "already exists" stayed on the form and in the new pot
+      expect(newPot.pot_type_err).toBe("");
+      expect(newPot.div_err).toBe("");
+      expect(newPot.fee_err).toBe("");
+      expect(potTypeErr()).toBeEmptyDOMElement();
+    });
   });
 
   describe("with only one division", () => {
@@ -428,6 +463,88 @@ describe("ZeroToNPots - interactions", () => {
           within(createPanel()).getByRole("radio", { name: div.div_name }),
         ).not.toBeChecked(),
       );
+    });
+  });
+
+  describe("when a division is deleted", () => {
+    const scratchDiv = divs.find((d) => d.id === divId1)!;
+
+    const createRadio = (div: divType) =>
+      within(createPanel()).getByRole("radio", { name: div.div_name });
+
+    it("does not add a pot for the picked division after it is deleted", async () => {
+      const user = userEvent.setup();
+      const { setPots, changeDivs } = renderPots({
+        pots: [],
+        divs: [scratchDiv, otherDiv],
+      });
+
+      await fillCreate(user, { ...valid, divName: otherDiv.div_name });
+      changeDivs([scratchDiv]);
+      await user.click(addBtn());
+
+      // before the fix, this added a pot with the deleted division's id
+      expect(setPots).not.toHaveBeenCalled();
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+      expect(createRadio(scratchDiv)).not.toBeChecked();
+    });
+
+    it("does not add a pot for the only division, picked for the user, after it is deleted", async () => {
+      const user = userEvent.setup();
+      const { setPots, changeDivs } = renderPots({
+        pots: [],
+        divs: [scratchDiv],
+      });
+      expect(createRadio(scratchDiv)).toBeChecked();
+
+      // the user adds a 2nd division, then deletes the first one
+      changeDivs([scratchDiv, otherDiv]);
+      changeDivs([otherDiv]);
+      await fillCreate(user, { potType: ptGame, fee: "5" }); // no division click
+      await user.click(addBtn());
+
+      expect(setPots).not.toHaveBeenCalled();
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+    });
+
+    it("picking a division that still exists clears the error, and the pot can be added", async () => {
+      const user = userEvent.setup();
+      const { setPots, changeDivs } = renderPots({
+        pots: [],
+        divs: [scratchDiv],
+      });
+
+      await fillCreate(user, { potType: ptGame, fee: "5" });
+      changeDivs([otherDiv]);
+      await user.click(addBtn());
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+
+      await fillCreate(user, { divName: otherDiv.div_name });
+      expect(divErr()).toBeEmptyDOMElement();
+      await user.click(addBtn());
+
+      expect(setPots).toHaveBeenCalledTimes(1);
+      const [newPot] = lastArg<potType[]>(setPots);
+      expect(newPot.div_id).toBe(otherDiv.id);
+      expect(newPot.div_err).toBe("");
+      // the other fields were kept
+      expect(newPot.pot_type).toBe(ptGame);
+      expect(Number(newPot.fee)).toBe(5);
+    });
+
+    it("deleting a division that is not picked does not stop the add", async () => {
+      const user = userEvent.setup();
+      const { setPots, changeDivs } = renderPots({
+        pots: [],
+        divs: [scratchDiv, otherDiv],
+      });
+
+      await fillCreate(user, valid); // picks Scratch
+      changeDivs([scratchDiv]);
+      await user.click(addBtn());
+
+      expect(divErr()).toBeEmptyDOMElement();
+      expect(lastArg<potType[]>(setPots)[0].div_id).toBe(divId1);
     });
   });
 

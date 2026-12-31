@@ -24,7 +24,12 @@ import {
   noAcdnErr,
   objErrClassName,
 } from "@/app/(private)/dataEntry/tmntForm/errors";
-import { maxHdcpFrom, minHdcpFrom } from "@/lib/validation/constants";
+import { formatValuePercent2Dec } from "@/lib/currency/formatValue";
+import {
+  maxHdcpFrom,
+  maxHdcpPer,
+  minHdcpFrom,
+} from "@/lib/validation/constants";
 import type { divType } from "@/lib/types/types";
 
 type Props = React.ComponentProps<typeof OneToNDivs>;
@@ -117,12 +122,47 @@ const lastDiv = (setDivs: jest.Mock, id: string): divType => {
 const lastAcdnErr = (setAcdnErr: jest.Mock) =>
   setAcdnErr.mock.calls[setAcdnErr.mock.calls.length - 1][0];
 
+/** the "Create Division" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createDivContainer");
+
+/** leaves out the "Create Division" inputs, so index 0 is the first division */
+const divTabsOnly = (inputs: HTMLElement[]) =>
+  inputs.filter(
+    (input) => !createContainer()?.contains(input),
+  ) as HTMLInputElement[];
+
+// inputs in the existing division tabs
 const nameInputs = () =>
-  screen.getAllByRole("textbox", { name: /div name/i }) as HTMLInputElement[];
+  divTabsOnly(screen.getAllByRole("textbox", { name: /div name/i }));
 const hdcpPerInputs = () =>
-  screen.getAllByRole("textbox", { name: /hdcp %/i }) as HTMLInputElement[];
+  divTabsOnly(screen.getAllByRole("textbox", { name: /hdcp %/i }));
 const hdcpFromInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /hdcp from/i }) as HTMLInputElement[];
+  divTabsOnly(screen.getAllByRole("spinbutton", { name: /hdcp from/i }));
+
+// inputs and button in the "Create Division" tab
+const inCreate = () => within(screen.getByTestId("createDivContainer"));
+const createName = () =>
+  inCreate().getByRole("textbox", { name: /div name/i }) as HTMLInputElement;
+const createHdcpPer = () =>
+  inCreate().getByRole("textbox", { name: /hdcp %/i }) as HTMLInputElement;
+const createHdcpFrom = () =>
+  inCreate().getByRole("spinbutton", {
+    name: /hdcp from/i,
+  }) as HTMLInputElement;
+const addButton = () =>
+  inCreate().getByRole("button", { name: "Add Division" });
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
+
+/** clicks Delete for a division, then Yes in the confirm modal */
+const deleteAndConfirm = async (
+  user: ReturnType<typeof userEvent.setup>,
+  divId: string,
+) => {
+  await user.click(screen.getByTestId(`divDel${divId}`));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: /yes/i }));
+};
 
 // ---------------------------------------------------------------------------
 
@@ -139,7 +179,7 @@ describe("OneToNDivs - interactions", () => {
         divs: startingDivs,
       });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      await user.click(addButton());
 
       expect(markPendingChanges).toHaveBeenCalledWith(true);
       expect(setDivs).toHaveBeenCalledTimes(1);
@@ -164,11 +204,11 @@ describe("OneToNDivs - interactions", () => {
       expect(newDiv.id).toMatch(/^div_/);
       expect(startingDivs.some((d) => d.id === newDiv.id)).toBe(false);
 
-      // adding does not validate, so no accordion error
+      // errors in the create tab are never shown in the accordion
       expect(setAcdnErr).not.toHaveBeenCalled();
     });
 
-    it("appends a new tab and keeps the first tab active", async () => {
+    it("appends a new tab and keeps the Create Division tab active", async () => {
       const user = userEvent.setup();
       const markPendingChanges = jest.fn();
       render(
@@ -177,18 +217,22 @@ describe("OneToNDivs - interactions", () => {
           markPendingChanges={markPendingChanges}
         />,
       );
+      // Create Division + 2 divisions
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
 
-      let tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      await user.click(getTab("Create Division"));
+      expect(getTab("Create Division")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await user.click(addButton());
 
       expect(markPendingChanges).toHaveBeenCalledWith(true);
-      tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(3);
+      const tabs = screen.getAllByRole("tab");
+      expect(tabs).toHaveLength(4);
+      expect(tabs[0]).toHaveTextContent("Create Division");
       expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(tabs[2]).toHaveAttribute("aria-selected", "false");
+      expect(tabs[3]).toHaveAttribute("aria-selected", "false");
     });
 
     it("numbers each new division one higher than the last", async () => {
@@ -197,9 +241,8 @@ describe("OneToNDivs - interactions", () => {
       const lastSort = startingDivs[startingDivs.length - 1].sort_order;
       render(<StatefulDivs initialDivs={startingDivs} />);
 
-      const addBtn = () => screen.getByRole("button", { name: /add/i });
-      await user.click(addBtn());
-      await user.click(addBtn());
+      await user.click(addButton());
+      await user.click(addButton());
 
       expect(
         screen.getByRole("tab", { name: `Division ${lastSort + 1}` }),
@@ -208,15 +251,243 @@ describe("OneToNDivs - interactions", () => {
         screen.getByRole("tab", { name: `Division ${lastSort + 2}` }),
       ).toBeInTheDocument();
     });
+
+    it("adds a division with the values the user entered", async () => {
+      const user = userEvent.setup();
+      const divs = cleanDivs();
+      const { setDivs } = renderDivs({ divs });
+
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+      fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+      fireEvent.change(createHdcpFrom(), { target: { value: validHdcpFrom } });
+      await user.click(addButton());
+
+      const updatedDivs = lastDivs(setDivs);
+      expect(updatedDivs).toHaveLength(divs.length + 1);
+      expect(updatedDivs[updatedDivs.length - 1]).toMatchObject({
+        div_name: "Seniors",
+        tab_title: "Seniors",
+        hdcp_per: 0.1, // 10% => 0.10
+        hdcp_from: validHdcpFrom,
+        tmnt_id: divs[0].tmnt_id,
+        div_name_err: "",
+        hdcp_per_err: "",
+        hdcp_from_err: "",
+        errClassName: "",
+      });
+    });
+
+    it("resets the Create Division tab after a division is added", async () => {
+      const user = userEvent.setup();
+      const startingDivs = cleanDivs();
+      const lastSort = startingDivs[startingDivs.length - 1].sort_order;
+      render(<StatefulDivs initialDivs={startingDivs} />);
+      const startingHdcpPer = createHdcpPer().value;
+
+      expect(createName()).toHaveValue(`Division ${lastSort + 1}`);
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+      fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+      fireEvent.change(createHdcpFrom(), { target: { value: validHdcpFrom } });
+      await user.click(addButton());
+
+      expect(getTab("Seniors")).toBeInTheDocument();
+      expect(createName()).toHaveValue(`Division ${lastSort + 2}`);
+      expect(createHdcpPer()).toHaveValue(startingHdcpPer);
+      expect(createHdcpFrom()).toHaveValue(initDiv.hdcp_from);
+    });
+  });
+
+  describe("Create Division tab - editing", () => {
+    it("typing only changes the create tab, and marks pending changes", () => {
+      const { setDivs, setAcdnErr, markPendingChanges } = renderDivs();
+
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+
+      expect(createName()).toHaveValue("Seniors");
+      expect(getTab("Create Division")).toBeInTheDocument(); // title is fixed
+      expect(markPendingChanges).toHaveBeenCalledWith(true);
+      expect(setDivs).not.toHaveBeenCalled();
+      expect(setAcdnErr).not.toHaveBeenCalled();
+    });
+
+    it("disables Hdcp From when Hdcp % is 0 and enables it otherwise", () => {
+      renderDivs();
+
+      fireEvent.change(createHdcpPer(), { target: { value: "0" } });
+      expect(createHdcpFrom()).toBeDisabled();
+
+      fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+      expect(createHdcpFrom()).toBeEnabled();
+    });
+
+    it("setting Hdcp % to 0 resets an out-of-range Hdcp From to the default and clears its error", async () => {
+      const user = userEvent.setup();
+      renderDivs();
+
+      fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+      fireEvent.change(createHdcpFrom(), {
+        target: { value: maxHdcpFrom + 10 },
+      });
+      await user.click(addButton());
+      expect(screen.getByTestId("dangerCreateDivHdcpFrom")).not.toBeEmptyDOMElement();
+
+      fireEvent.change(createHdcpPer(), { target: { value: "0" } });
+
+      expect(createHdcpFrom()).toHaveValue(defaultHdcpFrom);
+      expect(screen.getByTestId("dangerCreateDivHdcpFrom")).toBeEmptyDOMElement();
+    });
+
+    it("leaving inputs blank fills in their defaults", async () => {
+      const user = userEvent.setup();
+      const divs = cleanDivs();
+      const nextSort = divs[divs.length - 1].sort_order + 1;
+      const { setDivs } = renderDivs({ divs });
+
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+      fireEvent.blur(createName(), {
+        target: { name: "div_name", value: "" },
+      });
+
+      fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+      fireEvent.blur(createHdcpFrom(), {
+        target: { name: "hdcp_from", value: "" },
+      });
+
+      fireEvent.blur(createHdcpPer(), {
+        target: { name: "hdcp_per_str", value: "" },
+      });
+      await user.click(addButton());
+
+      expect(lastDivs(setDivs)[divs.length]).toMatchObject({
+        div_name: `Division ${nextSort}`,
+        tab_title: `Division ${nextSort}`,
+        hdcp_per: 0,
+        hdcp_per_str: "0.00",
+        hdcp_from: 0,
+      });
+    });
+  });
+
+  describe("Create Division tab - validation", () => {
+    /** the entered value, and the error expected after clicking Add */
+    const invalidValues: [string, () => void, string, string][] = [
+      [
+        "a name with only spaces",
+        () => fireEvent.change(createName(), { target: { value: "   " } }),
+        "dangerCreateDivName",
+        "Div Name is required",
+      ],
+      [
+        "a name that is already used",
+        () =>
+          fireEvent.change(createName(), {
+            target: { value: mockDivs[0].div_name },
+          }),
+        "dangerCreateDivName",
+        `"${mockDivs[0].div_name}" has already been used.`,
+      ],
+      [
+        "a Hdcp % that is too high",
+        () =>
+          fireEvent.change(createHdcpPer(), {
+            target: { value: String(Math.ceil(maxHdcpPer * 100) + 10) },
+          }),
+        "dangerCreateDivHdcp",
+        "Hdcp % cannot be more than " + formatValuePercent2Dec(maxHdcpPer),
+      ],
+      [
+        "a Hdcp From that is too low",
+        () =>
+          fireEvent.change(createHdcpFrom(), {
+            target: { value: minHdcpFrom - 10 },
+          }),
+        "dangerCreateDivHdcpFrom",
+        "Hdcp From cannot be less than " + minHdcpFrom,
+      ],
+      [
+        "a Hdcp From that is too high",
+        () =>
+          fireEvent.change(createHdcpFrom(), {
+            target: { value: maxHdcpFrom + 10 },
+          }),
+        "dangerCreateDivHdcpFrom",
+        "Hdcp From cannot be more than " + maxHdcpFrom,
+      ],
+    ];
+
+    it.each(invalidValues)(
+      "%s shows an error in the create tab and does not add the division",
+      async (_label, enterValue, dangerId, errMsg) => {
+        const user = userEvent.setup();
+        const { setDivs, setAcdnErr } = renderDivs();
+        // make sure Hdcp From is enabled
+        fireEvent.change(createHdcpPer(), { target: { value: "10" } });
+
+        enterValue();
+        await user.click(addButton());
+
+        expect(screen.getByTestId(dangerId)).toHaveTextContent(errMsg);
+        expect(setDivs).not.toHaveBeenCalled();
+        expect(setAcdnErr).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fixing the value clears the error, and the division can be added", async () => {
+      const user = userEvent.setup();
+      const divs = cleanDivs();
+      const { setDivs } = renderDivs({ divs });
+
+      fireEvent.change(createName(), { target: { value: divs[0].div_name } });
+      await user.click(addButton());
+      expect(createName()).toHaveClass("is-invalid");
+
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+      expect(createName()).not.toHaveClass("is-invalid");
+      expect(screen.getByTestId("dangerCreateDivName")).toBeEmptyDOMElement();
+
+      await user.click(addButton());
+      expect(setDivs).toHaveBeenCalledTimes(1);
+      expect(lastDivs(setDivs)[divs.length]).toMatchObject({
+        div_name: "Seniors",
+        div_name_err: "",
+        errClassName: "",
+      });
+    });
   });
 
   describe("delete division", () => {
-    it("does not show a Delete button for the first division", () => {
-      const divs = cleanDivs();
+    it("does not show a Delete button when there is only one division", () => {
+      const divs = cleanDivs().slice(0, 1);
       renderDivs({ divs });
 
       expect(screen.queryByTestId(`divDel${divs[0].id}`)).not.toBeInTheDocument();
-      expect(screen.getByTestId(`divDel${divs[1].id}`)).toBeInTheDocument();
+    });
+
+    it("shows a Delete button for every division when there is more than one", () => {
+      const divs = cleanDivs();
+      renderDivs({ divs });
+
+      for (const div of divs) {
+        expect(screen.getByTestId(`divDel${div.id}`)).toBeEnabled();
+      }
+    });
+
+    it("can delete the first division, then focuses the next one and hides its Delete button", async () => {
+      const user = userEvent.setup();
+      const divs = cleanDivs();
+      render(<StatefulDivs initialDivs={divs} />);
+
+      await deleteAndConfirm(user, divs[0].id);
+
+      expect(
+        screen.queryByRole("tab", { name: divs[0].tab_title }),
+      ).not.toBeInTheDocument();
+      expect(getTab(divs[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      // only 1 division left, so it can't be deleted
+      expect(screen.queryByTestId(`divDel${divs[1].id}`)).not.toBeInTheDocument();
     });
 
     it("asks to confirm, then removes the division and clears the accordion error", async () => {
@@ -251,9 +522,7 @@ describe("OneToNDivs - interactions", () => {
       divs[1].hdcp_per_err = "Hdcp % error";
       const { setAcdnErr } = renderDivs({ divs });
 
-      await user.click(screen.getByTestId(`divDel${thirdDivId}`));
-      const dialog = await screen.findByRole("dialog");
-      await user.click(within(dialog).getByRole("button", { name: /yes/i }));
+      await deleteAndConfirm(user, thirdDivId);
 
       expect(lastAcdnErr(setAcdnErr)).toEqual({
         errClassName: acdnErrClassName,
@@ -261,23 +530,22 @@ describe("OneToNDivs - interactions", () => {
       });
     });
 
-    it("after a delete, makes the first tab active", async () => {
+    it("after a delete, makes the first division's tab active", async () => {
       const user = userEvent.setup();
-      render(<StatefulDivs initialDivs={cleanDivsPlusThird()} />);
+      const divs = cleanDivsPlusThird();
+      render(<StatefulDivs initialDivs={divs} />);
 
-      await user.click(screen.getByRole("tab", { name: "50+" }));
-      expect(screen.getByRole("tab", { name: "50+" })).toHaveAttribute(
+      await user.click(getTab("50+"));
+      expect(getTab("50+")).toHaveAttribute("aria-selected", "true");
+
+      await deleteAndConfirm(user, thirdDivId);
+
+      // Create Division + 2 divisions
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
+      expect(getTab(divs[0].tab_title)).toHaveAttribute(
         "aria-selected",
         "true",
       );
-
-      await user.click(screen.getByTestId(`divDel${thirdDivId}`));
-      const dialog = await screen.findByRole("dialog");
-      await user.click(within(dialog).getByRole("button", { name: /yes/i }));
-
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     });
 
     it("does not delete when the user cancels", async () => {
@@ -312,12 +580,18 @@ describe("OneToNDivs - interactions", () => {
       ],
     ];
 
-    it.each(blockers)(
-      "shows an error and does not delete when the division has a %s",
-      async (_label, phrase, makeProps) => {
+    // the first division follows the same rules as the others
+    const blockerCases = blockers.flatMap(([label, phrase, makeProps]) => [
+      { label, phrase, makeProps, which: "first", index: 0 },
+      { label, phrase, makeProps, which: "second", index: 1 },
+    ]);
+
+    it.each(blockerCases)(
+      "shows an error and does not delete when the $which division has: $label",
+      async ({ phrase, makeProps, index }) => {
         const user = userEvent.setup();
         const divs = cleanDivs();
-        const target = divs[1];
+        const target = divs[index];
         const { setDivs, markPendingChanges } = renderDivs({
           divs,
           ...makeProps(target.id),
@@ -552,19 +826,20 @@ describe("OneToNDivs - interactions", () => {
   });
 
   describe("isDisabled = true", () => {
-    it("disables Add, and clicking it does nothing", async () => {
-      const user = userEvent.setup();
-      const { setDivs, setAcdnErr, markPendingChanges } = renderDivs({
-        isDisabled: true,
-      });
+    it("hides the Create Division tab and keeps the first division active", () => {
+      const divs = cleanDivs();
+      renderDivs({ divs, isDisabled: true });
 
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      expect(addBtn).toBeDisabled();
-      await user.click(addBtn);
-
-      expect(setDivs).not.toHaveBeenCalled();
-      expect(setAcdnErr).not.toHaveBeenCalled();
-      expect(markPendingChanges).not.toHaveBeenCalled();
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Create Division" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId("divAdd")).not.toBeInTheDocument();
+      expect(screen.getAllByRole("tab")).toHaveLength(divs.length);
+      expect(getTab(divs[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
 
     it("disables Delete, and clicking it opens no modal", async () => {
@@ -615,9 +890,17 @@ describe("OneToNDivs - interactions", () => {
       const user = userEvent.setup();
       const { setDivs } = renderDivs({ markPendingChanges: undefined });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      await user.click(addButton());
 
       expect(setDivs).toHaveBeenCalled();
+    });
+
+    it("types in the Create Division tab without crashing", () => {
+      renderDivs({ markPendingChanges: undefined });
+
+      fireEvent.change(createName(), { target: { value: "Seniors" } });
+
+      expect(createName()).toHaveValue("Seniors");
     });
 
     it("updates div_name without crashing", () => {
@@ -635,12 +918,9 @@ describe("OneToNDivs - interactions", () => {
         markPendingChanges: undefined,
       });
 
-      await user.click(screen.getByTestId(`divDel${thirdDivId}`));
-      const dialog = await screen.findByRole("dialog");
-      await user.click(within(dialog).getByRole("button", { name: /yes/i }));
+      await deleteAndConfirm(user, thirdDivId);
 
       expect(setDivs).toHaveBeenCalled();
     });
   });
 });
-

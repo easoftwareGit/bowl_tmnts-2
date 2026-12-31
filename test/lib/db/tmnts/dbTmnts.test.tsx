@@ -186,19 +186,23 @@ const expectedTmntList = [
 // upcoming and results lists have the same shape
 const expectedUpcomingList = expectedTmntList;
 
-// what the user api sends back: also user_id, end_date and max_score_300
+// what the user api sends back: also user_id, end_date, max_score_300 and
+// events with the stage of each squad. Neither stage is DEFINE, the default
+// getUserTmnts uses, so these show that the stage comes from the api
 const apiUserTmntList = [
   {
     ...apiTmntList[0],
     user_id: userId,
     end_date: "2026-12-31T00:00:00.000Z",
     max_score_300: true,
+    events: [{ squads: [{ stage: { stage: SquadStage.ENTRIES } }] }],
   },
   {
     ...apiTmntList[1],
     user_id: userId,
     end_date: "2022-10-24T00:00:00.000Z",
     max_score_300: false,
+    events: [{ squads: [{ stage: { stage: SquadStage.FINISHED } }] }],
   },
 ];
 
@@ -208,12 +212,14 @@ const expectedUserTmntList = [
     user_id: userId,
     end_date_str: "2026-12-31",
     max_score_300: true,
+    stage: SquadStage.ENTRIES,
   },
   {
     ...expectedTmntList[1],
     user_id: userId,
     end_date_str: "2022-10-24",
     max_score_300: false,
+    stage: SquadStage.FINISHED,
   },
 ];
 
@@ -238,12 +244,48 @@ beforeEach(() => {
 
 describe("dbTmnts", () => {
   describe("getUserTmnts()", () => {
-    it("should get user's tmnts, with end date and max_score_300", async () => {
+    it("should get user's tmnts, with end date, max_score_300 and stage", async () => {
       mockGet.mockResolvedValue({ data: { tmnts: apiUserTmntList } });
 
       const userTmnts = await getUserTmnts(userId);
 
       expect(userTmnts).toEqual(expectedUserTmntList);
+    });
+
+    it.each([
+      { desc: "events is missing", events: undefined },
+      { desc: "there are no events", events: [] },
+      { desc: "squads is missing", events: [{}] },
+      { desc: "the event has no squads", events: [{ squads: [] }] },
+      { desc: "the squad has no stage", events: [{ squads: [{ stage: null }] }] },
+    ])("should set stage to DEFINE when $desc", async ({ events }) => {
+      mockGet.mockResolvedValue({
+        data: { tmnts: [{ ...apiUserTmntList[0], events }] },
+      });
+
+      const userTmnts = await getUserTmnts(userId);
+
+      expect(userTmnts).toEqual([
+        { ...expectedUserTmntList[0], stage: SquadStage.DEFINE },
+      ]);
+    });
+
+    it("should use the stage of the first squad", async () => {
+      const events = [
+        {
+          squads: [
+            { stage: { stage: SquadStage.SCORES } },
+            { stage: { stage: SquadStage.ENTRIES } },
+          ],
+        },
+      ];
+      mockGet.mockResolvedValue({
+        data: { tmnts: [{ ...apiUserTmntList[0], events }] },
+      });
+
+      const userTmnts = await getUserTmnts(userId);
+
+      expect(userTmnts[0].stage).toBe(SquadStage.SCORES);
     });
 
     it("should call the user url once with the public api", async () => {
@@ -499,7 +541,7 @@ describe("dbTmnts", () => {
       expect(mockGet).toHaveBeenCalledWith(upcomingUrl, { params: {} });
     });
 
-    it("should not include user_id, end_date_str or max_score_300 in upcoming tmnts", async () => {
+    it("should not include user_id, end_date_str, max_score_300 or stage in upcoming tmnts", async () => {
       mockGet.mockResolvedValue({ data: { tmnts: apiUserTmntList } });
 
       const tmnts = await getTmnts("");
@@ -508,6 +550,7 @@ describe("dbTmnts", () => {
       expect(tmnts[0]).not.toHaveProperty("user_id");
       expect(tmnts[0]).not.toHaveProperty("end_date_str");
       expect(tmnts[0]).not.toHaveProperty("max_score_300");
+      expect(tmnts[0]).not.toHaveProperty("stage");
     });
 
     it("should pass skip and take", async () => {
@@ -662,7 +705,7 @@ describe("dbTmnts", () => {
       expect(mockGet).not.toHaveBeenCalled();
     });
 
-    it("should not include user_id, end_date_str or max_score_300 in tmnts for a year", async () => {
+    it("should not include user_id, end_date_str, max_score_300 or stage in tmnts for a year", async () => {
       // the results route does not send them, even if a response had them
       mockGet.mockResolvedValue({ data: { tmnts: apiUserTmntList } });
 
@@ -672,6 +715,7 @@ describe("dbTmnts", () => {
       expect(tmnts[0]).not.toHaveProperty("user_id");
       expect(tmnts[0]).not.toHaveProperty("end_date_str");
       expect(tmnts[0]).not.toHaveProperty("max_score_300");
+      expect(tmnts[0]).not.toHaveProperty("stage");
     });
 
     it("should throw error if year is invalid - getTmntsForYear()", async () => {

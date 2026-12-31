@@ -83,20 +83,31 @@ const threeSquads = (): squadType[] => [
   },
 ];
 
+/** the "Create Squad" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createSquadContainer");
+
+/** leaves out the "Create Squad" tab, so index 0 is the first squad */
+const squadTabsOnly = <T extends HTMLElement>(elements: HTMLElement[]) =>
+  elements.filter((el) => !createContainer()?.contains(el)) as T[];
+
+// inputs in the existing squad tabs
 const nameInputs = () =>
-  screen.getAllByRole("textbox", { name: /squad name/i }) as HTMLInputElement[];
-const gamesInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /squad games/i }) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(
+    screen.getAllByRole("textbox", { name: /squad name/i }),
+  );
+const spinbuttons = (name: RegExp) =>
+  squadTabsOnly<HTMLInputElement>(screen.getAllByRole("spinbutton", { name }));
+const gamesInputs = () => spinbuttons(/squad games/i);
+const startLaneInputs = () => spinbuttons(/starting lane/i);
+const laneCountInputs = () => spinbuttons(/# of lanes/i);
 const eventSelects = () =>
-  screen.getAllByRole("combobox", { name: /event/i }) as HTMLSelectElement[];
-const startLaneInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /starting lane/i }) as HTMLInputElement[];
-const laneCountInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /# of lanes/i }) as HTMLInputElement[];
+  squadTabsOnly<HTMLSelectElement>(
+    screen.getAllByRole("combobox", { name: /event/i }),
+  );
 const dateInputs = () =>
-  screen.getAllByLabelText(/^date$/i) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(screen.getAllByLabelText(/^date$/i));
 const timeInputs = () =>
-  screen.getAllByLabelText(/start time/i) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(screen.getAllByLabelText(/start time/i));
 
 /** every field: label, its inputs, its error test id and error field */
 const fields = [
@@ -109,105 +120,179 @@ const fields = [
   ["Start Time", timeInputs, "dangerSquadTime", "squad_time_err"],
 ] as const;
 
-const labelFor = (text: string) =>
+/** every label starting with text, including the one in the create tab */
+const allLabelsFor = (text: string) =>
   screen.getAllByText((_c, el) =>
     el?.tagName === "LABEL" && (el.textContent ?? "").trim().startsWith(text),
   ) as HTMLLabelElement[];
+
+// the "Create Squad" tab
+const inCreate = () => within(screen.getByTestId("createSquadContainer"));
+const createField = (label: string) =>
+  inCreate().getByLabelText(new RegExp(`^${label}`)) as
+    | HTMLInputElement
+    | HTMLSelectElement;
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
 
 // ---------------------------------------------------------------------------
 
 describe("OneToNSquads - render", () => {
   describe("tabs", () => {
-    it("renders one tab per squad, titled with tab_title, with the first tab active", () => {
+    it("renders the Create Squad tab, then one tab per squad titled with tab_title", () => {
       renderSquads();
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(mockSquads.length);
-      tabs.forEach((tab, i) =>
-        expect(tab).toHaveTextContent(mockSquads[i].tab_title),
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual([
+        "Create Squad",
+        ...mockSquads.map((squad) => squad.tab_title),
+      ]);
+    });
+
+    it("makes the first squad's tab active, not the Create Squad tab", () => {
+      renderSquads();
+
+      expect(getTab(mockSquads[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+      expect(getTab("Create Squad")).toHaveAttribute("aria-selected", "false");
+      expect(getTab(mockSquads[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "false",
+      );
     });
 
-    it("selecting the 2nd tab makes it active", async () => {
-      const user = userEvent.setup();
-      renderSquads();
+    it.each(["Create Squad", mockSquads[1].tab_title])(
+      "selecting the %s tab makes it active",
+      async (title) => {
+        const user = userEvent.setup();
+        renderSquads();
 
-      const tabs = screen.getAllByRole("tab");
-      await user.click(tabs[1]);
+        await user.click(getTab(title));
 
-      expect(tabs[0]).toHaveAttribute("aria-selected", "false");
-      expect(tabs[1]).toHaveAttribute("aria-selected", "true");
-    });
+        expect(getTab(title)).toHaveAttribute("aria-selected", "true");
+        expect(getTab(mockSquads[0].tab_title)).toHaveAttribute(
+          "aria-selected",
+          "false",
+        );
+      },
+    );
 
     it("adds the squad's errClassName to its tab", () => {
       renderSquads({ squads: squadsWithErrors() });
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs[1]).toHaveClass("test-err-class");
-      expect(tabs[0]).not.toHaveClass("test-err-class");
+      expect(getTab(mockSquads[1].tab_title)).toHaveClass("test-err-class");
+      expect(getTab(mockSquads[0].tab_title)).not.toHaveClass("test-err-class");
+      expect(getTab("Create Squad")).not.toHaveClass("test-err-class");
     });
 
-    it("with one squad, renders one active tab", () => {
+    it("with one squad, renders 2 tabs, with the squad's tab active", () => {
       renderSquads({ squads: [cloneDeep(mockSquads[0])] });
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(1);
-      expect(tabs[0]).toHaveTextContent(mockSquads[0].tab_title);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+      expect(screen.getAllByRole("tab")).toHaveLength(2);
+      expect(getTab("Create Squad")).toHaveAttribute("aria-selected", "false");
+      expect(getTab(mockSquads[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
   });
 
+  describe("Create Squad tab", () => {
+    it("renders the next squad number as the squad name", () => {
+      renderSquads();
+
+      const nextSort = mockSquads[mockSquads.length - 1].sort_order + 1;
+      expect(createField("Squad Name")).toHaveValue(`Squad ${nextSort}`);
+      expect(createField("Squad Name")).toHaveAttribute(
+        "maxLength",
+        String(maxEventLength),
+      );
+    });
+
+    it.each(fields.filter(([label]) => label !== "Squad Name"))(
+      "renders the default %s",
+      (label, getInputs) => {
+        // the 3rd squad uses the values from initSquad and the first event,
+        // which are also the defaults in the create tab
+        renderSquads({ squads: threeSquads() });
+
+        expect(createField(label).value).toBe(getInputs()[2].value);
+      },
+    );
+
+    it("lists every event, by name, in the Event select", () => {
+      renderSquads();
+
+      const options = within(createField("Event")).getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual(
+        mockEvents.map((e) => e.event_name),
+      );
+    });
+
+    it.each(fields)(
+      "renders %s enabled and without an error, even when an existing squad has errors",
+      (label, _getInputs, testId) => {
+        renderSquads({ squads: squadsWithErrors() });
+
+        expect(createField(label)).toBeEnabled();
+        expect(createField(label)).not.toHaveClass("is-invalid");
+        // "dangerSquadName" is "dangerCreateSquadName" in the create tab
+        const createTestId = testId.replace("danger", "dangerCreate");
+        expect(screen.getByTestId(createTestId)).toBeEmptyDOMElement();
+      },
+    );
+  });
+
   describe("Add and Delete", () => {
-    it("renders the # Squads label and a disabled count of the squads", () => {
+    // Right now only 1 squad is allowed, so both buttons are disabled. When
+    // multipleSquadsAllowed is set to true in oneToNSquads.tsx, change
+    // toBeDisabled to toBeEnabled in the next 2 tests.
+    it("renders one green Add button, in the Create Squad tab, disabled", () => {
       renderSquads();
 
-      expect(screen.getByText("# Squads")).toBeInTheDocument();
-      const numSquads = screen.getByRole("textbox", { name: /# squads/i });
-      expect(numSquads).toHaveValue(String(mockSquads.length));
-      expect(numSquads).toBeDisabled();
-    });
-
-    it("renders one enabled, green Add button, on the first squad", () => {
-      renderSquads();
-
-      const addBtns = screen.getAllByRole("button", { name: /add/i });
+      const addBtns = screen.getAllByRole("button", { name: "Add Squad" });
       expect(addBtns).toHaveLength(1);
-      expect(addBtns[0]).toBeEnabled();
+      expect(createContainer()).toContainElement(addBtns[0]);
       expect(addBtns[0]).toHaveClass("btn-success");
+      expect(addBtns[0]).toBeDisabled();
     });
 
-    it("renders an enabled, red Delete button on every squad but the first", () => {
+    it("renders a red Delete button on every squad, disabled", () => {
+      renderSquads();
+
+      for (const squad of mockSquads) {
+        const delBtn = screen.getByTestId(`squadDel${squad.id}`);
+        expect(delBtn).toHaveTextContent("Delete Squad");
+        expect(delBtn).toHaveClass("btn-danger");
+        expect(delBtn).toBeDisabled();
+      }
+    });
+
+    it("does not render a Delete button in the Create Squad tab", () => {
       renderSquads();
 
       expect(
-        screen.queryByTestId(`squadDel${mockSquads[0].id}`),
+        inCreate().queryByRole("button", { name: /delete/i }),
       ).not.toBeInTheDocument();
-      const delBtn = screen.getByTestId(`squadDel${mockSquads[1].id}`);
-      expect(delBtn).toHaveTextContent("Delete Squad");
-      expect(delBtn).toBeEnabled();
-      expect(delBtn).toHaveClass("btn-danger");
     });
 
-    it("with one squad, shows a count of 1 and no Delete button", () => {
+    it("with one squad, disables its Delete button", () => {
       renderSquads({ squads: [cloneDeep(mockSquads[0])] });
 
-      expect(screen.getByRole("textbox", { name: /# squads/i })).toHaveValue("1");
-      expect(
-        screen.queryByRole("button", { name: /delete squad/i }),
-      ).not.toBeInTheDocument();
+      expect(screen.getByTestId(`squadDel${mockSquads[0].id}`)).toBeDisabled();
     });
 
-    it("with 3 squads, shows a count of 3 and 2 Delete buttons with their own ids", () => {
+    it("with 3 squads, renders 4 tabs and 3 Delete buttons with their own ids", () => {
       const squads = threeSquads();
       renderSquads({ squads });
 
-      expect(screen.getByRole("textbox", { name: /# squads/i })).toHaveValue("3");
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
       const ids = screen
-        .getAllByRole("button", { name: /delete squad/i })
+        .getAllByRole("button", { name: "Delete Squad" })
         .map((btn) => btn.id);
-      expect(ids).toEqual([`squadDel${squads[1].id}`, `squadDel${thirdSquadId}`]);
+      expect(ids).toEqual(squads.map((squad) => `squadDel${squad.id}`));
     });
 
     it("renders no modal", () => {
@@ -218,22 +303,23 @@ describe("OneToNSquads - render", () => {
 
   describe("labels", () => {
     it.each(fields.map(([label]) => label))(
-      "renders a %s label for each squad",
+      "renders a %s label for the create tab and each squad",
       (label) => {
         renderSquads();
-        expect(labelFor(label)).toHaveLength(mockSquads.length);
+        expect(allLabelsFor(label)).toHaveLength(mockSquads.length + 1);
       },
     );
 
     it("renders the # of Lanes label text, then a space, then a ? help icon", () => {
       renderSquads();
 
-      const label = labelFor("# of Lanes")[0];
-      expect(label.textContent ?? "").toMatch(/^# of Lanes\s+\?/);
-      const helpSpan = within(label).getByText("?", { selector: "span" });
-      expect(helpSpan).toHaveClass("popup-help");
-      // one or more spaces, then '?', then one or more spaces
-      expect(helpSpan.textContent ?? "").toMatch(/^\s+\?\s+$/);
+      for (const label of allLabelsFor("# of Lanes")) {
+        expect(label.textContent ?? "").toMatch(/^# of Lanes\s+\?/);
+        const helpSpan = within(label).getByText("?", { selector: "span" });
+        expect(helpSpan).toHaveClass("popup-help");
+        // one or more spaces, then '?', then one or more spaces
+        expect(helpSpan.textContent ?? "").toMatch(/^\s+\?\s+$/);
+      }
     });
   });
 
@@ -287,9 +373,9 @@ describe("OneToNSquads - render", () => {
       ["# of Lanes", laneCountInputs, minLaneCount, maxLaneCount, 2],
     ] as const)(
       "gives %s the right min, max and step",
-      (_label, getInputs, min, max, step) => {
+      (label, getInputs, min, max, step) => {
         renderSquads();
-        getInputs().forEach((input) => {
+        [createField(label), ...getInputs()].forEach((input) => {
           expect(input).toHaveAttribute("min", String(min));
           expect(input).toHaveAttribute("max", String(max));
           expect(input).toHaveAttribute("step", String(step));
@@ -340,18 +426,23 @@ describe("OneToNSquads - render", () => {
   });
 
   describe("isDisabled = true", () => {
-    it("disables Add and Delete, and uses dark button styles", () => {
+    it("does not render the Create Squad tab", () => {
       renderSquads({ isDisabled: true });
 
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      expect(addBtn).toBeDisabled();
-      expect(addBtn).toHaveClass("btn-dark");
-      expect(addBtn).not.toHaveClass("btn-success");
+      const titles = screen.getAllByRole("tab").map((tab) => tab.textContent);
+      expect(titles).toEqual(mockSquads.map((squad) => squad.tab_title));
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(screen.queryByTestId("squadAdd")).not.toBeInTheDocument();
+    });
 
-      const delBtn = screen.getByTestId(`squadDel${mockSquads[1].id}`);
-      expect(delBtn).toBeDisabled();
-      expect(delBtn).toHaveClass("btn-dark");
-      expect(delBtn).not.toHaveClass("btn-danger");
+    it("disables Delete on every squad, and keeps it red", () => {
+      renderSquads({ isDisabled: true });
+
+      for (const squad of mockSquads) {
+        const delBtn = screen.getByTestId(`squadDel${squad.id}`);
+        expect(delBtn).toBeDisabled();
+        expect(delBtn).toHaveClass("btn-danger");
+      }
     });
 
     it.each(fields)("disables every %s input", (_label, getInputs) => {
@@ -378,7 +469,10 @@ describe("OneToNSquads - render", () => {
       jest.useRealTimers();
     });
 
-    it("only shows the tooltip while the help icon is hovered", async () => {
+    it.each([
+      ["Create Squad", 0],
+      ["first squad", 1],
+    ])("%s tab: only shows the tooltip while the help icon is hovered", async (_tab, index) => {
       const tooltipRegex = /Number of lanes used in the squad/i;
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       renderSquads();
@@ -386,7 +480,7 @@ describe("OneToNSquads - render", () => {
       // before hover - no tooltip
       expect(screen.queryByText(tooltipRegex)).not.toBeInTheDocument();
 
-      const helpSpan = within(labelFor("# of Lanes")[0]).getByText("?", {
+      const helpSpan = within(allLabelsFor("# of Lanes")[index]).getByText("?", {
         selector: "span",
       });
 
@@ -406,4 +500,3 @@ describe("OneToNSquads - render", () => {
     });
   });
 });
-

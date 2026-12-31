@@ -223,8 +223,10 @@ const ZeroToNElims: React.FC<ChildProps> = ({
 
   const validNewElim = (): boolean => {
 
+    const divExists = divs.some((div) => div.id === createElim.div_id);
+    const elimToCheck = divExists ? createElim : { ...createElim, div_id: "" };
     // right now only 1 squad is allowed, so just grab the first one
-    const vElim = validateElim(createElim, elims, squads[0].games);
+    const vElim = validateElim(elimToCheck, elims, squads[0].games);    
     setCreateElim({
       ...vElim,
     })
@@ -445,7 +447,8 @@ const ZeroToNElims: React.FC<ChildProps> = ({
           >          
             <div
               data-testid="createElimContainer"
-              className={clsx("container", "rounded-3", styles.createBackground)}
+              className={clsx("px-3", "rounded-3", "pb-3", styles.createBackground)}
+              style={{ marginLeft: "-1rem", marginRight: "-1rem" }}
             >
               <div className="row g-3 mb-1">
                 <div className="col-sm-3">

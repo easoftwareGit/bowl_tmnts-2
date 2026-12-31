@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { cloneDeep } from "lodash";
 import ZeroToNBrackets from "@/app/(private)/dataEntry/tmntForm/zeroToNBrkts";
-import type { brktType, squadType } from "@/lib/types/types";
+import type { brktType, divType, squadType } from "@/lib/types/types";
 import {
   divId1,
   mockTmntFullData,
@@ -82,8 +82,18 @@ const renderBrkts = (overrides: Partial<Props> = {}) => {
     markPendingChanges,
     ...overrides,
   };
-  render(<ZeroToNBrackets {...props} />);
-  return { props, setBrkts, setAcdnErr, setShowingModal, markPendingChanges };
+  const { rerender } = render(<ZeroToNBrackets {...props} />);
+  /** re-renders with new divs, like adding or deleting one in the divisions accordion */
+  const changeDivs = (newDivs: divType[]) =>
+    rerender(<ZeroToNBrackets {...props} divs={newDivs} />);
+  return {
+    props,
+    setBrkts,
+    setAcdnErr,
+    setShowingModal,
+    markPendingChanges,
+    changeDivs,
+  };
 };
 
 /** wraps ZeroToNBrackets in real state, so setBrkts re-renders it */
@@ -508,6 +518,91 @@ describe("ZeroToNBrackets - interactions", () => {
       await user.click(within(createPanel()).getByRole("radio", { name: scratchName }));
 
       expect(startErr()).toHaveTextContent(duplicateMsg);
+    });
+  });
+
+  describe("when a division is deleted", () => {
+    const scratchDiv = divs.find((d) => d.id === divId1)!;
+    const otherDiv = divs.find((d) => d.id !== divId1)!;
+
+    const createRadio = (div: divType) =>
+      within(createPanel()).getByRole("radio", { name: div.div_name });
+
+    it("does not add a brkt for the picked division after it is deleted", async () => {
+      const user = userEvent.setup();
+      const { setBrkts, changeDivs } = renderBrkts({
+        brkts: [],
+        divs: [scratchDiv, otherDiv],
+      });
+
+      await fillCreate(user, {
+        divName: otherDiv.div_name,
+        fee: "5",
+        start: "1",
+      });
+      changeDivs([scratchDiv]);
+      await user.click(addBtn());
+
+      // before the fix, this added a brkt with the deleted division's id
+      expect(setBrkts).not.toHaveBeenCalled();
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+      expect(createRadio(scratchDiv)).not.toBeChecked();
+    });
+
+    it("does not add a brkt for the only division, picked for the user, after it is deleted", async () => {
+      const user = userEvent.setup();
+      const { setBrkts, changeDivs } = renderBrkts({
+        brkts: [],
+        divs: [scratchDiv],
+      });
+      expect(createRadio(scratchDiv)).toBeChecked();
+
+      // the user adds a 2nd division, then deletes the first one
+      changeDivs([scratchDiv, otherDiv]);
+      changeDivs([otherDiv]);
+      await fillCreate(user, { fee: "5", start: "1" }); // no division click
+      await user.click(addBtn());
+
+      expect(setBrkts).not.toHaveBeenCalled();
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+    });
+
+    it("picking a division that still exists clears the error, and the brkt can be added", async () => {
+      const user = userEvent.setup();
+      const { setBrkts, changeDivs } = renderBrkts({
+        brkts: [],
+        divs: [scratchDiv],
+      });
+
+      await fillCreate(user, { fee: "5", start: "1" });
+      changeDivs([otherDiv]);
+      await user.click(addBtn());
+      expect(divErr()).toHaveTextContent(divRequiredMsg);
+
+      await fillCreate(user, { divName: otherDiv.div_name });
+      expect(divErr()).toBeEmptyDOMElement();
+      await user.click(addBtn());
+
+      expect(setBrkts).toHaveBeenCalledTimes(1);
+      const [newBrkt] = lastArg<brktType[]>(setBrkts);
+      expect(newBrkt.div_id).toBe(otherDiv.id);
+      expect(newBrkt.div_err).toBe("");
+      expect(Number(newBrkt.fee)).toBe(5); // the other fields were kept
+    });
+
+    it("deleting a division that is not picked does not stop the add", async () => {
+      const user = userEvent.setup();
+      const { setBrkts, changeDivs } = renderBrkts({
+        brkts: [],
+        divs: [scratchDiv, otherDiv],
+      });
+
+      await fillCreate(user, { divName: scratchName, fee: "5", start: "1" });
+      changeDivs([scratchDiv]);
+      await user.click(addBtn());
+
+      expect(divErr()).toBeEmptyDOMElement();
+      expect(lastArg<brktType[]>(setBrkts)[0].div_id).toBe(divId1);
     });
   });
 

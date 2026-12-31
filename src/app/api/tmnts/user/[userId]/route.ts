@@ -55,11 +55,27 @@ export async function GET(
             url: true,
           },
         },
+        events: {
+          select: {
+            squads: {
+              select: {
+                stage: {
+                  select: {
+                    stage: true,
+                  },
+                },
+              },
+              orderBy: {
+                sort_order: 'asc',
+              },
+            },
+          },
+        },
       },
       orderBy: {
         start_date: 'desc'
       }
-    })
+    })    
     return NextResponse.json({ tmnts }, { status: 200 });
   } catch (error) {
     return standardCatchReturn(error, "error getting tmnts for user");

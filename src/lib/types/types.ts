@@ -70,6 +70,10 @@ export type tmntsListType = {
   bowl: BowlInTmntData,  
 }
 
+export type userTmntsListType = tmntsListType & {
+  stage: SquadStage;
+};
+
 export type tmntType = {
   id: string,
   user_id: string,

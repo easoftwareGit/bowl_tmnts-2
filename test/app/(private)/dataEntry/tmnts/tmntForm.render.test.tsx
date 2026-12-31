@@ -371,7 +371,7 @@ describe("tmntDataForm - render", () => {
     it("is unchecked for a new blank tournament", () => {
       renderForm({ tmntFullData: getBlankTmntFullData() });
 
-      expect(max300Box()).not.toBeChecked();
+      expect(max300Box()).toBeChecked();
     });
   });
 

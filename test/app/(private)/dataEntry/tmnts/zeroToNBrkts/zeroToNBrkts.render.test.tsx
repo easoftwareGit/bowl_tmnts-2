@@ -137,8 +137,8 @@ describe("ZeroToNBrackets - render", () => {
     it("has the create background classes", () => {
       renderBrkts({ brkts: [] });
 
-      const wrapper = screen.getByTestId("createBrktContainer");
-      expect(wrapper).toHaveClass("container");
+      const wrapper = screen.getByTestId("createBrktContainer");      
+      expect(wrapper).toHaveClass("px-3 rounded-3 pb-3 createBackground");
       expect(wrapper).toHaveClass("rounded-3");
       expect(wrapper).toHaveClass("createBackground");
     });

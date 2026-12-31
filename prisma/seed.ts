@@ -4,11 +4,9 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hash } from "bcrypt";
 import {
-  endOfDayFromString,
-  nowOnDayFromString,
   startOfDayFromString,
 } from "../src/lib/dateTools";
-import { addDays, addMilliseconds, endOfDay, startOfDay } from "date-fns";
+// import { addDays, addMilliseconds, endOfDay, startOfDay } from "date-fns";
 import { ptGame, ptLastGame, ptSeries } from "../src/lib/validation/constants";
 
 const connectionString = process.env.DATABASE_URL;
@@ -384,8 +382,8 @@ async function tmntUpsert() {
         user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
         tmnt_name: "Gold Pin",
         bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
-        start_date: startOfDayFromString("2023-01-02") as Date,
-        end_date: startOfDayFromString("2023-01-02") as Date,
+        start_date: startOfDayFromString("2027-12-17") as Date,
+        end_date: startOfDayFromString("2027-12-17") as Date,
         max_score_300: false,
       },
       create: {
@@ -393,8 +391,8 @@ async function tmntUpsert() {
         user_id: "usr_5bcefb5d314fff1ff5da6521a2fa7bde",
         tmnt_name: "Gold Pin",
         bowl_id: "bwl_561540bd64974da9abdd97765fdb3659",
-        start_date: startOfDayFromString("2023-01-02") as Date,
-        end_date: startOfDayFromString("2023-01-02") as Date,
+        start_date: startOfDayFromString("2027-12-17") as Date,
+        end_date: startOfDayFromString("2027-12-17") as Date,
         max_score_300: false,
       },
     });

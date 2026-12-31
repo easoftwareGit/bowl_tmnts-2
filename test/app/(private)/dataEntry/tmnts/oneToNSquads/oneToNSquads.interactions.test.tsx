@@ -32,6 +32,14 @@ import type { laneType, squadType } from "@/lib/types/types";
 
 type Props = React.ComponentProps<typeof OneToNSquads>;
 
+// Must match multipleSquadsAllowed in oneToNSquads.tsx.
+// false: the Add and Delete buttons are disabled, so the tests that add and
+//        delete squads are skipped
+// true:  those tests run, and the "only 1 squad allowed" tests are skipped
+const multipleSquadsAllowed = false as boolean;
+const describeIfMultiple = multipleSquadsAllowed ? describe : describe.skip;
+const describeIfSingle = multipleSquadsAllowed ? describe.skip : describe;
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
@@ -141,20 +149,58 @@ const acdnErr = (objName: string, errMsg: string) => ({
   message: getAcdnErrMsg(objName, errMsg),
 });
 
+/** the "Create Squad" tab's container, null when isDisabled */
+const createContainer = () => screen.queryByTestId("createSquadContainer");
+
+/** leaves out the "Create Squad" inputs, so index 0 is the first squad */
+const squadTabsOnly = <T extends HTMLElement>(elements: HTMLElement[]) =>
+  elements.filter((el) => !createContainer()?.contains(el)) as T[];
+
+// inputs in the existing squad tabs
 const nameInputs = () =>
-  screen.getAllByRole("textbox", { name: /squad name/i }) as HTMLInputElement[];
-const gamesInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /squad games/i }) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(
+    screen.getAllByRole("textbox", { name: /squad name/i }),
+  );
+const spinbuttons = (name: RegExp) =>
+  squadTabsOnly<HTMLInputElement>(screen.getAllByRole("spinbutton", { name }));
+const gamesInputs = () => spinbuttons(/squad games/i);
+const startLaneInputs = () => spinbuttons(/starting lane/i);
+const laneCountInputs = () => spinbuttons(/# of lanes/i);
 const eventSelects = () =>
-  screen.getAllByRole("combobox", { name: /event/i }) as HTMLSelectElement[];
-const startLaneInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /starting lane/i }) as HTMLInputElement[];
-const laneCountInputs = () =>
-  screen.getAllByRole("spinbutton", { name: /# of lanes/i }) as HTMLInputElement[];
+  squadTabsOnly<HTMLSelectElement>(
+    screen.getAllByRole("combobox", { name: /event/i }),
+  );
 const dateInputs = () =>
-  screen.getAllByLabelText(/^date$/i) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(screen.getAllByLabelText(/^date$/i));
 const timeInputs = () =>
-  screen.getAllByLabelText(/start time/i) as HTMLInputElement[];
+  squadTabsOnly<HTMLInputElement>(screen.getAllByLabelText(/start time/i));
+
+// inputs and button in the "Create Squad" tab
+const inCreate = () => within(screen.getByTestId("createSquadContainer"));
+const createInput = (label: RegExp) =>
+  inCreate().getByLabelText(label) as HTMLInputElement;
+const createName = () => createInput(/squad name/i);
+const createGames = () => createInput(/squad games/i);
+const createEvent = () =>
+  inCreate().getByRole("combobox", { name: /event/i }) as HTMLSelectElement;
+const createStartLane = () => createInput(/starting lane/i);
+const createLaneCount = () => createInput(/# of lanes/i);
+const createDate = () => createInput(/^date$/i);
+const createTime = () => createInput(/start time/i);
+const addButton = () => inCreate().getByRole("button", { name: "Add Squad" });
+
+const change = (input: HTMLElement, value: string | number) =>
+  fireEvent.change(input, { target: { value: String(value) } });
+
+/** enters values that can be added: no other squad uses this date and time */
+const newDate = "2025-01-15";
+const enterValidSquad = (time = "14:30") => {
+  change(createGames(), mockEvents[0].games);
+  change(createDate(), newDate);
+  change(createTime(), time);
+};
+
+const getTab = (name: string) => screen.getByRole("tab", { name });
 
 const deleteBtn = (id: string) => screen.getByTestId(`squadDel${id}`);
 
@@ -175,7 +221,107 @@ describe("OneToNSquads - interactions", () => {
     jest.clearAllMocks();
   });
 
-  describe("add squad", () => {
+  describeIfSingle("only 1 squad allowed", () => {
+    it("disables Add, and clicking it does nothing", async () => {
+      const user = userEvent.setup();
+      const { setSquads, setLanes, setAcdnErr, markPendingChanges } =
+        renderSquads();
+
+      expect(addButton()).toBeDisabled();
+      await user.click(addButton());
+
+      expect(setSquads).not.toHaveBeenCalled();
+      expect(setLanes).not.toHaveBeenCalled();
+      expect(setAcdnErr).not.toHaveBeenCalled();
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+
+    it("disables Delete on every squad, and clicking it opens no dialog", async () => {
+      const user = userEvent.setup();
+      const squads = cleanSquadsPlusThird();
+      const { setSquads, setLanes, markPendingChanges } = renderSquads({
+        squads,
+        lanes: lanesPlusThird(),
+      });
+
+      for (const squad of squads) {
+        expect(deleteBtn(squad.id)).toBeDisabled();
+        await user.click(deleteBtn(squad.id));
+      }
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(setSquads).not.toHaveBeenCalled();
+      expect(setLanes).not.toHaveBeenCalled();
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+
+    it("changing the Create Squad tab does not mark pending changes", () => {
+      const { markPendingChanges } = renderSquads();
+
+      change(createName(), "Late Squad");
+      change(createStartLane(), 11);
+      change(createEvent(), mockEvents[1].id);
+
+      // the squad can't be added, so there is nothing to save
+      expect(markPendingChanges).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Create Squad tab - editing", () => {
+    it("clicking the Create Squad tab makes it active", async () => {
+      const user = userEvent.setup();
+      renderSquads();
+      expect(getTab("Create Squad")).toHaveAttribute("aria-selected", "false");
+
+      await user.click(getTab("Create Squad"));
+
+      expect(getTab("Create Squad")).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("changes only the create tab, not the squads, lanes or accordion", () => {
+      const squads = cleanSquads();
+      const { setSquads, setLanes, setAcdnErr } = renderSquads({ squads });
+
+      change(createName(), "Late Squad");
+      change(createGames(), 5);
+      change(createEvent(), mockEvents[1].id);
+      change(createStartLane(), 11);
+      change(createLaneCount(), 8);
+      change(createDate(), newDate);
+      change(createTime(), "14:30");
+
+      expect(createName()).toHaveValue("Late Squad");
+      expect(createGames()).toHaveValue(5);
+      expect(createEvent()).toHaveValue(mockEvents[1].id);
+      expect(createStartLane()).toHaveValue(11);
+      expect(createLaneCount()).toHaveValue(8);
+      expect(createDate()).toHaveValue(newDate);
+      expect(createTime()).toHaveValue("14:30");
+
+      expect(getTab("Create Squad")).toBeInTheDocument(); // title is fixed
+      expect(nameInputs().map((input) => input.value)).toEqual(
+        squads.map((squad) => squad.squad_name),
+      );
+      expect(setSquads).not.toHaveBeenCalled();
+      expect(setLanes).not.toHaveBeenCalled();
+      expect(setAcdnErr).not.toHaveBeenCalled();
+    });
+
+    it("an empty name resets to 'Squad <next number>'", async () => {
+      const user = userEvent.setup();
+      const squads = cleanSquads();
+      const nextSort = squads[squads.length - 1].sort_order + 1;
+      renderSquads({ squads });
+
+      await user.clear(createName());
+      expect(createName()).toHaveValue("");
+      await user.tab();
+
+      expect(createName()).toHaveValue(`Squad ${nextSort}`);
+    });
+  });
+
+  describeIfMultiple("add squad", () => {
     it("passes the squads plus one new squad with correct defaults to setSquads", async () => {
       const user = userEvent.setup();
       const startingSquads = cleanSquads();
@@ -183,7 +329,8 @@ describe("OneToNSquads - interactions", () => {
         squads: startingSquads,
       });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      enterValidSquad();
+      await user.click(addButton());
 
       expect(markPendingChanges).toHaveBeenCalledWith(true);
       expect(setSquads).toHaveBeenCalledTimes(1);
@@ -201,6 +348,9 @@ describe("OneToNSquads - interactions", () => {
         sort_order: lastSort + 1,
         squad_name: `Squad ${lastSort + 1}`,
         tab_title: `Squad ${lastSort + 1}`,
+        games: mockEvents[0].games,
+        squad_date_str: newDate,
+        squad_time: "14:30",
       });
       expect(newSquad.id).toMatch(/^sqd_/);
     });
@@ -209,7 +359,8 @@ describe("OneToNSquads - interactions", () => {
       const user = userEvent.setup();
       const { setSquads } = renderSquads();
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      enterValidSquad();
+      await user.click(addButton());
 
       const updated = lastArg<squadType[]>(setSquads);
       // before the fix this was blank, so validation said "Event not found"
@@ -221,7 +372,8 @@ describe("OneToNSquads - interactions", () => {
       const lanes = cloneDeep(mockLanes);
       const { setSquads, setLanes } = renderSquads({ lanes });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      enterValidSquad();
+      await user.click(addButton());
 
       const updatedSquads = lastArg<squadType[]>(setSquads);
       const newSquad = updatedSquads[updatedSquads.length - 1];
@@ -233,45 +385,212 @@ describe("OneToNSquads - interactions", () => {
       );
     });
 
-    it("appends a new tab, keeps the first tab active, and numbers each new squad", async () => {
+    it("links the new squad to the event the user chose", async () => {
+      const user = userEvent.setup();
+      const { setSquads } = renderSquads();
+
+      enterValidSquad();
+      change(createEvent(), mockEvents[1].id);
+      change(createGames(), mockEvents[1].games);
+      await user.click(addButton());
+
+      const updated = lastArg<squadType[]>(setSquads);
+      expect(updated[updated.length - 1].event_id).toBe(mockEvents[1].id);
+    });
+
+    it("links the new squad to the first event if the chosen event was deleted", async () => {
+      const user = userEvent.setup();
+      const setSquads = jest.fn();
+      const props: Props = {
+        squads: cleanSquads().slice(0, 1), // linked to the first event
+        setSquads,
+        lanes: cloneDeep(mockLanes),
+        setLanes: jest.fn(),
+        events: cloneDeep(mockEvents),
+        setAcdnErr: jest.fn(),
+        isDisabled: false,
+      };
+      const { rerender } = render(<OneToNSquads {...props} />);
+      enterValidSquad();
+      change(createEvent(), mockEvents[1].id);
+
+      // the 2nd event is deleted in the events accordion
+      rerender(<OneToNSquads {...props} events={props.events.slice(0, 1)} />);
+      await user.click(addButton());
+
+      const updated = lastArg<squadType[]>(setSquads);
+      expect(updated[updated.length - 1].event_id).toBe(mockEvents[0].id);
+    });
+
+    it("appends a new tab, keeps the Create Squad tab active, and numbers each new squad", async () => {
       const user = userEvent.setup();
       const startingSquads = cleanSquads();
       const lastSort = startingSquads[startingSquads.length - 1].sort_order;
       render(<StatefulSquads initialSquads={startingSquads} />);
 
-      const addBtn = () => screen.getByRole("button", { name: /add/i });
-      await user.click(addBtn());
-      await user.click(addBtn());
+      await user.click(getTab("Create Squad"));
+      enterValidSquad("14:30");
+      await user.click(addButton());
+      // the tab was reset, so the time has to be entered again
+      expect(createName()).toHaveValue(`Squad ${lastSort + 2}`);
+      expect(createTime()).toHaveValue("");
+      enterValidSquad("16:30");
+      await user.click(addButton());
 
+      // Create Squad + the starting squads + 2 new squads
       const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(startingSquads.length + 2);
+      expect(tabs).toHaveLength(startingSquads.length + 3);
+      expect(tabs[0]).toHaveTextContent("Create Squad");
       expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(
-        screen.getByRole("tab", { name: `Squad ${lastSort + 1}` }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("tab", { name: `Squad ${lastSort + 2}` }),
-      ).toBeInTheDocument();
+      expect(getTab(`Squad ${lastSort + 1}`)).toBeInTheDocument();
+      expect(getTab(`Squad ${lastSort + 2}`)).toBeInTheDocument();
+    });
+
+    /** the input, an invalid value, and the error expected after clicking Add */
+    const invalidValues: [
+      string,
+      () => HTMLInputElement,
+      string | number,
+      string,
+      string,
+    ][] = [
+      [
+        "a name with only spaces",
+        createName,
+        "   ",
+        "dangerCreateSquadName",
+        "Squad Name is required",
+      ],
+      [
+        "a name that is already used",
+        createName,
+        mockSquads[0].squad_name,
+        "dangerCreateSquadName",
+        `"${mockSquads[0].squad_name}" has already been used.`,
+      ],
+      [
+        "more games than the event has",
+        createGames,
+        mockEvents[0].games + 1,
+        "dangerCreateSquadGames",
+        "Squad Games cannot be more than " + mockEvents[0].games,
+      ],
+      [
+        "an even starting lane",
+        createStartLane,
+        2,
+        "dangerCreateStartingLane",
+        "Starting Lane cannot be even",
+      ],
+      [
+        "a starting lane over the maximum",
+        createStartLane,
+        maxStartLane + 2,
+        "dangerCreateStartingLane",
+        "Starting Lane cannot be more than " + maxStartLane,
+      ],
+      [
+        "an odd # of lanes",
+        createLaneCount,
+        11,
+        "dangerCreateLaneCount",
+        "Number of Lanes cannot be odd",
+      ],
+      [
+        "a # of lanes over the maximum",
+        createLaneCount,
+        maxLaneCount + 2,
+        "dangerCreateLaneCount",
+        "Number of Lanes cannot be more than " + maxLaneCount,
+      ],
+      [
+        "no start time",
+        createTime,
+        "",
+        "dangerCreateSquadTime",
+        "Time is required",
+      ],
+    ];
+
+    it.each(invalidValues)(
+      "%s shows an error in the create tab and does not add the squad",
+      async (_label, getInput, value, dangerId, errMsg) => {
+        const user = userEvent.setup();
+        const { setSquads, setLanes, setAcdnErr } = renderSquads();
+
+        enterValidSquad();
+        change(getInput(), value);
+        await user.click(addButton());
+
+        expect(screen.getByTestId(dangerId)).toHaveTextContent(errMsg);
+        expect(setSquads).not.toHaveBeenCalled();
+        expect(setLanes).not.toHaveBeenCalled();
+        expect(setAcdnErr).not.toHaveBeenCalled();
+      },
+    );
+
+    it("a date and time that are already used show an error, and changing the time fixes it", async () => {
+      const user = userEvent.setup();
+      const squads = cleanSquads();
+      const { squad_date_str: usedDate, squad_time: usedTime } = squads[0];
+      const { setSquads } = renderSquads({ squads });
+
+      enterValidSquad();
+      change(createDate(), usedDate);
+      change(createTime(), usedTime as string);
+      await user.click(addButton());
+
+      expect(screen.getByTestId("dangerCreateSquadTime")).toHaveTextContent(
+        `${usedDate} - ${usedTime} has already been used.`,
+      );
+      expect(createTime()).toHaveClass("is-invalid");
+      expect(setSquads).not.toHaveBeenCalled();
+
+      change(createTime(), "14:30");
+      expect(createTime()).not.toHaveClass("is-invalid");
+      expect(screen.getByTestId("dangerCreateSquadTime")).toBeEmptyDOMElement();
+
+      await user.click(addButton());
+      expect(setSquads).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe("delete squad", () => {
-    it("does not show a Delete button for the first squad", () => {
-      const squads = cleanSquads();
-      renderSquads({ squads });
-
-      expect(screen.queryByTestId(`squadDel${squads[0].id}`)).not.toBeInTheDocument();
-      expect(deleteBtn(squads[1].id)).toBeInTheDocument();
-    });
-
-    it("gives each Delete button its own id", () => {
+  describe("Delete buttons", () => {
+    it("gives every squad its own Delete button", () => {
       const squads = cleanSquadsPlusThird();
       renderSquads({ squads, lanes: lanesPlusThird() });
 
       const ids = screen
-        .getAllByRole("button", { name: /delete squad/i })
+        .getAllByRole("button", { name: "Delete Squad" })
         .map((btn) => btn.id);
-      expect(ids).toEqual([`squadDel${squads[1].id}`, `squadDel${thirdSquadId}`]);
+      expect(ids).toEqual(squads.map((squad) => `squadDel${squad.id}`));
+    });
+
+    it("disables Delete when there is only one squad", () => {
+      const squads = cleanSquads().slice(0, 1);
+      renderSquads({ squads });
+
+      expect(deleteBtn(squads[0].id)).toBeDisabled();
+    });
+  });
+
+  describeIfMultiple("delete squad", () => {
+    it("can delete the first squad, then focuses the next one and disables its Delete button", async () => {
+      const user = userEvent.setup();
+      const squads = cleanSquads();
+      render(<StatefulSquads initialSquads={squads} />);
+
+      await deleteAndConfirm(user, squads[0].id);
+
+      expect(
+        screen.queryByRole("tab", { name: squads[0].tab_title }),
+      ).not.toBeInTheDocument();
+      expect(getTab(squads[1].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      // only 1 squad left, so it can't be deleted
+      expect(deleteBtn(squads[1].id)).toBeDisabled();
     });
 
     it("asks to confirm, then removes the squad and its lanes", async () => {
@@ -353,21 +672,25 @@ describe("OneToNSquads - interactions", () => {
       );
     });
 
-    it("after a delete, makes the first tab active", async () => {
+    it("after a delete, makes the first squad's tab active", async () => {
       const user = userEvent.setup();
+      const squads = cleanSquadsPlusThird();
       render(
         <StatefulSquads
-          initialSquads={cleanSquadsPlusThird()}
+          initialSquads={squads}
           initialLanes={lanesPlusThird()}
         />,
       );
 
-      await user.click(screen.getByRole("tab", { name: "Trios" }));
+      await user.click(getTab("Trios"));
       await deleteAndConfirm(user, thirdSquadId);
 
-      const tabs = screen.getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+      // Create Squad + 2 squads
+      expect(screen.getAllByRole("tab")).toHaveLength(3);
+      expect(getTab(squads[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
 
     it("does not delete when the user clicks No", async () => {
@@ -457,11 +780,12 @@ describe("OneToNSquads - interactions", () => {
       expect(updated.games_err).toBe("");
     });
 
-    it("choosing an event sets event_id and clears its error", () => {
+    it("choosing an event sets event_id and clears its error, red tab and accordion error", () => {
       const squads = cleanSquads();
       squads[0].event_id = mockEvents[0].id;
       squads[0].event_id_err = "Event not found";
-      const { setSquads, markPendingChanges } = renderSquads({ squads });
+      squads[0].errClassName = objErrClassName;
+      const { setSquads, setAcdnErr, markPendingChanges } = renderSquads({ squads });
 
       fireEvent.change(eventSelects()[0], {
         target: { value: mockEvents[1].id },
@@ -471,6 +795,8 @@ describe("OneToNSquads - interactions", () => {
       const updated = lastSquad(setSquads, squads[0].id);
       expect(updated.event_id).toBe(mockEvents[1].id);
       expect(updated.event_id_err).toBe("");
+      expect(updated.errClassName).toBe("");
+      expect(lastArg(setAcdnErr)).toEqual(noAcdnErr);
     });
 
     it("updating the date sets squad_date_str and clears its error", () => {
@@ -677,21 +1003,31 @@ describe("OneToNSquads - interactions", () => {
   });
 
   describe("isDisabled = true", () => {
-    it("disables Add and Delete, and clicking them does nothing", async () => {
-      const user = userEvent.setup();
+    it("hides the Create Squad tab and keeps the first squad active", () => {
       const squads = cleanSquads();
+      renderSquads({ squads, isDisabled: true });
+
+      expect(createContainer()).not.toBeInTheDocument();
+      expect(screen.queryByTestId("squadAdd")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("tab", { name: "Create Squad" }),
+      ).not.toBeInTheDocument();
+      expect(getTab(squads[0].tab_title)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+
+    it("disables Delete, and clicking it opens no dialog", async () => {
+      const user = userEvent.setup();
       const { setSquads, setLanes, markPendingChanges } = renderSquads({
-        squads,
+        squads: cleanSquadsPlusThird(),
+        lanes: lanesPlusThird(),
         isDisabled: true,
       });
 
-      const addBtn = screen.getByRole("button", { name: /add/i });
-      const delBtn = deleteBtn(squads[1].id);
-      expect(addBtn).toBeDisabled();
-      expect(delBtn).toBeDisabled();
-
-      await user.click(addBtn);
-      await user.click(delBtn);
+      expect(deleteBtn(thirdSquadId)).toBeDisabled();
+      await user.click(deleteBtn(thirdSquadId));
 
       expect(setSquads).not.toHaveBeenCalled();
       expect(setLanes).not.toHaveBeenCalled();
@@ -734,16 +1070,12 @@ describe("OneToNSquads - interactions", () => {
   });
 
   describe("without the optional markPendingChanges prop", () => {
-    it("adds a squad without crashing", async () => {
-      const user = userEvent.setup();
-      const { setSquads, setLanes } = renderSquads({
-        markPendingChanges: undefined,
-      });
+    it("changes the Create Squad tab without crashing", () => {
+      renderSquads({ markPendingChanges: undefined });
 
-      await user.click(screen.getByRole("button", { name: /add/i }));
+      change(createName(), "Late Squad");
 
-      expect(setSquads).toHaveBeenCalled();
-      expect(setLanes).toHaveBeenCalled();
+      expect(createName()).toHaveValue("Late Squad");
     });
 
     it("edits the name, event and starting lane without crashing", () => {
@@ -758,6 +1090,21 @@ describe("OneToNSquads - interactions", () => {
       fireEvent.change(startLaneInputs()[0], { target: { value: "15" } });
 
       expect(setSquads).toHaveBeenCalledTimes(3);
+      expect(setLanes).toHaveBeenCalled();
+    });
+  });
+
+  describeIfMultiple("without markPendingChanges, multiple squads", () => {
+    it("adds a squad without crashing", async () => {
+      const user = userEvent.setup();
+      const { setSquads, setLanes } = renderSquads({
+        markPendingChanges: undefined,
+      });
+
+      enterValidSquad();
+      await user.click(addButton());
+
+      expect(setSquads).toHaveBeenCalled();
       expect(setLanes).toHaveBeenCalled();
     });
 
