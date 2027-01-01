@@ -3617,7 +3617,7 @@ async function brktSeedUpset_FullTmnt() {
       });
     }
 
-    console.log("Upserted brkt_Seed: ", brktSeeds.length * 8); 
+    console.log("Upserted brkt_Seed: ", brktSeeds.length); 
     return brktSeeds.length; // 34 * 8 = 272
   } catch (error) {
     console.log(error);
